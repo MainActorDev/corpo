@@ -71,6 +71,16 @@ export class Store {
     return out
   }
 
+  /**
+   * Reads everything in fn as it was at one moment, together with the number of the last event that is part of it.
+   * Following the live events after "asOf" therefore misses nothing.
+   */
+  read<T extends object>(fn: () => T): T & { asOf: string } {
+    return this.db.transaction(() => ({ ...fn(), asOf: String(this.lastEventId()) })).deferred()
+  }
+
+  lastEventId(): number { return this.get<{ n: number }>('select coalesce(max(id),0) n from event')!.n }
+
   #send(): void {
     if (this.#sending) return
     this.#sending = true

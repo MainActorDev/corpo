@@ -1,4 +1,5 @@
 import { newId, type Store } from '../db/store.ts'
+import { OwnerError } from './errors.ts'
 import { filesOf, finishTask } from './handoff.ts'
 import { answerOpenCalls, saveMessage } from './history.ts'
 import { addAllowance } from './limits.ts'
@@ -6,7 +7,7 @@ import { endRun, queueRun } from './queue.ts'
 import { getTask, setTaskState } from './state.ts'
 
 /** Why the engine itself asks. */
-export type Reason = 'time' | 'tokens' | 'money' | 'day' | 'no_progress' | 'no_hand_in' | 'provider' | 'config' | 'internal'
+export type Reason = 'time' | 'tokens' | 'money' | 'day' | 'no_progress' | 'no_hand_in' | 'provider' | 'config' | 'no_model' | 'internal'
 
 export interface Question {
   id: string
@@ -53,28 +54,28 @@ export function askAboutProblem(store: Store, runId: string, reason: Reason, tex
   })
 }
 
-/** Saves the answer and does what it says, in one transaction. Returns false when the question was already closed. */
-export function answerQuestion(store: Store, questionId: string, answer: string): boolean {
-  return store.write(() => {
-    const q = store.get<QuestionRow>('select * from question where id=?', questionId)
-    if (!q) throw new Error('There is no such question.')
-    if (q.closed_at !== null) return false
-    const text = answer.trim()
-    if (!text) throw new Error('The answer is empty.')
-    const choices = JSON.parse(q.choices) as Question['choices']
-    if (q.kind === 'engine' && !choices.some(c => c.id === text)) throw new Error('This is not one of the choices.')
+export const ANSWERED = 'The owner answered your question: '
 
-    store.run('update question set answer=?, closed_at=? where id=?', text, store.now(), q.id)
-    store.event('question.answered', { taskId: q.task_id, runId: q.run_id }, { question: q.id })
-    if (q.kind === 'agent') resume(store, q.task_id, `The owner answered your question: ${text}`)
-    else if (text === 'accept') finishTask(store, q.task_id, 'owner')
-    else if (text === 'stop') stopTask(store, q.task_id)
-    else {
-      if (LIMITS.has(q.reason as Reason)) addAllowance(store, q.task_id, JSON.parse(q.detail) as object)
-      resume(store, q.task_id, 'The owner looked at the task and wants you to go on. Continue from where you were.')
-    }
-    return true
-  })
+/** Saves the answer and does what it says; only inside write(). Returns false when the question was already closed. */
+export function closeQuestion(store: Store, questionId: string, answer: string): boolean {
+  const q = store.get<QuestionRow>('select * from question where id=?', questionId)
+  if (!q) throw new OwnerError('not_found', 'There is no such question.')
+  if (q.closed_at !== null) return false
+  const text = answer.trim()
+  if (!text) throw new OwnerError('bad_input', 'The answer is empty.')
+  const choices = JSON.parse(q.choices) as Question['choices']
+  if (q.kind === 'engine' && !choices.some(c => c.id === text)) throw new OwnerError('bad_input', 'This is not one of the choices.')
+
+  store.run('update question set answer=?, closed_at=? where id=?', text, store.now(), q.id)
+  store.event('question.answered', { taskId: q.task_id, runId: q.run_id }, { question: q.id })
+  if (q.kind === 'agent') resume(store, q.task_id, ANSWERED + text)
+  else if (text === 'accept') finishTask(store, q.task_id, 'owner')
+  else if (text === 'stop') stopTask(store, q.task_id)
+  else {
+    if (LIMITS.has(q.reason as Reason)) addAllowance(store, q.task_id, JSON.parse(q.detail) as object)
+    resume(store, q.task_id, 'The owner looked at the task and wants you to go on. Continue from where you were.')
+  }
+  return true
 }
 
 function resume(store: Store, taskId: string, content: string): void {

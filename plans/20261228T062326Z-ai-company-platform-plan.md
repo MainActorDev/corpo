@@ -199,7 +199,7 @@ Stages 1 and 2 need no AI account and cost nothing. Stage 3 is the first that sp
 | Create a Tavily key | 3 |
 | Rent the VPS; point two web addresses at it (one for the app, one for showing agents' pages safely); choose where backups go; keep a copy of the master key | 6 |
 
-**Installs that need an OK:** the packages named in section 4 plus the Fastify cookie and static add-ons, zod and better-sqlite3; Chromium inside the page camera image only; Caddy as a container. Exact versions are listed in the stage's pull request. The authenticator code uses Node's own crypto.
+**Installs that need an OK:** the packages named in section 4 plus the Fastify cookie and static add-ons, zod and better-sqlite3; Chromium inside the page camera image only; Caddy as a container. Exact versions are listed in the stage's pull request. The authenticator code uses Node's own crypto. Added on 2026-12-29 with the owner's OK, for the screens of the approved design: @lucide/vue, @vueuse/core, class-variance-authority, clsx, tailwind-merge and tw-animate-css.
 
 **Server size to start with:** 2 processors, 4 GB memory, 40 GB disk, Ubuntu LTS. This is an estimate; stage 6 measures it.
 

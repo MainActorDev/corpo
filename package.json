@@ -9,9 +9,15 @@
   },
   "scripts": {
     "start": "pnpm --filter @corpo/web build && pnpm --filter @corpo/server start",
+    "account:create": "pnpm --silent --filter @corpo/server account create",
+    "account:reset": "pnpm --silent --filter @corpo/server account reset",
+    "demo": "pnpm --filter @corpo/web build && pnpm --filter @corpo/server demo",
+    "demo:account": "pnpm --silent --filter @corpo/server demo:account",
+    "demo:reset": "pnpm --silent --filter @corpo/server demo:reset",
     "dev:server": "pnpm --filter @corpo/server dev",
     "dev:web": "pnpm --filter @corpo/web dev",
     "check:leaks": "node scripts/check-leaks.ts",
-    "check": "pnpm -r check && pnpm check:leaks"
+    "check": "pnpm -r check && pnpm check:leaks",
+    "e2e": "pnpm --filter @corpo/web e2e"
   }
 }

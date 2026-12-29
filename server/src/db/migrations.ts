@@ -105,4 +105,33 @@ export const MIGRATIONS: readonly string[] = [
 
   create table setting(key text primary key, value text not null) strict;
   `,
+  `
+  -- Every project has one chat of its own: a thread without a task.
+  alter table project add column chat_thread_id text references thread(id);
+  insert into thread(id,project_id,title,created_at) select 'chat-' || id, id, 'Project chat', created_at from project;
+  update project set chat_thread_id = 'chat-' || id;
+
+  -- For the list of steps. failed: this tool result is an error. after_seq: the last message when the model was called;
+  -- message_seq: the message its answer became, empty when no answer was saved.
+  alter table message add column failed integer not null default 0;
+  alter table spend add column after_seq integer;
+  alter table spend add column message_seq integer;
+
+  -- last_step is the time step of the last authenticator code that was used, so no code works twice.
+  create table account(
+    id integer primary key check(id = 1), name text not null, password_hash text not null, totp_key text not null,
+    last_step integer not null, created_at integer not null, updated_at integer not null
+  ) strict;
+  create table backup_code(hash text primary key, used_at integer) strict;
+  create table session(
+    id text primary key, token_hash text not null unique, device text not null,
+    created_at integer not null, last_seen_at integer not null, expires_at integer not null
+  ) strict;
+  create table sign_in_failure(id integer primary key, address text not null, at integer not null) strict;
+  create index sign_in_failure_at on sign_in_failure(at);
+
+  -- What the owner's browser sent, so that the same request sent twice has its effect once.
+  create table request(id text primary key, what text not null, answer text not null, created_at integer not null) strict;
+  create index request_at on request(created_at);
+  `,
 ]

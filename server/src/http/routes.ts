@@ -1,0 +1,136 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import * as z from 'zod'
+import { backupCodesLeft, getAccount } from '../accounts/account.ts'
+import { PASSWORD_MAX } from '../accounts/passwords.ts'
+import { endOtherSessions, endSession, listSessions, type Session } from '../accounts/sessions.ts'
+import { signIn } from '../accounts/sign-in.ts'
+import type { AnswerAnswer, EndedAnswer, Me, PostAnswer, SessionsAnswer, SignInAnswer, StopAnswer } from '../api-types.ts'
+import type { Config } from '../config.ts'
+import type { Engine } from '../engine/engine.ts'
+import type { Vault } from '../secrets.ts'
+import { pages } from '../views/pages.ts'
+import { cookieOptions } from './guard.ts'
+import type { LiveStreams } from './live.ts'
+import { Problem } from './problem.ts'
+
+const id = z.string().min(1).max(100)
+const requestId = z.string().regex(/^[\w-]{8,100}$/, 'must be 8 to 100 letters, digits or dashes')
+const Id = z.object({ id })
+const SignIn = z.object({ name: z.string().min(1).max(200), password: z.string().min(1).max(PASSWORD_MAX), code: z.string().min(1).max(50) })
+const Post = z.object({ requestId, text: z.string().trim().min(1).max(20_000) })
+const Answer = z.object({ requestId, answer: z.string().trim().min(1).max(20_000) })
+const Stop = z.object({ requestId })
+const eventId = z.string().regex(/^\d{1,15}$/, 'must be the number of an event').transform(Number)
+
+export interface RouteParts { config: Config; engine: Engine; vault: Vault; live: LiveStreams; headers: Record<string, string> }
+
+/** Signed in for certain: the guard lets nobody else through to a route that is not public. */
+const sessionOf = (req: FastifyRequest): Session => {
+  if (!req.session) throw new Problem(401, 'not_signed_in', 'Sign in first.')
+  return req.session
+}
+
+export function accountRoutes(app: FastifyInstance, { config, engine: { store }, vault, live }: RouteParts): void {
+  const clearCookie = (reply: FastifyReply) => reply.clearCookie(config.cookie.name, { path: '/', httpOnly: true, secure: config.cookie.secure, sameSite: 'strict' })
+
+  app.get('/api/me', { config: { public: true } }, async (req): Promise<Me> => {
+    const { session } = req
+    if (!session) return { signedIn: false, hasAccount: getAccount(store) !== undefined }
+    return store.read(() => ({ signedIn: true as const, name: getAccount(store)!.name, sessionId: session.id, backupCodesLeft: backupCodesLeft(store) }))
+  })
+
+  app.post('/api/sign-in', { config: { public: true } }, async (req, reply): Promise<SignInAnswer> => {
+    const typed = SignIn.parse(req.body)
+    const result = await signIn(store, vault, { address: req.ip.replace(/^::ffff:/, ''), userAgent: req.headers['user-agent'] }, typed)
+    if (!result.ok) {
+      if (result.why === 'no_account') throw new Problem(409, 'no_account', 'There is no account yet. Create it on the server with: pnpm account:create')
+      if (result.why === 'too_many') throw new Problem(429, 'too_many_tries', `Too many wrong tries. Try again in ${Math.ceil(result.waitSeconds / 60)} minutes.`, result.waitSeconds)
+      throw new Problem(401, 'wrong_sign_in', 'The name, password or code is wrong, or the code was already used.')
+    }
+    // The session this browser had before is replaced, not kept beside the new one.
+    const old = req.session
+    if (old) {
+      store.write(() => endSession(store, old.id))
+      live.end([old.id])
+    }
+    reply.setCookie(config.cookie.name, result.token, cookieOptions(config, result.session, store.now()))
+    return { name: result.name }
+  })
+
+  app.post('/api/sign-out', async (req, reply): Promise<EndedAnswer> => {
+    const { id } = sessionOf(req)
+    const ended = store.write(() => endSession(store, id))
+    live.end([id])
+    clearCookie(reply)
+    return { ended: ended ? 1 : 0 }
+  })
+
+  app.get('/api/sessions', async (req): Promise<SessionsAnswer> => store.read(() => ({
+    sessions: listSessions(store).map(s => ({ id: s.id, device: s.device, createdAt: s.created_at, lastSeenAt: s.last_seen_at, expiresAt: s.expires_at, current: s.id === sessionOf(req).id })),
+  })))
+
+  app.post('/api/sessions/:id/end', async (req, reply): Promise<EndedAnswer> => {
+    const { id } = Id.parse(req.params)
+    if (!store.write(() => endSession(store, id))) throw new Problem(404, 'not_found', 'There is no such session.')
+    live.end([id])
+    if (id === sessionOf(req).id) clearCookie(reply)
+    return { ended: 1 }
+  })
+
+  app.post('/api/sessions/end-others', async (req): Promise<EndedAnswer> => {
+    const ids = endOtherSessions(store, sessionOf(req).id)
+    live.end(ids)
+    return { ended: ids.length }
+  })
+}
+
+export function workRoutes(app: FastifyInstance, { engine, live, headers }: RouteParts): void {
+  const show = pages(engine)
+
+  app.get('/api/projects', async () => show.projects())
+  app.get('/api/projects/:id', async req => show.project(Id.parse(req.params).id))
+  app.get('/api/projects/:id/posts', async req => show.projectPosts(Id.parse(req.params).id))
+  app.get('/api/threads/:id', async req => show.thread(Id.parse(req.params).id))
+  app.get('/api/questions', async () => show.questions())
+
+  // A download, never a page: a file that an agent wrote must not run in the owner's browser.
+  app.get('/api/files/:versionId', async (req, reply) => {
+    const file = engine.readFile(id.parse((req.params as { versionId: string }).versionId))
+    if (!file) throw new Problem(404, 'not_found', 'There is no such file version.')
+    const name = file.path.split('/').at(-1)!
+    return reply.headers({
+      'content-type': 'text/plain; charset=utf-8',
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+      'content-security-policy': "default-src 'none'; sandbox",
+    }).send(file.content)
+  })
+
+  const posted = (saved: { postId: string; delivery: 'waiting' | 'none'; asOf: string }): PostAnswer => ({ ...saved, delivered: false })
+
+  // The coordinator that will read the project chat does not exist yet, so nobody acts on this post.
+  app.post('/api/projects/:id/posts', async (req): Promise<PostAnswer> => {
+    const { requestId, text } = Post.parse(req.body)
+    return posted(engine.owner.postToProject(requestId, Id.parse(req.params).id, text))
+  })
+  app.post('/api/threads/:id/posts', async (req): Promise<PostAnswer> => {
+    const { requestId, text } = Post.parse(req.body)
+    return posted(engine.owner.post(requestId, Id.parse(req.params).id, text))
+  })
+  app.post('/api/questions/:id/answer', async (req): Promise<AnswerAnswer> => {
+    const { requestId, answer } = Answer.parse(req.body)
+    return engine.owner.answer(requestId, Id.parse(req.params).id, answer)
+  })
+  app.post('/api/tasks/:id/stop', async (req): Promise<StopAnswer> => {
+    const { requestId } = Stop.parse(req.body)
+    return engine.owner.stop(requestId, Id.parse(req.params).id)
+  })
+
+  app.get('/api/live', async (req, reply) => {
+    const session = sessionOf(req)
+    // After a lost connection the browser repeats the address with its old "after", so its own header wins.
+    const after = eventId.optional().parse(req.headers['last-event-id'] || (req.query as { after?: string }).after)
+    if (live.isFull(session.id)) throw new Problem(429, 'too_many_streams', 'Corpo is open in too many tabs. Close one and load this page again.')
+    reply.hijack()
+    live.open(session.id, reply.raw, headers, after)
+  })
+}

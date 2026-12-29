@@ -1,0 +1,125 @@
+// Live updates as Server-Sent Events: which event happened and which answers it changes, never any text.
+import type { ServerResponse } from 'node:http'
+import type { LiveChange } from '../api-types.ts'
+import type { EngineEvent, Store } from '../db/store.ts'
+
+export interface LiveOptions {
+  store: Store
+  isAlive(sessionId: string): boolean
+  heartbeatMs?: number
+  /** What may wait in memory for one reader before it is dropped. */
+  maxWaitingBytes?: number
+}
+
+interface Stream { sessionId: string; out: ServerResponse; last: number }
+
+const MAX_GAP = 1000
+export const STREAMS_PER_SESSION = 10
+
+export class LiveStreams {
+  readonly #store: Store
+  readonly #isAlive: (sessionId: string) => boolean
+  readonly #maxWaiting: number
+  readonly #streams = new Set<Stream>()
+  readonly #timer: NodeJS.Timeout
+  readonly #unsubscribe: () => void
+
+  constructor({ store, isAlive, heartbeatMs = 20_000, maxWaitingBytes = 1_000_000 }: LiveOptions) {
+    this.#store = store
+    this.#isAlive = isAlive
+    this.#maxWaiting = maxWaitingBytes
+    this.#timer = setInterval(() => { for (const s of this.#streams) this.#send(s, ': still here\n\n') }, heartbeatMs)
+    this.#unsubscribe = store.subscribe(e => {
+      if (this.#streams.size === 0) return
+      const text = this.#format(e)
+      for (const s of this.#streams) this.#event(s, e.id, text)
+    })
+  }
+
+  get size(): number { return this.#streams.size }
+
+  isFull(sessionId: string): boolean { return [...this.#streams].filter(s => s.sessionId === sessionId).length >= STREAMS_PER_SESSION }
+
+  /** Sends what was missed after the event `after`, then everything new. Without `after` it starts with what comes next. */
+  open(sessionId: string, out: ServerResponse, headers: Record<string, string>, after: number | undefined): void {
+    out.writeHead(200, { ...headers, 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
+    const newest = this.#store.lastEventId()
+    const stream: Stream = { sessionId, out, last: after ?? newest }
+    this.#streams.add(stream)
+    out.on('close', () => this.#streams.delete(stream))
+    out.on('error', () => this.#streams.delete(stream))
+    this.#send(stream, 'retry: 2000\n\n')
+    const missed = this.#store.eventsSince(stream.last, MAX_GAP + 1)
+    // A number from the future means that the browser knows another database, such as one before a restore.
+    if (missed.length > MAX_GAP || stream.last > newest) {
+      stream.last = newest
+      this.#send(stream, `id: ${newest}\nevent: reset\ndata: {}\n\n`)
+      return
+    }
+    // Nothing can happen in between: this function never waits, so no other code runs until it is done.
+    for (const e of missed) this.#event(stream, e.id, this.#format(e))
+  }
+
+  /** Ends the streams of these sessions, or all of them. */
+  end(sessionIds?: readonly string[]): void {
+    for (const s of this.#streams) if (!sessionIds || sessionIds.includes(s.sessionId)) this.#end(s)
+  }
+
+  close(): void {
+    clearInterval(this.#timer)
+    this.#unsubscribe()
+    this.end()
+  }
+
+  #end(s: Stream): void {
+    this.#streams.delete(s)
+    s.out.end()
+    // A reader that does not take the last bytes must not hold up a shutdown.
+    setTimeout(() => s.out.destroy(), 1000).unref()
+  }
+
+  #event(s: Stream, id: number, text: string): void {
+    if (id <= s.last) return
+    s.last = id
+    this.#send(s, text)
+  }
+
+  #send(s: Stream, text: string): void {
+    if (!this.#streams.has(s)) return
+    if (!this.#isAlive(s.sessionId)) return this.#end(s)
+    s.out.write(text)
+    if (s.out.writableLength <= this.#maxWaiting) return
+    // Too slow. It comes back with the last id it got and misses nothing.
+    this.#streams.delete(s)
+    s.out.destroy()
+  }
+
+  #format(e: EngineEvent): string {
+    const threadId = typeof e.data.thread === 'string' ? e.data.thread
+      : e.taskId ? this.#store.get<{ id: string }>('select thread_id id from task where id=?', e.taskId)?.id ?? null : null
+    const change: LiveChange = {
+      id: String(e.id), at: e.at, type: e.type, projectId: e.projectId, threadId, taskId: e.taskId, runId: e.runId,
+      changed: this.#changed(e, threadId),
+    }
+    return `id: ${e.id}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`
+  }
+
+  /** Kept here, next to the answers it is about, so the web app does not have to know what each event touches. */
+  #changed(e: EngineEvent, threadId: string | null): string[] {
+    const project = e.projectId ? [`/api/projects/${e.projectId}`] : []
+    const thread = threadId ? [`/api/threads/${threadId}`] : []
+    const [kind] = e.type.split('.')
+    if (kind === 'post') {
+      const isChat = e.projectId && this.#store.get('select 1 from project where id=? and chat_thread_id=?', e.projectId, threadId)
+      return isChat ? [...project.map(p => `${p}/posts`), ...thread] : thread
+    }
+    if (kind === 'file' || kind === 'effect' || kind === 'message' || kind === 'spend' || kind === 'run') return [...project, ...thread]
+    if (e.type === 'task.state') {
+      // The threads that wait for this task show its state too.
+      const waiting = this.#store.all<{ id: string }>(
+        'select distinct t.thread_id id from task_input i join task t on t.id=i.task_id where i.from_task_id=? order by 1', e.taskId).map(t => `/api/threads/${t.id}`)
+      return ['/api/projects', '/api/questions', ...project, ...thread, ...waiting]
+    }
+    return ['/api/projects', '/api/questions', ...project, ...thread]
+  }
+}

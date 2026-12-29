@@ -8,3 +8,12 @@ services:
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     ports: ['127.0.0.1:4180:4180']
+    environment:
+      CORPO_ORIGIN: ${CORPO_ORIGIN:-http://127.0.0.1:4180}
+      CORPO_TRUST_PROXY: ${CORPO_TRUST_PROXY:-}
+    # The only place that can be written and stays. It holds the database, the files and the master key.
+    volumes: ['data:/data']
+    # SQLite puts large in-between results here.
+    tmpfs: [/tmp]
+volumes:
+  data:
