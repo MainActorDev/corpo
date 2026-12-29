@@ -1,0 +1,134 @@
+import type { ProviderMessage, ProviderTool, Usage } from '@mainactordev/steward'
+import * as z from 'zod'
+import type { Store } from '../db/store.ts'
+import { mustOwn, markTime, type Claim } from './queue.ts'
+import { getTask } from './state.ts'
+
+/** Whole micro-dollars (a millionth of a dollar) for a million tokens. */
+export interface Price { input: number; cachedInput: number; output: number }
+
+const amount = z.int().positive()
+const LimitsSchema = z.object({
+  runMs: amount,
+  runTokens: amount,
+  runMicros: amount,
+  dayMicros: amount,
+  timeZone: z.string().refine(tz => {
+    try { return Boolean(new Intl.DateTimeFormat('en', { timeZone: tz })) } catch { return false }
+  }, 'unknown time zone'),
+})
+export type Limits = z.output<typeof LimitsSchema>
+export type LimitName = 'time' | 'tokens' | 'money' | 'day'
+
+const DEFAULTS: Limits = { runMs: 30 * 60_000, runTokens: 1_000_000, runMicros: 1_000_000, dayMicros: 5_000_000, timeZone: 'UTC' }
+
+export function getLimits(store: Store): Limits {
+  const saved = store.get<{ value: string }>(`select value from setting where key='limits'`)
+  return saved ? LimitsSchema.parse(JSON.parse(saved.value)) : DEFAULTS
+}
+
+/** Applies to new tasks and, for the day and its time zone, at once. */
+export function setLimits(store: Store, change: Partial<Limits>): void {
+  store.write(() => putSetting(store, 'limits', LimitsSchema.parse({ ...getLimits(store), ...change })))
+}
+
+function putSetting(store: Store, key: string, value: unknown): void {
+  store.run('insert into setting(key,value) values(?,?) on conflict(key) do update set value=excluded.value', key, JSON.stringify(value))
+}
+
+/** The date in the owner's time zone, as 2026-12-31. */
+export function dayOf(at: number, timeZone: string): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(at).map(x => [x.type, x.value]))
+  return `${p.year}-${p.month}-${p.day}`
+}
+
+const extraKey = (day: string) => `day_extra:${day}`
+
+/** What may be spent on this day: the setting plus what the owner added for the day. */
+export function dayLimit(store: Store, day: string): number {
+  const extra = store.get<{ value: string }>('select value from setting where key=?', extraKey(day))
+  return getLimits(store).dayMicros + (extra ? Number(extra.value) : 0)
+}
+
+/**
+ * More than the tokens this request can have. A token of text is never less than one byte, so the bytes of the whole
+ * request body are always at least its tokens. The body here has every field the real one has; the JSON around each
+ * message takes more bytes than the marks a model puts around it.
+ */
+export function inputUpperBound(model: string, messages: ProviderMessage[], tools: ProviderTool[], params: object): number {
+  return Buffer.byteLength(JSON.stringify({ model, stream: true, stream_options: { include_usage: true }, messages, tools, tool_choice: 'auto', ...params }), 'utf8')
+}
+
+const cost = (parts: readonly (readonly [tokens: number, perMillion: number])[]): number =>
+  Math.ceil(parts.reduce((sum, [tokens, price]) => sum + tokens * price, 0) / 1_000_000)
+
+export type Reservation =
+  | { ok: true; spendId: number }
+  | { ok: false; limit: LimitName; day: string; dayLimit: number }
+
+const used = (store: Store, taskId: string) => ({
+  ms: store.get<{ n: number }>('select coalesce(sum(used_ms),0) n from run where task_id=?', taskId)!.n,
+  ...store.get<{ micros: number; tokens: number }>('select coalesce(sum(micros),0) micros, coalesce(sum(tokens),0) tokens from spend where task_id=?', taskId)!,
+})
+
+export function remainingMs(store: Store, taskId: string): number {
+  return getTask(store, taskId).limit_ms - used(store, taskId).ms
+}
+
+/** Checks every limit and saves the highest possible cost of one model call, in one transaction with the check. */
+export function reserve(store: Store, claim: Claim, call: { model: string; price: Price; inputTokens: number; maxOutput: number }): Reservation {
+  mustOwn(store, claim)
+  markTime(store, claim.runId)
+  const task = getTask(store, claim.taskId)
+  const before = used(store, task.id)
+  const tokens = call.inputTokens + call.maxOutput
+  const micros = cost([[call.inputTokens, Math.max(call.price.input, call.price.cachedInput)], [call.maxOutput, call.price.output]])
+  const day = dayOf(store.now(), getLimits(store).timeZone)
+  const spentToday = store.get<{ n: number }>('select coalesce(sum(micros),0) n from spend where day=?', day)!.n
+  const limit: LimitName | undefined =
+    before.ms >= task.limit_ms ? 'time'
+    : before.tokens + tokens > task.limit_tokens ? 'tokens'
+    : before.micros + micros > task.limit_micros ? 'money'
+    : spentToday + micros > dayLimit(store, day) ? 'day'
+    : undefined
+  if (limit) return { ok: false, limit, day, dayLimit: dayLimit(store, day) }
+  const { id } = store.get<{ id: number }>(
+    `insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at) values(?,?,?,?,'open',?,?,?,?) returning id`,
+    claim.runId, task.id, call.model, day, micros, tokens, micros, store.now())!
+  store.event('spend.reserved', { taskId: task.id, runId: claim.runId }, { spend: id, micros })
+  return { ok: true, spendId: id }
+}
+
+const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
+
+/** Replaces a reservation with the real cost. Without a usable token count the full reservation stays. */
+export function settle(store: Store, claim: Claim, spendId: number, usage: Usage | null, price: Price): void {
+  if (!usage || !isCount(usage.promptTokens) || !isCount(usage.completionTokens)) {
+    keepOpenCalls(store, claim.runId)
+    return
+  }
+  const cached = Math.min(isCount(usage.cacheReadTokens) ? usage.cacheReadTokens : 0, usage.promptTokens)
+  const micros = cost([[usage.promptTokens - cached, price.input], [cached, price.cachedInput], [usage.completionTokens, price.output]])
+  store.run(`update spend set state='settled', micros=?, tokens=?, tokens_in=?, tokens_cached=?, tokens_out=?, closed_at=? where id=? and state='open'`,
+    micros, usage.promptTokens + usage.completionTokens, usage.promptTokens, cached, usage.completionTokens, store.now(), spendId)
+  store.event('spend.settled', { taskId: claim.taskId, runId: claim.runId }, { spend: spendId, micros })
+}
+
+/** A call that failed, timed out or was cut may still have been paid for: its full reservation stays as spent. */
+export function keepOpenCalls(store: Store, runId: string): void {
+  store.run(`update spend set state='kept', closed_at=? where run_id=? and state='open'`, store.now(), runId)
+}
+
+/** "More time": one more default allowance for the task; for the day limit, for that day. */
+export function addAllowance(store: Store, taskId: string, reached: { limit?: string; day?: string; dayLimit?: number }): void {
+  const l = getLimits(store)
+  if (reached.limit !== 'day' || !reached.day) {
+    store.run('update task set limit_ms=limit_ms+?, limit_tokens=limit_tokens+?, limit_micros=limit_micros+? where id=?', l.runMs, l.runTokens, l.runMicros, taskId)
+    return
+  }
+  // Several tasks can stop at the same day limit. Saying "more time" to each must raise the day once, not once per task.
+  if (dayLimit(store, reached.day) !== reached.dayLimit) return
+  const extra = reached.dayLimit - l.dayMicros
+  putSetting(store, extraKey(reached.day), extra + l.dayMicros)
+}

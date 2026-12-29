@@ -6,3 +6,6 @@ savePrefix: ''
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@mainactordev/*'
+# better-sqlite3 brings ready-made binaries; pnpm would build it only because it holds a binding.gyp.
+allowBuilds:
+  better-sqlite3: false
