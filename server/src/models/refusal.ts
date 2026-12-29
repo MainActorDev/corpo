@@ -14,6 +14,29 @@ export class ModelRefusal extends ProviderError {
   }
 }
 
+/** No connection was made, so the service never got the call and nothing was billed. */
+export class NotReached extends ProviderError {
+  constructor() {
+    super('the model service cannot be reached', 'PROVIDER_UNAVAILABLE', undefined, true)
+    this.name = 'NotReached'
+  }
+}
+
+const NO_NAME = new Set(['ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'EAI_NODATA', 'EAI_NONAME'])
+const NO_ROUTE = new Set(['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ENETDOWN', 'EHOSTDOWN', 'EADDRNOTAVAIL'])
+
+/**
+ * True only when it is certain that a fetch never got a connection. Some of these codes can also come from a connection
+ * that stood and then broke, so the step that failed must be the name lookup or the connecting. A timeout is never certain.
+ */
+export function neverConnected(e: unknown): boolean {
+  const { code, syscall, errors, cause } = Object(e) as { code?: string; syscall?: string; errors?: unknown; cause?: unknown }
+  // A name with several addresses: each of them must have failed like that.
+  if (Array.isArray(errors) && errors.length > 0) return errors.every(neverConnected)
+  if (code !== undefined && syscall !== undefined) return (syscall === 'getaddrinfo' && NO_NAME.has(code)) || (syscall === 'connect' && NO_ROUTE.has(code))
+  return cause !== undefined && neverConnected(cause)
+}
+
 export function kindOfStatus(status: number): RefusalKind {
   return status === 401 || status === 403 ? 'key' : status === 402 ? 'credit' : status === 429 ? 'busy' : 'request'
 }

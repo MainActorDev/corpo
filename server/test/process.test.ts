@@ -64,7 +64,7 @@ async function withAccount(dir: string): Promise<string[]> {
 async function client(port: number, code: string) {
   const origin = `http://127.0.0.1:${port}`
   const post = (url: string, body: object, cookie = '') => fetch(origin + url, { method: 'POST', body: JSON.stringify(body), headers: { origin, cookie, 'content-type': 'application/json' } })
-  const res = await post('/api/sign-in', { name: NAME, password: PASSWORD, code })
+  const res = await post('/api/sign-in', { password: PASSWORD, code })
   expect(res.status).toBe(200)
   const cookie = res.headers.getSetCookie()[0]!.split(';')[0]!
   return {
@@ -256,7 +256,7 @@ describe('the account commands', () => {
     const again = await serve('src/main.ts', { CORPO_DATA_DIR: dir })
     const origin = `http://127.0.0.1:${again.port}`
     const signIn = async (password: string, code: string) =>
-      (await fetch(`${origin}/api/sign-in`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ name: NAME, password, code }) })).status
+      (await fetch(`${origin}/api/sign-in`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ password, code }) })).status
     expect(await signIn(PASSWORD, made.backupCodes[1]!)).toBe(401)
     expect(await signIn('another long password', made.backupCodes[1]!)).toBe(401)
     expect(await signIn('another long password', reset.backupCodes[0]!)).toBe(200)

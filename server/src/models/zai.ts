@@ -1,7 +1,7 @@
 // GLM through z.ai's pay-as-you-go API: Steward's OpenAI adapter, plus what z.ai needs and the adapter does not know.
 import { OpenAICompatProvider, ProviderError, type Provider, type ProviderMessage, type Usage } from '@mainactordev/steward'
 import type { Effort } from './catalog.ts'
-import { kindOfStatus, ModelRefusal, type RefusalKind } from './refusal.ts'
+import { kindOfStatus, ModelRefusal, neverConnected, NotReached, type RefusalKind } from './refusal.ts'
 
 export const CALL_MS = 10 * 60_000
 const MAX_RETRY_AFTER_MS = 30_000
@@ -88,7 +88,7 @@ export function zaiProvider({ model, baseUrl, key, effort, timeoutMs = CALL_MS }
         fetchImpl: async (url, init) => {
           const body = { ...JSON.parse(String(init!.body)) as object, ...thinkingFields(effort) }
           // A redirect would carry the key to another address.
-          const res = await fetch(url, { ...init, body: JSON.stringify(body), redirect: 'error' })
+          const res = await fetch(url, { ...init, body: JSON.stringify(body), redirect: 'error' }).catch(e => { throw neverConnected(e) ? new NotReached() : e })
           if (!res.ok) throw await refusalOf(res)
           return res.body ? new Response(end.watch(res.body), { status: res.status, headers: res.headers }) : res
         },

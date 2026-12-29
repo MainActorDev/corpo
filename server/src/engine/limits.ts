@@ -150,7 +150,7 @@ export function settle(store: Store, claim: Claim, spendId: number, usage: Usage
   store.event('spend.settled', { taskId: claim.taskId, runId: claim.runId }, { spend: spendId, micros })
 }
 
-/** The service turned the call down before doing any work, so nothing was billed and the reservation goes back. */
+/** The service turned the call down before doing any work, or never got it (status 0), so nothing was billed and the reservation goes back. */
 export function release(store: Store, claim: Claim, spendId: number, status: number): void {
   if (store.run(`update spend set state='settled', micros=0, tokens=0, tokens_in=0, tokens_cached=0, tokens_out=0, refused=?, closed_at=? where id=? and state='open'`,
     status, store.now(), spendId) === 0) return

@@ -67,7 +67,7 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
       state: running ? 'running' : failed ? 'failed' : 'ok',
       endedAt: s.closed_at,
       usage: { tokens: s.tokens, tokensIn: s.tokens_in, tokensCached: s.tokens_cached, tokensOut: s.tokens_out, costMicros: s.micros, reserved: s.state !== 'settled' },
-    }, { result: said || null, error: !failed ? null : s.refused !== null ? `The model service refused this call (code ${s.refused}). It cost nothing.` : unusable ? ENDED[s.finish!]! : 'No answer came from the model.' }))
+    }, { result: said || null, error: !failed ? null : s.refused === 0 ? 'The model service could not be reached. It cost nothing.' : s.refused !== null ? `The model service refused this call (code ${s.refused}). It cost nothing.` : unusable ? ENDED[s.finish!]! : 'No answer came from the model.' }))
   }
 
   const goesOn = (runId: string) => store.get(`select 1 from run where id=? and state in ('queued','working')`, runId) !== undefined

@@ -1,4 +1,8 @@
 import { defineConfig } from '@playwright/test'
+import { pickBase } from './e2e/support/ports.ts'
+
+// The workers get this from here, so a run has ports of its own.
+process.env.CORPO_E2E_PORTS ??= pickBase()
 
 // Each test starts its own server on a folder of its own, so tests share nothing but the built web app.
 export default defineConfig({

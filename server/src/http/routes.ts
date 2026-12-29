@@ -15,7 +15,8 @@ import type { LiveStreams } from './live.ts'
 import { Problem } from './problem.ts'
 
 const Id = z.object({ id })
-const SignIn = z.object({ name: z.string().min(1).max(200), password: z.string().min(1).max(PASSWORD_MAX), code: z.string().min(1).max(50) })
+/** Older pages sent a name too. It is ignored. */
+const SignIn = z.object({ password: z.string().min(1).max(PASSWORD_MAX), code: z.string().min(1).max(50) })
 const Post = z.object({ requestId, text: z.string().trim().min(1).max(20_000) })
 const Answer = z.object({ requestId, answer: z.string().trim().min(1).max(20_000) })
 const Stop = z.object({ requestId })
@@ -44,7 +45,7 @@ export function accountRoutes(app: FastifyInstance, { config, engine: { store },
     if (!result.ok) {
       if (result.why === 'no_account') throw new Problem(409, 'no_account', 'There is no account yet. Create it on the server with: pnpm account:create')
       if (result.why === 'too_many') throw new Problem(429, 'too_many_tries', `Too many wrong tries. Try again in ${Math.ceil(result.waitSeconds / 60)} minutes.`, result.waitSeconds)
-      throw new Problem(401, 'wrong_sign_in', 'The name, password or code is wrong, or the code was already used.')
+      throw new Problem(401, 'wrong_sign_in', 'The password or code is wrong, or the code was already used.')
     }
     // The session this browser had before is replaced, not kept beside the new one.
     const old = req.session

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { AnswerAnswer, QuestionInfo } from '../../../server/src/api-types.ts'
+import type { AnswerAnswer, ProjectsAnswer, QuestionInfo } from '../../../server/src/api-types.ts'
 import { AlertCircleIcon, CheckIcon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { Textarea } from '@repo/shadcn-vue/components/ui/textarea'
 import { computed, ref } from 'vue'
 import { timeOf } from '../state/format'
-import { changed } from '../state/live'
+import { changed, useAnswer } from '../state/live'
 import { useSending, useTyped } from '../state/sending'
 import RoleMark from './RoleMark.vue'
 
@@ -20,6 +20,15 @@ const given = ref('')
 const trying = ref('')
 const label = (id: string) => props.question.choices.find(c => c.id === id)?.label ?? id
 const freely = computed(() => props.question.kind === 'agent')
+/** These are solved by a key, not by an answer. */
+const needsKey = computed(() => props.question.kind === 'engine' && ['no_model', 'key', 'credit'].includes(props.question.reason))
+/** A question of the coordinator belongs to the project chat, which is not a thread of its own. */
+const projects = useAnswer<ProjectsAnswer>(() => props.plain ? null : '/api/projects')
+const place = computed(() => {
+  const { projectId, threadId } = props.question
+  const inChat = projects.data?.projects.some(p => p.id === projectId && p.chatThreadId === threadId)
+  return `/projects/${projectId}${inChat ? '' : `/${threadId}`}`
+})
 
 async function answer(value: string) {
   const text = value.trim()
@@ -27,12 +36,12 @@ async function answer(value: string) {
     return
   if (!busy.value)
     trying.value = text
-  const { id, threadId } = props.question
+  const { id, projectId, threadId } = props.question
   const done = await send<AnswerAnswer>(`/api/questions/${id}/answer`, { answer: text })
   if (done) {
     given.value = label(text)
     own.value = ''
-    changed(['/api/questions', '/api/projects', `/api/threads/${threadId}`], done.asOf)
+    changed(['/api/questions', '/api/projects', `/api/projects/${projectId}`, `/api/threads/${threadId}`], done.asOf)
     emit('answered')
   }
   else if (problem.value?.code === 'already_answered') {
@@ -48,13 +57,14 @@ async function answer(value: string) {
       <RoleMark v-if="!plain" :name="question.agent.name" class="size-8" />
       <div class="flex-1">
         <h3 class="whitespace-pre-wrap text-balance font-semibold text-base leading-5 [overflow-wrap:anywhere]">{{ question.text }}</h3>
-        <p class="data mt-0.5 flex flex-wrap items-center gap-x-3 text-muted-foreground"><template v-if="!plain"><span class="font-sans">{{ question.agent.name }}</span><RouterLink :to="`/projects/${question.projectId}/${question.threadId}`" class="open tap inline-flex items-center font-sans text-foreground">{{ question.threadTitle }}</RouterLink></template><span>asked {{ timeOf(question.createdAt) }}</span></p>
+        <p class="data mt-0.5 flex flex-wrap items-center gap-x-3 text-muted-foreground"><template v-if="!plain"><span class="font-sans">{{ question.agent.name }}</span><RouterLink :to="place" class="open tap inline-flex items-center font-sans text-foreground">{{ question.threadTitle }}</RouterLink></template><span>asked {{ timeOf(question.createdAt) }}</span></p>
       </div>
     </div>
     <p v-if="given" role="status" class="mt-3 flex items-center gap-1.5 text-[13px]" data-given><CheckIcon class="size-4 shrink-0 text-ok" /><span class="[overflow-wrap:anywhere]"><span class="font-medium">You answered:</span> {{ given }}</span></p>
     <template v-else>
       <div v-if="question.choices.length" class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Choices">
         <Button v-for="(c, i) in question.choices" :key="c.id" class="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left" :variant="!freely && i ? 'ghost' : plain && !freely ? 'default' : 'outline'" :disabled="busy" @click="answer(c.id)">{{ c.label }}</Button>
+        <Button v-if="needsKey" variant="outline" as-child><RouterLink to="/settings/secrets" data-to-secrets>Open Secrets</RouterLink></Button>
       </div>
       <form v-if="freely" class="mt-3 flex items-end gap-2 max-md:flex-col max-md:items-stretch" @submit.prevent="answer(own)">
         <Textarea v-model="own" maxlength="20000" class="min-h-8 flex-1 py-1.5 max-md:flex-none text-[13px] shadow-none max-md:min-h-11 max-md:text-base" :placeholder="question.choices.length ? 'Or answer in your own words' : 'Your answer'" :aria-label="question.choices.length ? 'Answer in your own words' : 'Your answer'" />

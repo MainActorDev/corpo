@@ -8,11 +8,13 @@ import { codeAt, timeStep } from '../../../server/src/accounts/codes.ts'
 
 const SERVER = fileURLToPath(new URL('../../../server/', import.meta.url))
 const HERE = fileURLToPath(new URL('./', import.meta.url))
-/** "demo" is the scripted demo. "odd" has the cases that the demo does not show. */
-const PROGRAMS = { demo: 'demo/main.ts', odd: join(HERE, 'odd.ts') }
+/** "demo" is the scripted demo. "odd" has the cases that the demo does not show. "real" is the program the owner starts, with stand-ins for z.ai and Tavily. */
+const PROGRAMS = { demo: 'demo/main.ts', odd: join(HERE, 'odd.ts'), real: 'src/main.ts' }
 export type Program = keyof typeof PROGRAMS
 
 export interface Account { name: string; password: string; key: string; backup: string[] }
+/** Where the stand-ins listen, for the program "real". */
+export interface Services { zai: string; tavily: string }
 
 export class Site {
   readonly dir = mkdtempSync(join(tmpdir(), 'corpo-e2e-'))
@@ -25,19 +27,26 @@ export class Site {
   readonly #port: number
   readonly #program: Program
   readonly #pace: number
+  readonly #services: Services | undefined
 
-  constructor(port: number, { program = 'demo', pace = 0.15, account = true }: { program?: Program; pace?: number; account?: boolean } = {}) {
+  constructor(port: number, { program = 'demo', pace = 0.15, account = true, services }: { program?: Program; pace?: number; account?: boolean; services?: Services | undefined } = {}) {
     this.#port = port
     this.#program = program
     this.#pace = pace
+    this.#services = services
     this.origin = `http://127.0.0.1:${port}`
     this.account = account ? JSON.parse(execFileSync(process.execPath, [join(HERE, 'account.ts'), this.dir], { encoding: 'utf8' })) as Account : null
   }
 
+  get pid(): number | undefined { return this.#child?.pid }
+
   async start(): Promise<void> {
-    const child = spawn(process.execPath, [PROGRAMS[this.#program]], {
-      cwd: SERVER, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PORT: String(this.#port), CORPO_ORIGIN: this.origin, CORPO_DEMO_DIR: this.dir, CORPO_DEMO_PACE: String(this.#pace) },
+    const child = spawn(process.execPath, ['--import', join(HERE, 'leash.ts'), PROGRAMS[this.#program]], {
+      cwd: SERVER, stdio: ['pipe', 'pipe', 'pipe'],
+      env: {
+        PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PORT: String(this.#port), CORPO_ORIGIN: this.origin, CORPO_DEMO_PACE: String(this.#pace),
+        CORPO_DEMO_DIR: this.dir, CORPO_DATA_DIR: this.dir, CORPO_E2E_DIR: this.dir, CORPO_E2E_ZAI: this.#services?.zai, CORPO_E2E_TAVILY: this.#services?.tavily,
+      },
     })
     this.#child = child
     await new Promise<void>((resolve, reject) => {

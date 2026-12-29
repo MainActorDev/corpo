@@ -1,8 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { askWho, returnTo, session, whenOver } from './state/session.ts'
 import NeedsYouView from './views/NeedsYouView.vue'
+import NewProjectView from './views/NewProjectView.vue'
 import NotFoundView from './views/NotFoundView.vue'
+import PluginView from './views/PluginView.vue'
 import ProjectView from './views/ProjectView.vue'
+import SettingsView from './views/SettingsView.vue'
 import SignInView from './views/SignInView.vue'
 import StartView from './views/StartView.vue'
 
@@ -23,8 +26,12 @@ export const router = createRouter({
     { path: '/sign-in', component: SignInView, meta: { bare: true } },
     { path: '/needs', component: NeedsYouView },
     { path: '/projects', component: ProjectView },
+    { path: '/projects/new', component: NewProjectView, meta: focus },
     { path: '/projects/:project', component: ProjectView, props: true, meta: focus },
     { path: '/projects/:project/:thread', component: ProjectView, props: true, meta: focus },
+    { path: '/plugins/:id', component: PluginView, props: true },
+    { path: '/settings', component: SettingsView },
+    { path: '/settings/:section', component: SettingsView, props: true, meta: focus },
     { path: '/:rest(.*)*', component: NotFoundView },
   ],
 })

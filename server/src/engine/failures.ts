@@ -1,5 +1,5 @@
 // What went wrong with a model call, in our own words. The text of the service is never used.
-import { kindOfStatus, ModelRefusal, type RefusalKind } from '../models/refusal.ts'
+import { kindOfStatus, ModelRefusal, NotReached, type RefusalKind } from '../models/refusal.ts'
 import type { Reason } from './questions.ts'
 
 export type Problem = { reason: Reason; text: string; detail?: object }
@@ -22,6 +22,7 @@ export function problemOfFailure(e: unknown, tries: number): Problem {
   const code = typeof status === 'number' ? status : undefined
   const kind = e instanceof ModelRefusal ? e.kind : code !== undefined && code >= 400 && code < 500 && code !== 408 ? kindOfStatus(code) : undefined
   if (kind && kind !== 'request') return problemOfKind(kind)
+  if (e instanceof NotReached) return { reason: 'provider', text: `The model service cannot be reached. Corpo tried ${tries} times. Check that this server is connected to the internet, then choose "Try again".` }
   if (retryable === true) return { reason: 'provider', text: `The model service failed ${tries} times in a row.` }
   return { reason: 'provider', text: `The model service refused the request${code === undefined ? '' : ` (code ${code})`}.` }
 }

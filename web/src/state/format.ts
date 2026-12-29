@@ -1,7 +1,7 @@
 // How numbers, times and states read. One place, so that every page says the same.
 import type { StepLine, TaskInfo, TaskState } from '../../../server/src/api-types.ts'
 import type { Status } from '../parts/states.ts'
-import { now } from './clock.ts'
+import { now, serverNow } from './clock.ts'
 
 /** 1:05, or 1:02:05 from an hour on. */
 export function span(ms: number): string {
@@ -43,3 +43,28 @@ export function doing(step: StepLine | null | undefined): string {
   const words = TOOLS[step.tool ?? ''] ?? 'Uses a tool'
   return step.target ? `${words} ${step.target}` : words
 }
+
+/** Every digit that is there, at least two after the point. Whole numbers only, so nothing is rounded: 1384 is 0.001384, 1500000 is 1.50. */
+export function dollars(micros: number): string {
+  const all = String(Math.abs(micros)).padStart(7, '0')
+  return `${micros < 0 ? '-' : ''}${all.slice(0, -6)}.${all.slice(-6).replace(/0{1,4}$/, '')}`
+}
+/** What was typed, in micro-dollars. Undefined when it is not an amount. The digits are moved, never multiplied. */
+export function microsOf(text: string): number | undefined {
+  const m = /^\$?\s*(\d{1,9}|\d{1,3}(?:,\d{3})+)?(?:\.(\d{0,6}))?$/.exec(text.trim())
+  if (!m || !m[1] && !m[2]) return undefined
+  return Number((m[1] ?? '0').replaceAll(',', '') + (m[2] ?? '').padEnd(6, '0'))
+}
+/** 1,000,000 */
+export const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ',')
+
+const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const dateOfYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+/** "today 09:38", "28 Dec 09:38", or "28 Dec 2025" for another year. */
+export function when(at: number): string {
+  const [then, today] = [new Date(at), new Date(serverNow())]
+  if (then.toDateString() === today.toDateString()) return `today ${clock.format(at)}`
+  return then.getFullYear() === today.getFullYear() ? `${date.format(at)} ${clock.format(at)}` : dateOfYear.format(at)
+}
+/** A day of the API, such as 2026-12-29. It has no time zone of its own. */
+export const dayName = (iso: string): string => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(Date.parse(`${iso}T12:00:00Z`))

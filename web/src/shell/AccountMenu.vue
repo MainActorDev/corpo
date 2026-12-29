@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { useRouter } from 'vue-router'
 import { session, signOut } from '../state/session'
 import { dark, setDark } from '../state/theme'
+import { more } from './nav'
 
 /** `tab` is the form in the bar at the bottom of a phone. */
 defineProps<{ tab?: boolean }>()
@@ -36,6 +37,7 @@ async function leave() {
       <DropdownMenuLabel class="truncate pb-0">{{ session.name }}</DropdownMenuLabel>
       <p class="flex items-center gap-2 px-2 pt-1 pb-2 text-muted-foreground text-xs"><ServerIcon class="size-3.5" />{{ server }}</p>
       <DropdownMenuSeparator />
+      <template v-if="tab"><DropdownMenuItem v-for="m in more" :key="m.to" @select="router.push(m.to)"><component :is="m.icon" />{{ m.name }}</DropdownMenuItem><DropdownMenuSeparator /></template>
       <DropdownMenuItem @select="setDark(!dark)"><SunIcon v-if="dark" /><MoonIcon v-else />{{ dark ? 'Use light theme' : 'Use dark theme' }}</DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem @select="leave"><LogOutIcon />Sign out</DropdownMenuItem>

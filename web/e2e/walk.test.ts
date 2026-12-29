@@ -1,21 +1,8 @@
 // Presses every button and link that can be seen, on every screen, and expects that something happens.
-import type { Page } from '@playwright/test'
-import { FIRST, LAPTOP, PHONE, SECOND, expect, signIn, test, threadOf, untilState } from './support/test.ts'
-
-const CONTROLS = 'button, a[href], [role=menuitem], [role=button]'
-/** What the page looks like, with the place of the focus left out: that moves on every click. */
-const state = (page: Page) => page.evaluate(() => {
-  const copy = document.body.cloneNode(true) as HTMLElement
-  for (const e of copy.querySelectorAll('[data-said]')) e.remove()
-  const scrolled = [...document.querySelectorAll('[data-scroll]')].map(e => Math.round(e.scrollTop)).join()
-  return `${location.href}\n${document.documentElement.className}\n${scrolled}\n${copy.innerHTML}`
-})
-const controls = (page: Page) => page.evaluate(sel => {
-  // An open dialog or menu makes the rest of the page unreachable.
-  const top = [...document.querySelectorAll('[role=dialog], [role=menu]')].at(-1) ?? document
-  return [...document.querySelectorAll<HTMLElement>(sel)].map((e, i) => ({ e, i })).filter(({ e }) => top.contains(e) && e.checkVisibility() && !e.closest('[inert]') && e.getBoundingClientRect().width > 0)
-    .map(({ e, i }) => ({ i, name: (e.getAttribute('aria-label') || e.innerText).trim().replace(/\s+/g, ' ').slice(0, 60), off: e.matches(':disabled'), here: e.matches('a[aria-current], [aria-pressed=true]') || (e as HTMLAnchorElement).href === location.href }))
-}, CONTROLS)
+import { ready, send } from './support/company.ts'
+import { door, roleOf, story } from './support/outside.ts'
+import { pressAll, type Screen } from './support/walk.ts'
+import { FIRST, LAPTOP, PHONE, SECOND, entry, expect, signIn, test, threadOf, untilState } from './support/test.ts'
 
 for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) {
   test.describe(size, () => {
@@ -32,7 +19,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
 
       const account = () => page.locator('[data-account]').click()
       const stop = () => page.getByRole('button', { name: 'Stop', exact: true }).filter({ visible: true }).click()
-      const screens: [name: string, path: string, there: string, open?: () => Promise<unknown>][] = [
+      const screens: Screen[] = [
         ['project', first.project, '[data-entry] [data-file]'], ['projects', size === 'phone' ? '/projects' : first.project, '[data-row]'], ['finished thread', first.path, '[data-finished]'],
         ['thread with a question', second.path, '[data-need]'], ['Needs you', '/needs', '[data-need]'], ['file', file, '[data-markdown]'], ['not found', '/none', '[data-not-found]'],
         ['open step', first.path, '[data-finished]', () => page.locator('[data-kind=tool] > button').filter({ hasText: 'write_file' }).click()],
@@ -41,46 +28,14 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
         ['filter menu', size === 'phone' ? '/projects' : first.project, '[data-row]', () => page.locator('[data-filter]').click()],
         ['stop dialog', second.path, '[data-need]', stop],
       ]
-      const dead: string[] = []
-      let pressed = 0
-      for (const [name, path, there, open] of screens) {
-        const enter = async () => {
-          await page.goto('about:blank')
-          await page.goto(path)
-          await page.evaluate(() => { document.documentElement.classList.add('dark'); localStorage.clear(); sessionStorage.clear() })
-          await page.locator(there).filter({ visible: true }).first().waitFor()
-          await expect(page.locator('[data-loading]')).toHaveCount(0)
-          await open?.()
-          // Drawn to the end: two looks in a row are the same.
-          for (let last = ''; last !== await state(page);) {
-            last = await state(page)
-            await page.evaluate(() => new Promise(done => setTimeout(done, 100)))
-          }
-        }
-        await enter()
-        const list = (await controls(page)).filter(c => !c.off)
-        expect(list.length, name).toBeGreaterThan(0)
-        for (const c of list) {
-          await enter()
-          const now = (await controls(page)).find(x => x.i === c.i)
-          expect(now?.name, `${name}: the same page again`).toBe(c.name)
-          if (now!.here) continue
-          const before = await state(page)
-          await page.locator(CONTROLS).nth(c.i).click()
-          pressed++
-          const moved = await expect.poll(() => state(page).catch(() => 'moved'), { timeout: 3000 }).not.toBe(before).then(() => true, () => false)
-          if (!moved) dead.push(`${name}: ${c.name}`)
-        }
-      }
+      const { dead, pressed } = await pressAll(page, screens)
       expect(dead).toEqual([])
       expect(pressed).toBeGreaterThan(40)
     })
 
     test('the main way works with the keyboard alone, and focus can be seen', async ({ page, site }) => {
       await page.goto('/sign-in')
-      await expect(page.getByLabel('Name', { exact: true })).toBeFocused()
-      await page.keyboard.type(site.account!.name)
-      await page.keyboard.press('Tab')
+      await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
       await page.keyboard.type(site.account!.password)
       await page.keyboard.press('Enter')
       await expect(page.getByLabel('Digit 1')).toBeFocused()
@@ -130,18 +85,33 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
   })
 }
 
-test('changes of state are said aloud, clocks are not', async ({ page, site }) => {
-  await signIn(page, site)
-  const { project } = await threadOf(page, FIRST)
-  await page.goto(project)
-  await page.evaluate(() => {
-    const w = window as unknown as { heard: string[] }
-    w.heard = []
-    new MutationObserver(list => { for (const m of list) { const e = (m.target.nodeType === 1 ? m.target as Element : m.target.parentElement)?.closest('[aria-live], [role=status], [role=alert], [role=log]'); if (e) w.heard.push(e.textContent!.trim()) } }).observe(document.body, { childList: true, subtree: true, characterData: true })
+test.describe(() => {
+  test.use({ program: 'real' })
+  test('changes of state are said aloud, clocks are not', async ({ page, site, outside }) => {
+    // The agents wait at a door, so nothing changes before somebody listens.
+    const work = door()
+    outside!.answer = async r => {
+      if (roleOf(r) === 'researcher') await work.wait()
+      return story(r)
+    }
+    const id = await ready(page, site)
+    await send(page, `/api/projects/${id}/posts`, { text: 'Compare the tools, then write a brief' })
+    await work.arrived
+    await page.goto(`/projects/${id}`)
+    await expect(entry(page, FIRST)).toHaveAttribute('data-state', 'working')
+    await page.evaluate(() => {
+      const w = window as unknown as { heard: string[] }
+      w.heard = []
+      new MutationObserver(list => { for (const m of list) { const e = (m.target.nodeType === 1 ? m.target as Element : m.target.parentElement)?.closest('[aria-live], [role=status], [role=alert], [role=log]'); if (e) w.heard.push(e.textContent!.trim()) } }).observe(document.body, { childList: true, subtree: true, characterData: true })
+    })
+    // A clock runs meanwhile.
+    const before = await entry(page, FIRST).innerText()
+    await expect.poll(() => entry(page, FIRST).innerText()).not.toBe(before)
+    work.open()
+    await untilState(page, SECOND, 'needs_you')
+    await expect(page.locator('[data-count]')).toBeVisible()
+    const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard)
+    await expect.poll(async () => (await heard()).join('\n')).toMatch(/Product Manager needs you|Needs you/)
+    expect((await heard()).filter(t => /\d:\d\d/.test(t))).toEqual([])
   })
-  await untilState(page, SECOND, 'needs_you')
-  await expect(page.locator('[data-count]')).toBeVisible()
-  const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard)
-  expect(heard.join('\n')).toMatch(/Product Manager needs you|Needs you/)
-  expect(heard.filter(t => /\d:\d\d/.test(t))).toEqual([])
 })

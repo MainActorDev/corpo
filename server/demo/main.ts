@@ -5,6 +5,7 @@ import { readConfig } from '../src/config.ts'
 import type { Engine } from '../src/engine/engine.ts'
 import { webPlugin } from '../src/plugins/web/plugin.ts'
 import { serve } from '../src/server.ts'
+import { saveDemoKey, stayHere } from './key.ts'
 import { demoPaths } from './paths.ts'
 import { DEMO_MODEL, DEMO_PRICE, demoProvider } from './provider.ts'
 import { BRIEF_TASK, COMPARISON_TASK, PROJECT } from './texts.ts'
@@ -27,10 +28,15 @@ function seed(engine: Engine): void {
 const pace = Number(process.env.CORPO_DEMO_PACE || 1)
 const model = demoProvider(pace)
 const { dataDir } = demoPaths()
+const keyFile = join(dataDir, 'master.key')
+stayHere()
 await serve({
-  config: { ...readConfig(process.env), dataDir, keyFile: join(dataDir, 'master.key') },
+  config: { ...readConfig(process.env), dataDir, keyFile },
   providerFor: name => name === DEMO_MODEL ? model : undefined,
   priceOf: name => name === DEMO_MODEL ? DEMO_PRICE : undefined,
   plugins: [webPlugin(demoWeb)],
-  prepare: seed,
+  prepare: engine => {
+    seed(engine)
+    saveDemoKey(engine, keyFile)
+  },
 })

@@ -1,0 +1,45 @@
+// z.ai and Tavily as stand-ins on this machine, and a script that plays the whole company like the approved story.
+import { call, closeFakes, fakeTavily, fakeZai, plays, roleOf, type ModelRequest, type Reply } from '../../../server/test/support/fakes.ts'
+
+export { call, plays, roleOf, type ModelRequest, type Reply }
+export type Answer = (r: ModelRequest) => Reply | Promise<Reply>
+
+export const FIRST = 'Compare landing page tools'
+export const SECOND = 'Write the landing page brief'
+export const QUESTION = 'Who should the landing page speak to first?'
+export const COMPARISON = '# Three ways to build the landing page\n\nTake the static site. See https://tools.example/list.\n'
+
+const OPEN = {
+  message: 'The Researcher compares the tools. Then the Product Manager writes the brief.',
+  threads: [
+    { agent: 'Researcher', title: FIRST, instructions: 'Compare three ways and save docs/comparison.md.' },
+    { agent: 'Product Manager', title: SECOND, instructions: 'Write docs/brief.md from the comparison.', needs: [FIRST] },
+  ],
+}
+const lastWords = (r: ModelRequest) => r.messages.findLast(m => m.role === 'user')?.content?.split(': ').at(-1) ?? ''
+/** One message makes two threads, one question and two files. */
+export const story = plays({
+  coordinator: [call('open_threads', OPEN)],
+  researcher: [call('web_search', { query: 'ways to build a landing page' }), call('write_file', { path: 'docs/comparison.md', content: COMPARISON }), { ...call('hand_in'), text: 'The comparison is complete.' }],
+  manager: [
+    call('read_file', { path: 'docs/comparison.md' }), call('ask_owner', { question: QUESTION, choices: ['Owners of small companies', 'Developers'] }),
+    r => call('write_file', { path: 'docs/brief.md', content: `# Landing page brief\n\n**Who it is for:** ${lastWords(r)}\n` }), { ...call('hand_in'), text: 'The brief is complete.' },
+  ],
+})
+
+/** A door that a test opens. Whoever waits at it goes through then. */
+export function door() {
+  let open = (): void => {}
+  const passed = new Promise<void>(done => { open = done })
+  let arrive = (): void => {}
+  const arrived = new Promise<void>(done => { arrive = done })
+  return { open, arrived, wait: () => { arrive(); return passed } }
+}
+
+export async function startOutside() {
+  const o = { answer: story as Answer }
+  const zai = await fakeZai(r => o.answer(r))
+  const tavily = await fakeTavily(() => [{ title: 'Tools', url: 'https://tools.example/list', content: 'A list of tools.' }])
+  return Object.assign(o, { zai, tavily, services: { zai: zai.baseUrl.replace(/\/v4$/, ''), tavily: tavily.url.replace(/\/search$/, '') }, close: closeFakes })
+}
+export type Outside = Awaited<ReturnType<typeof startOutside>>

@@ -1,5 +1,7 @@
 import { test as base, expect, type BrowserContext, type Page, type Route } from '@playwright/test'
 import type { ProjectAnswer, ProjectsAnswer, Read, ThreadAnswer } from '../../../server/src/api-types.ts'
+import { freePort } from './ports.ts'
+import { startOutside, type Outside } from './outside.ts'
 import { Site, type Program } from './site.ts'
 
 export { expect }
@@ -27,14 +29,20 @@ export async function watchTrouble(context: BrowserContext, origin: string): Pro
 }
 
 interface Options { program: Program; pace: number; account: boolean; strict: boolean }
-export const test = base.extend<Options & { site: Site; trouble: Trouble }>({
+export const test = base.extend<Options & { outside: Outside | undefined; site: Site; trouble: Trouble }>({
   program: ['demo', { option: true }],
   pace: [0.15, { option: true }],
   account: [true, { option: true }],
   /** Also fails on a request that failed. Off for tests that stop the server or type a wrong password. */
   strict: [false, { option: true }],
-  site: async ({ browser, program, pace, account }, use, info) => {
-    const site = new Site(4190 + info.parallelIndex, { program, pace, account })
+  /** The stand-ins for z.ai and Tavily. They run here, so that a test can say what they answer. */
+  outside: async ({ program }, use) => {
+    const outside = program === 'real' ? await startOutside() : undefined
+    await use(outside)
+    await outside?.close()
+  },
+  site: async ({ browser, program, pace, account, outside }, use, info) => {
+    const site = new Site(await freePort(info.parallelIndex), { program, pace, account, services: outside?.services })
     try {
       // The agents start with the server, so the browser must be ready before.
       await (await browser.newPage()).close()
@@ -54,9 +62,8 @@ export const test = base.extend<Options & { site: Site; trouble: Trouble }>({
   }, { auto: true }],
 })
 
-export async function typeSignIn(page: Page, site: Site, change: { name?: string; password?: string; code?: string } = {}): Promise<void> {
-  const { name, password } = site.account!
-  await page.getByLabel('Name', { exact: true }).fill(change.name ?? name)
+export async function typeSignIn(page: Page, site: Site, change: { password?: string; code?: string } = {}): Promise<void> {
+  const { password } = site.account!
   await page.getByLabel('Password', { exact: true }).fill(change.password ?? password)
   await page.getByRole('button', { name: 'Continue' }).click()
   const code = change.code ?? site.code()
@@ -105,5 +112,12 @@ export async function onNextPost(page: Page, address: string, then: (route: Rout
     if (taken || r.request().method() !== 'POST') return r.fallback()
     taken = true
     return then(r)
+  })
+}
+
+/** Presses "Try now". The page also tries by itself: when it is faster than the click, the button is gone, and that is fine. */
+export async function tryNow(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Try now' }).click({ timeout: 15_000 }).catch(async e => {
+    if (await page.locator('[data-offline]').count() > 0) throw e
   })
 }

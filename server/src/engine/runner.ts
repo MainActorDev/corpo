@@ -2,7 +2,7 @@ import { runLoop, type LoopTool, type Provider, type ProviderMessage, type Provi
 import { isStorageError, type Store } from '../db/store.ts'
 import type { FileStore } from '../files.ts'
 import type { Effort } from '../models/catalog.ts'
-import { isUnbilled, ModelRefusal } from '../models/refusal.ts'
+import { isUnbilled, ModelRefusal, NotReached } from '../models/refusal.ts'
 import { mayUse } from '../plugins/access.ts'
 import type { Plugin } from '../plugins/plugin.ts'
 import { coordinatorTools, isLost, isRouting } from './coordinator.ts'
@@ -254,7 +254,8 @@ export class Runner {
           } catch (e) {
             const { retryable, status } = e as { retryable?: unknown; status?: unknown }
             guard(() => store.write(() => {
-              if (isUnbilled(status)) release(store, claim, reservation.spendId, status as number)
+              if (e instanceof NotReached) release(store, claim, reservation.spendId, 0)
+              else if (isUnbilled(status)) release(store, claim, reservation.spendId, status as number)
               else keepOpenCalls(store, claim.runId)
             }))
             if (opts.signal?.aborted) throw e

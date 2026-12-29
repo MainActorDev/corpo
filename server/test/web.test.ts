@@ -142,9 +142,11 @@ describe('HTML as text', () => {
   it('takes time in proportion to the size, for broken and hostile pages too', () => {
     const parts = ['<', '<div>', '<div', '</div>', '<div></b>', '<a href="x">y', '<a "', '<a b="', "<a b='c", '<!--', '<!-- -', '<![', '<script>', '</script', '<title>', '&', '&#', '&amp', '<li>', '<p><b></p>', '<td>', '<div hidden>', '<div style="', ' \n', '<br>', '<pre>', 'https://a.b/', '<a b=c d=e f', '<base href=x>', '<table><tr><td>']
     const time = (html: string) => {
-      const at = performance.now()
+      // The time of the processor, not of the clock: other programs on a busy machine must not count.
+      const at = process.cpuUsage()
       htmlToText(html, 'https://s.example/')
-      return performance.now() - at
+      const used = process.cpuUsage(at)
+      return (used.user + used.system) / 1000
     }
     for (const p of parts) {
       const small = time(p.repeat(125_000 / p.length))

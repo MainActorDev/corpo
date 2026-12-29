@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProjectAnswer, ProjectLine, TaskState } from '../../../../server/src/api-types.ts'
-import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon } from '@lucide/vue'
+import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon, PlusIcon } from '@lucide/vue'
+import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@repo/shadcn-vue/components/ui/dropdown-menu'
 import { computed, ref } from 'vue'
 import { elapsed, span, statusOf } from '../../state/format'
@@ -24,7 +25,7 @@ const row = 'tap flex w-full items-center gap-2 rounded-sm px-2 text-[13px] outl
 
 <template>
   <nav class="h-full overflow-y-auto bg-inset px-2 pt-2 pb-6" aria-label="Projects and threads">
-    <div class="flex h-8 items-center pl-2 max-md:h-11"><h2 class="flex-1 font-medium text-[13px]">Projects</h2></div>
+    <div class="flex h-8 items-center pl-2 max-md:h-11"><h2 class="flex-1 font-medium text-[13px]">Projects</h2><RouterLink to="/projects/new" class="flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:size-11" aria-label="New project"><PlusIcon class="size-4" /></RouterLink></div>
     <ul class="mt-0.5">
       <li v-for="p in projects" :key="p.id">
         <RouterLink :to="`/projects/${p.id}`" :class="[row, 'h-7.5', project === p.id ? 'bg-foreground/[0.07] font-medium' : 'text-muted-foreground']" :aria-current="project === p.id || undefined">
@@ -32,7 +33,7 @@ const row = 'tap flex w-full items-center gap-2 rounded-sm px-2 text-[13px] outl
         </RouterLink>
       </li>
     </ul>
-    <p v-if="!projects.length" class="px-2 text-[13px] text-muted-foreground">There are no projects yet.</p>
+    <div v-if="!projects.length" class="px-2 text-[13px] text-muted-foreground" data-no-projects><p>There are no projects yet.</p><Button variant="outline" class="mt-3 bg-background text-foreground" as-child><RouterLink to="/projects/new">New project</RouterLink></Button></div>
     <template v-if="threads.length">
       <div class="mt-3 flex items-center border-t pt-2 pr-0 pl-2">
         <h2 class="flex-1 font-medium text-[13px]">Threads</h2>

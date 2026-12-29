@@ -75,7 +75,7 @@ export type Browser = ReturnType<typeof browser>
 /** Uses a backup code, so that several sign-ins in one test do not wait for the next time step. */
 export async function signedIn(site: Site, backup = 0, headers: Record<string, string> = {}): Promise<Browser> {
   const b = browser(site.app, site.config.origin)
-  const res = await b.post('/api/sign-in', { name: NAME, password: PASSWORD, code: site.backupCodes[backup]! }, headers)
+  const res = await b.post('/api/sign-in', { password: PASSWORD, code: site.backupCodes[backup]! }, headers)
   if (res.statusCode !== 200) throw new Error(`Sign-in failed: ${res.body}`)
   return b
 }

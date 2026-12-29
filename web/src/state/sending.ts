@@ -26,7 +26,7 @@ export function useTyped(name: MaybeRefOrGetter<string>): Ref<string> {
 }
 
 /** crypto.randomUUID is missing on plain http from another device. */
-const newId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
+export const newId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('')
 
 /** The same content keeps its id until it went through, also after a reload. So a retry never happens twice. */
 function requestIdFor(name: string, what: string): string {

@@ -1,0 +1,211 @@
+// The new pages: measured like the others, and every button and link pressed.
+import { ready, saveKeys, say, send, makeProject } from './support/company.ts'
+import { look } from './support/look.ts'
+import { SECOND, call, door, plays, roleOf, story } from './support/outside.ts'
+import { LAPTOP, PHONE, expect, onNextPost, signIn, test, untilState } from './support/test.ts'
+import { pressAll, type Screen } from './support/walk.ts'
+
+test.use({ program: 'real' })
+const SETTINGS = ['profile', 'models', 'limits', 'secrets', 'appearance']
+
+for (const [size, viewport] of [['laptop', LAPTOP], ['tablet', { width: 768, height: 1024 }], ['phone', PHONE]] as const) {
+  test.describe(size, () => {
+    test.use({ viewport })
+    test('every new screen', async ({ page, site, outside, browser }) => {
+      test.setTimeout(150_000)
+      const open = async (path: string, there = 'main h2') => {
+        await page.goto(path)
+        await page.locator(there).filter({ visible: true }).first().waitFor()
+        await expect(page.locator('[data-loading]')).toHaveCount(0)
+      }
+      await signIn(page, site)
+      await open('/', '[data-add-key]')
+      await look(page, 'first step')
+      for (const s of SETTINGS) {
+        await open(`/settings/${s}`)
+        await look(page, `${s}, nothing saved`)
+      }
+      await open('/plugins/web-search', '[data-no-key]')
+      await look(page, 'plugin without a key')
+      await open('/projects', '[data-no-projects], main')
+      await look(page, 'no projects')
+      const id = await makeProject(page)
+      await open(`/projects/${id}`, '[data-add-key]')
+      await look(page, 'empty project without a key')
+
+      await open('/settings/secrets')
+      await page.locator('#key-value').fill('short')
+      await page.locator('#key-value').press('Enter')
+      await expect(page.locator('[data-key-form] [role=alert]')).toBeVisible()
+      await look(page, 'a wrong key')
+      await saveKeys(page)
+      for (const [status, name] of [[200, 'works'], [401, 'refused'], [500, 'unclear']] as const) {
+        outside!.zai.state.modelsStatus = status
+        await send(page, '/api/keys/zai/test')
+        await expect(page.locator(`[data-secret=zai] [data-result=${name}]`)).toBeVisible()
+        await look(page, `key ${name}`)
+      }
+      await page.getByRole('button', { name: 'Remove the key of z.ai' }).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await look(page, 'remove a key')
+
+      const reads = door()
+      let turn = 0
+      outside!.answer = async r => {
+        if (roleOf(r) !== 'coordinator' || turn > 1) return story(r)
+        if (turn++ === 0) await reads.wait()
+        return plays({ coordinator: [call('ask_owner', { question: 'For which country?', choices: ['Indonesia', 'Germany'] }), story(r) as object] })(r)
+      }
+      await open(`/projects/${id}`, '[data-composer]')
+      await say(page, 'Compare the tools, then write a brief')
+      await expect(page.locator('[data-reading]')).toBeVisible()
+      await look(page, 'coordinator reads')
+      reads.open()
+      await expect(page.locator('[data-coordinator] [data-need]')).toBeVisible()
+      await look(page, 'coordinator asks')
+      turn = 2
+      outside!.answer = r => roleOf(r) === 'coordinator' ? plays({ coordinator: [call('ask_owner'), (story({ ...r, messages: r.messages.slice(0, 2) }) as object)] })(r) : story(r)
+      await page.locator('[data-coordinator]').getByRole('button', { name: 'Indonesia' }).click()
+      await untilState(page, SECOND, 'needs_you')
+      await expect(page.locator('[data-finished-line]')).toBeVisible()
+      await look(page, 'chat with a finished thread')
+      await page.locator('[data-finished-file]').click()
+      await page.locator('[data-open-file] [data-markdown]').waitFor()
+      await look(page, 'file from the web')
+
+      const other = await browser.newPage({ baseURL: site.origin })
+      await signIn(other, site)
+      await other.close()
+      for (const s of SETTINGS) {
+        await open(`/settings/${s}`)
+        await look(page, s)
+      }
+      if (size === 'phone') {
+        await open('/settings', '[data-sections]')
+        await look(page, 'list of settings')
+        await page.locator('[data-account]').click()
+        await expect(page.getByRole('menu')).toBeVisible()
+        await look(page, 'account menu on a phone')
+      }
+      await open('/settings/none', '[data-not-found]')
+      await look(page, 'no such part of settings')
+      await open('/settings/profile')
+      await page.getByRole('button', { name: 'Sign out all others' }).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await look(page, 'sign out all others')
+      await open('/settings/limits')
+      await page.locator('[data-limit=dayMicros] input').fill('0.01')
+      await page.locator('[data-limit=dayMicros] input').press('Enter')
+      await onNextPost(page, '**/api/limits', r => r.abort())
+      await page.getByRole('button', { name: 'More: Time for one task' }).click()
+      await expect(page.getByRole('alert')).toHaveCount(2)
+      await look(page, 'limits that are wrong')
+      await open('/plugins/web-search')
+      await look(page, 'plugin')
+      await open('/projects/new')
+      await look(page, 'new project, empty')
+      await page.getByLabel('Goal').fill('A goal')
+      await onNextPost(page, '**/api/projects', r => r.abort())
+      await page.getByRole('button', { name: 'Create project' }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await look(page, 'new project, failed')
+      await page.evaluate(() => document.documentElement.classList.add('large-chats'))
+      await open(`/projects/${id}`, '[data-finished-line]')
+      await page.evaluate(() => document.documentElement.classList.add('large-chats'))
+      await look(page, 'chat in large text')
+    })
+  })
+}
+
+for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) {
+  test.describe(size, () => {
+    test.use({ viewport })
+    for (const part of ['settings', 'the rest'] as const) {
+      test(`every visible button and link does something: ${part}`, async ({ page, site, context, browser, trouble }) => {
+        test.setTimeout(300_000)
+        await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+        await context.route(/^https:/, r => r.fulfill({ contentType: 'text/html', body: '<title>outside</title>' }))
+        const id = await ready(page, site)
+        await page.goto(`/projects/${id}`)
+        await say(page, 'Compare the tools, then write a brief')
+        await untilState(page, SECOND, 'needs_you')
+        const empty = await makeProject(page, 'Empty', 'Nothing yet')
+        const other = await browser.newPage({ baseURL: site.origin })
+        await signIn(other, site)
+        // What changes something is looked at elsewhere. Here it is refused, so that every screen stays as it is.
+        await page.route('**/api/**', r => r.request().method() === 'POST' ? r.abort() : r.continue())
+        const press = (name: string) => () => page.getByRole('button', { name, exact: true }).click()
+        const all: Record<typeof part, Screen[]> = {
+          settings: [
+            ...SETTINGS.map((s): Screen => [s, `/settings/${s}`, 'main h2']),
+            ...size === 'phone' ? [['list', '/settings', '[data-sections]'] as Screen] : [],
+            ['a limit that was typed', '/settings/limits', '[data-limit=dayMicros]', () => page.locator('[data-limit=dayMicros] input').fill('3')],
+            ['a new key', '/settings/secrets', '[data-secret=zai]', async () => { await press('Replace the key of z.ai')(); await page.locator('#key-value').fill('something') }],
+            ['remove a key', '/settings/secrets', '[data-secret=zai]', press('Remove the key of z.ai')],
+            ['sign out all others', '/settings/profile', '[data-device]', press('Sign out all others')],
+            ['no such part', '/settings/none', '[data-not-found]'],
+          ],
+          'the rest': [
+            ['plugin', '/plugins/web-search', '[data-access]'], ['no such plugin', '/plugins/none', '[data-not-found]'],
+            ['new project', '/projects/new', '[data-new-project] li'], ['new project with a goal', '/projects/new', '[data-new-project] li', () => page.getByLabel('Goal').fill('A goal')],
+            ['empty project', `/projects/${empty}`, '[data-goal]'], ['chat', `/projects/${id}`, '[data-finished-line]'],
+            ['account menu', '/needs', '[data-need]', () => page.locator('[data-account]').click()],
+          ],
+        }
+        const { dead, pressed } = await pressAll(page, all[part], true)
+        expect(dead).toEqual([])
+        expect(pressed).toBeGreaterThan(20)
+        expect(trouble.elsewhere.splice(0).filter(u => !/^https:\/\/(z\.ai|app\.tavily\.com)\//.test(u))).toEqual([])
+        await other.close()
+      })
+    }
+
+    test('no key: every visible button and link does something', async ({ page, site, context, trouble }) => {
+      test.setTimeout(150_000)
+      await context.route(/^https:/, r => r.fulfill({ contentType: 'text/html', body: '<title>outside</title>' }))
+      await signIn(page, site)
+      await page.locator('[data-add-key]').waitFor()
+      const { dead } = await pressAll(page, [
+        ['first step', '/', '[data-add-key]'], ['no projects', '/projects', '[data-no-projects]'], ['secrets', '/settings/secrets', '[data-key-form]'], ['models', '/settings/models', '[data-model-off]'], ['plugin', '/plugins/web-search', '[data-no-key]'],
+      ], true)
+      expect(dead).toEqual([])
+      expect(trouble.elsewhere.splice(0).filter(u => !/^https:\/\/z\.ai\//.test(u))).toEqual([])
+    })
+
+    test('the new pages work with the keyboard alone, and focus can be seen', async ({ page, site }) => {
+      await signIn(page, site)
+      const missing: string[] = []
+      /** Presses Tab until this is reached, and looks at each stop on the way. */
+      const tabTo = async (name: string) => {
+        for (let i = 0; i < 40; i++) {
+          await page.keyboard.press('Tab')
+          await page.waitForFunction(() => document.getAnimations().every(a => a.effect?.getComputedTiming().iterations === Infinity || a.playState !== 'running'))
+          const at = await page.evaluate(() => { const e = document.activeElement as HTMLElement; const label = e.id && document.querySelector(`label[for="${e.id}"]`)?.textContent; const s = [e, ...e.querySelectorAll('span')].map(x => getComputedStyle(x)); return { name: (e.getAttribute('aria-label') || label || e.innerText || e.tagName).trim(), ring: s.some(x => x.boxShadow.replace(/rgba\(0, 0, 0, 0\)[^,]*(, )?/g, '').trim() !== '' && x.boxShadow !== 'none') } })
+          if (!at.ring && at.name !== 'BODY') missing.push(at.name)
+          if (at.name === name) return
+        }
+        throw new Error(`Tab never came to ${name}`)
+      }
+      await page.goto('/settings/secrets')
+      await page.locator('#key-value').waitFor()
+      await tabTo('Key of z.ai')
+      await page.keyboard.type('planted-zai-keyboard')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('[data-secret=zai] [data-test-says]')).toContainText('accepted')
+      await page.goto('/plugins/web-search')
+      await page.locator('[data-access]').first().waitFor()
+      await tabTo('Let the Product Manager use Web search')
+      await page.keyboard.press('Space')
+      await expect(page.getByRole('switch', { name: 'Let the Product Manager use Web search' })).toHaveAttribute('aria-checked', 'true')
+      await page.goto('/settings/limits')
+      await page.locator('[data-limit]').first().waitFor()
+      await tabTo('Money for one day, in dollars')
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.type('2.50')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('[data-name=Today]').first()).toContainText('of $2.50')
+      await tabTo('Time zone')
+      expect(missing).toEqual([])
+    })
+  })
+}

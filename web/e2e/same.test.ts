@@ -1,6 +1,6 @@
 // After a lost connection a page shows exactly what a fresh load shows.
 import type { Browser, Page } from '@playwright/test'
-import { FIRST, LAPTOP, PHONE, SECOND, expect, signIn, test, threadOf, untilState } from './support/test.ts'
+import { FIRST, LAPTOP, PHONE, SECOND, expect, signIn, test, threadOf, tryNow, untilState } from './support/test.ts'
 import type { Site } from './support/site.ts'
 
 /** Every field a page shows, by name. */
@@ -49,7 +49,7 @@ async function restart(page: Page, site: Site, signal: 'SIGTERM' | 'SIGKILL'): P
   await page.waitForFunction(from => performance.now() - from > 1500, await page.evaluate(() => performance.now()))
   expect((await shown(page)).elapsed).toBe(before)
   await site.start()
-  await page.getByRole('button', { name: 'Try now' }).click()
+  await tryNow(page)
   await expect(page.locator('[data-offline]')).toHaveCount(0)
 }
 

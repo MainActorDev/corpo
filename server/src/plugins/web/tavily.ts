@@ -1,6 +1,6 @@
 // The search service. Its text about errors is never passed on, only our own words.
 import * as z from 'zod'
-import { isUnbilled } from '../../models/refusal.ts'
+import { isUnbilled, neverConnected } from '../../models/refusal.ts'
 
 export const TAVILY = 'https://api.tavily.com/search'
 const SEARCH_MS = 30_000
@@ -60,6 +60,9 @@ export const tavilySearch = (key: () => string | undefined, address = TAVILY): S
       return { results: results.map(r => ({ title: r.title ?? '', url: r.url, text: r.content ?? '' })), credits: usage?.credits ?? null }
     }
     await res.body?.cancel()
-  } catch { throw new SearchError('web search did not answer as expected; try again later', true) }
+  } catch (e) {
+    if (neverConnected(e)) throw new SearchError('web search cannot be reached; try again later', false)
+    throw new SearchError('web search did not answer as expected; try again later', true)
+  }
   throw new SearchError(wordsFor(res.status), !isUnbilled(res.status))
 }

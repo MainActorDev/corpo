@@ -14,7 +14,7 @@ export interface Read { asOf: string }
 
 // Account
 
-export interface SignInRequest { name: string; password: string; /** Six digits, or a backup code. */ code: string }
+export interface SignInRequest { password: string; /** Six digits, or a backup code. */ code: string }
 export interface SignInAnswer { name: string }
 export type Me =
   | { signedIn: false; hasAccount: boolean }
