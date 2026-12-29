@@ -1,4 +1,5 @@
 # Local use. The VPS setup comes in stage 6.
+name: corpo
 services:
   app:
     build: .
