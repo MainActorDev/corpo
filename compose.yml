@@ -1,0 +1,10 @@
+# Local use. The VPS setup comes in stage 6.
+name: corpo
+services:
+  app:
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    ports: ['127.0.0.1:4180:4180']

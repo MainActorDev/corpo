@@ -1,0 +1,17 @@
+{
+  "name": "corpo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=24.24 <25"
+  },
+  "scripts": {
+    "start": "pnpm --filter @corpo/web build && pnpm --filter @corpo/server start",
+    "dev:server": "pnpm --filter @corpo/server dev",
+    "dev:web": "pnpm --filter @corpo/web dev",
+    "check:leaks": "node scripts/check-leaks.ts",
+    "check": "pnpm -r check && pnpm check:leaks"
+  }
+}
