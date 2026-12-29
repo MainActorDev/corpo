@@ -5,7 +5,8 @@ import { newId, Store, type EngineEvent } from '../db/store.ts'
 import { openFileStore, type FileStore } from '../files.ts'
 import { queueIfReady, arrive } from './handoff.ts'
 import { getLimits, setLimits, type Limits, type Price } from './limits.ts'
-import { answerQuestion, openQuestions, stopTask, type Question } from './questions.ts'
+import { ownerActions, savePost } from './owner.ts'
+import { closeQuestion, openQuestions, stopTask, type Question } from './questions.ts'
 import { recoverRuns } from './queue.ts'
 import { MAX_OUTPUT_TOKENS, Runner } from './runner.ts'
 import { getTask } from './state.ts'
@@ -14,7 +15,8 @@ import { sweep } from './sweep.ts'
 export interface EngineOptions {
   /** Holds the database, its lock and the files folder. */
   dataDir: string
-  providerFor(model: string): Provider
+  /** Undefined when no model is set up; the run then ends with a question that says so. */
+  providerFor(model: string): Provider | undefined
   priceOf(model: string): Price | undefined
   now?: () => number
   maxRuns?: number
@@ -98,7 +100,10 @@ export function openEngine(options: EngineOptions) {
     createProject(name: string): string {
       return store.write(() => {
         const id = newId()
+        const chat = newId()
         store.run('insert into project(id,name,created_at) values(?,?,?)', id, name, now())
+        store.run('insert into thread(id,project_id,title,created_at) values(?,?,?,?)', chat, id, 'Project chat', now())
+        store.run('update project set chat_thread_id=? where id=?', chat, id)
         store.event('project.created', { projectId: id })
         return id
       })
@@ -115,7 +120,7 @@ export function openEngine(options: EngineOptions) {
       })
     },
 
-    /** A thread without a task, such as the chat of the project. createTasks makes the threads that agents work in. */
+    /** A thread without a task. Each project already has one, its chat. createTasks makes the threads that agents work in. */
     createThread(projectId: string, title: string): string {
       return store.write(() => {
         const id = newId()
@@ -156,25 +161,28 @@ export function openEngine(options: EngineOptions) {
     },
 
     /** Returns false when the question was already answered or its task stopped. */
-    answerQuestion: (questionId: string, answer: string): boolean => answerQuestion(store, questionId, answer),
+    answerQuestion: (questionId: string, answer: string): boolean => store.write(() => closeQuestion(store, questionId, answer)),
     openQuestions: (): Question[] => openQuestions(store),
 
     /**
      * Saves the owner's message. In the thread of an open task it reaches the agent after its current step, or when it
      * works next; the result is then "agent". A finished or stopped task gets no message: the result is "thread".
      */
-    sendOwnerMessage(threadId: string, text: string): 'agent' | 'thread' {
-      if (!text.trim()) throw new Error('The message is empty.')
-      return store.write(() => {
-        const task = store.get<{ id: string; state: string }>('select id, state from task where thread_id=?', threadId)
-        const reaches = task !== undefined && task.state !== 'done' && task.state !== 'stopped'
-        const thread = store.get<{ project_id: string }>('select project_id from thread where id=?', threadId)
-        if (!thread) throw new Error('There is no such thread.')
-        const id = newId()
-        store.run(`insert into post(id,thread_id,author,text,created_at,task_id) values(?,?,'owner',?,?,?)`, id, threadId, text, now(), reaches ? task.id : null)
-        store.event('post.created', { projectId: thread.project_id, ...(task ? { taskId: task.id } : {}) }, { post: id })
-        return reaches ? 'agent' : 'thread'
-      })
+    sendOwnerMessage: (threadId: string, text: string): 'agent' | 'thread' =>
+      store.write(() => savePost(store, threadId, text)).delivery === 'waiting' ? 'agent' : 'thread',
+
+    /** The same actions for a browser: each has a request id and is done at most once. */
+    owner: ownerActions(store),
+
+    /** True only while this process really works on the run. */
+    isLive: (runId: string): boolean =>
+      runner.isActive(runId) && store.get(`select 1 from run where id=? and state='working' and boot_id=?`, runId, bootId) !== undefined,
+
+    /** The text of one saved file version, or undefined when there is no such version. */
+    readFile(versionId: string): { path: string; version: number; content: Buffer } | undefined {
+      const v = store.get<{ path: string; version: number; sha256: string }>(
+        'select f.path, v.version, v.sha256 from file_version v join file f on f.id=v.file_id where v.id=?', versionId)
+      return v && { path: v.path, version: v.version, content: files.get(v.sha256) }
     },
 
     /** Stops the task at once. Returns false when it was already finished or stopped. */

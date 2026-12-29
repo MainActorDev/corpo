@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildApp } from '../src/app.ts'
+import { ORIGIN, openSite, sameOrigin } from './support/web.ts'
 
 let webDir: string
 beforeAll(() => {
@@ -10,6 +10,12 @@ beforeAll(() => {
   writeFileSync(join(webDir, 'index.html'), '<title>Corpo</title>')
 })
 afterAll(() => rmSync(webDir, { recursive: true, force: true }))
+
+/** The app without its engine in the way: closing it closes both. */
+async function buildApp(options: { webDir?: string } = {}) {
+  const site = await openSite({ account: false, ...options })
+  return { inject: (o: string | { method: 'POST'; url: string }) => site.app.inject({ headers: sameOrigin(ORIGIN), ...(typeof o === 'string' ? { url: o } : o) }), close: site.close }
+}
 
 describe('app', () => {
   it('reports health with the security headers', async () => {

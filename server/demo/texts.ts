@@ -1,0 +1,50 @@
+export const PROJECT = 'Landing page'
+
+export const COMPARISON_TASK = {
+  title: 'Compare landing page tools',
+  instructions: 'Compare three common ways to build a landing page: a website builder, a static site and a page inside our own app. Save the comparison as docs/comparison.md.',
+}
+
+export const BRIEF_TASK = {
+  title: 'Write the landing page brief',
+  instructions: 'Read the comparison. Ask the owner who the page is for. Then write a short brief for the designer and save it as docs/brief.md.',
+}
+
+export const COMPARISON = `# Three ways to build the landing page
+
+*This text comes from the Corpo demo. No model wrote it and nothing was researched.*
+
+| Way | Good | Less good |
+|---|---|---|
+| Website builder | Ready in a day, no code | Monthly cost, hard to move away |
+| Static site | Fast, cheap to run, easy to move | Each change needs someone who knows the code |
+| Page in our own app | One place for everything | A mistake on the page can stop the app |
+
+## Advice
+
+Take the static site. It loads fast, costs almost nothing and does not touch the app. A website builder is the better choice only when the text changes every day.
+`
+
+export const brief = (audience: string): string => `# Landing page brief
+
+*This text comes from the Corpo demo. No model wrote it.*
+
+**Who it is for:** ${audience.replace(/\s+/g, ' ').trim() || 'not decided yet'}
+
+**Goal:** a visitor understands in ten seconds what Corpo does and leaves an email address.
+
+## What the page needs
+
+1. One sentence that says what Corpo does.
+2. A picture of a project with agents at work.
+3. Three short points: you give the goal, agents do the work, you decide.
+4. One field for an email address and one button.
+
+## How it is built
+
+As a static site, as the comparison advises (docs/comparison.md).
+
+## Not on the page
+
+Prices, a blog and customer logos. We have none of them yet.
+`

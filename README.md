@@ -2,7 +2,7 @@
 
 A company staffed by AI agents. You talk to it in one chat per project; agents pick up the work, hand it to each other and ask you when they need a decision.
 
-**State:** early. The project base exists; no agents yet. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
+**State:** early. The engine, sign-in, the API and live updates work. There are no real agents yet: a scripted demo shows how it will run. The web screens come next. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
 
 ## Run it
 
@@ -10,10 +10,39 @@ Needs Node 24.24 or newer in the 24 line, and pnpm.
 
 ```sh
 pnpm install
-pnpm start        # builds the web app and serves everything on http://127.0.0.1:4180
+pnpm account:create   # asks for a name and a password, then sets up your authenticator app
+pnpm start            # builds the web app and serves everything on http://127.0.0.1:4180
 ```
 
-In a container: `docker compose up --build`, same address.
+The account is made here and not on a web page, so nobody else can make one. `pnpm account:reset` gives it a new password, authenticator and backup codes, and ends every session. Stop the server before either command.
+
+In a container, same address:
+
+```sh
+docker compose build
+docker compose run --rm app node server/src/accounts/cli.ts create
+docker compose up
+```
+
+## Watch the demo
+
+Two scripted agents write a comparison and a brief, and one asks you a question. No model is called and nothing is paid. It has its own data and its own account.
+
+```sh
+pnpm demo:account   # once
+pnpm demo           # stop `pnpm start` first, or set another PORT
+pnpm demo:reset     # removes the demo data, its account included
+```
+
+## Settings
+
+| Variable | Default | Does |
+|---|---|---|
+| `CORPO_ORIGIN` | `http://127.0.0.1:4180` | The address you type in the browser. Anything but this machine itself needs `https://`. Requests for another address are refused |
+| `HOST`, `PORT` | `127.0.0.1`, `4180` | Where the server listens |
+| `CORPO_DATA_DIR` | `data/` | Database and files. A relative path counts from this folder |
+| `CORPO_KEY_FILE` | `master.key` in the data folder | The key that encrypts secrets in the database. **Keep a copy somewhere else:** without it the server does not start and a backup cannot be opened |
+| `CORPO_TRUST_PROXY` | off | `1` believes the client address from the one proxy in front of the server |
 
 ## Work on it
 
@@ -23,4 +52,4 @@ In a container: `docker compose up --build`, same address.
 | `pnpm check` | Types, tests, web build and the leak scan |
 | `pnpm check:leaks` | Looks for keys and personal paths in tracked files. Put private words, one per line, in `.leak-words` (never committed) to look for those too |
 
-`server/` is the API and later the agent runner. `web/` is the Vue app.
+`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`. `web/` is the Vue app.

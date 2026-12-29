@@ -1,27 +1,84 @@
 import { existsSync } from 'node:fs'
+import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { LogController, type FastifyInstance } from 'fastify'
+import { isAlive } from './accounts/sessions.ts'
+import type { Config } from './config.ts'
+import type { Engine } from './engine/engine.ts'
+import { guard } from './http/guard.ts'
+import { LiveStreams, type LiveOptions } from './http/live.ts'
+import { answerOf, Problem, toProblem } from './http/problem.ts'
+import { accountRoutes, workRoutes } from './http/routes.ts'
+import type { Vault } from './secrets.ts'
 
 export interface AppOptions {
+  config: Config
+  engine: Engine
+  vault: Vault
   /** The built web app. Without it only the API answers. */
   webDir?: string
-  logger?: boolean
+  /** True writes to the standard output. */
+  logger?: boolean | { stream: { write(line: string): void } }
+  live?: Pick<LiveOptions, 'heartbeatMs' | 'maxWaitingBytes'>
 }
 
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+declare module 'fastify' {
+  interface FastifyInstance {
+    live: LiveStreams
+    /** Every route, as "GET /api/health". */
+    routeList: string[]
+  }
+}
 
-export async function buildApp({ webDir, logger = false }: AppOptions = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger })
+const HEADERS = {
+  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+}
 
-  app.addHook('onSend', async (_req, reply) => {
-    reply.headers({
-      'content-security-policy': CSP,
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-    })
+/** Where an unexpected error came from. Its message is left out, because it can hold project text. */
+const whereFrom = (e: unknown) => e instanceof Error
+  ? { name: e.name, code: (e as { code?: unknown }).code, at: (e.stack ?? '').split('\n').filter(l => /^\s+at /.test(l)).slice(0, 5).map(l => l.trim()) }
+  : { name: typeof e }
+
+export async function buildApp({ config, engine, vault, webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger,
+    // Fastify's own lines hold the whole address and error text. Ours, below, hold the pattern of the route.
+    logController: new LogController({ disableRequestLogging: true }),
+    bodyLimit: 256 * 1024,
+    requestTimeout: 30_000,
+    exposeHeadRoutes: false,
+    // One proxy: the address it saw itself, not what the client claims before it.
+    trustProxy: config.trustProxy ? (_address, hop) => hop === 0 : false,
   })
+  const live = new LiveStreams({ store: engine.store, isAlive: id => isAlive(engine.store, id), ...liveOptions })
+  const routeList: string[] = []
+  app.decorate('live', live)
+  app.decorate('routeList', routeList)
+  app.addHook('onRoute', r => { for (const method of [r.method].flat()) routeList.push(`${method} ${r.url}`) })
+  // Before the server waits for its connections to end: a live stream never ends by itself.
+  app.addHook('preClose', async () => live.close())
 
-  app.get('/api/health', async () => ({ ok: true }))
+  await app.register(fastifyCookie)
+  app.addHook('onSend', async (_req, reply) => {
+    for (const [name, value] of Object.entries(HEADERS)) if (!reply.hasHeader(name)) reply.header(name, value)
+  })
+  app.addHook('onResponse', async (req, reply) => {
+    req.log.info({ method: req.method, route: req.routeOptions.url ?? 'unknown', status: reply.statusCode, ms: Math.round(reply.elapsedTime) }, 'request')
+  })
+  app.setErrorHandler((e, req, reply) => {
+    const problem = toProblem(e)
+    if (problem.status >= 500) req.log.error({ route: req.routeOptions.url, ...whereFrom(e) }, 'request failed')
+    if (problem.retryAfter !== undefined) reply.header('retry-after', problem.retryAfter)
+    return reply.code(problem.status).send(answerOf(problem))
+  })
+  guard(app, config, engine.store)
+
+  app.get('/api/health', { config: { public: true, anyHost: true } }, async () => ({ ok: true }))
+  const parts = { config, engine, vault, live, headers: HEADERS }
+  accountRoutes(app, parts)
+  workRoutes(app, parts)
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })
@@ -30,7 +87,7 @@ export async function buildApp({ webDir, logger = false }: AppOptions = {}): Pro
     const path = req.url.split('?')[0] ?? ''
     const isPage = req.method === 'GET' && !path.startsWith('/api/') && path !== '/api' && !/\.[a-z0-9]+$/i.test(path)
     if (hasWeb && isPage) return reply.sendFile('index.html')
-    return reply.code(404).send({ error: 'not_found' })
+    return reply.code(404).send(answerOf(new Problem(404, 'not_found', 'There is nothing at this address.')))
   })
 
   return app

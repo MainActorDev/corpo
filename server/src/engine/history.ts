@@ -8,25 +8,26 @@ export type MessageKind = 'opening' | 'continue' | 'nudge' | 'model' | 'tool' | 
 /** Text answers in a row, without a tool call, before the owner is asked. */
 const MAX_NUDGES = 2
 
-const CUT = 'error: the server restarted before this was done, so it changed nothing. Call it again if you still need it.'
-const NOT_RUN = 'error: this did not run, because the run ended first.'
+export const CUT = 'error: the server restarted before this was done, so it changed nothing. Call it again if you still need it.'
+export const NOT_RUN = 'error: this did not run, because the run ended first.'
 const CONTINUE = 'Continue from where you were.'
 const NUDGE = 'You answered with text only, and your task is still open. Save your work with write_file, then call hand_in. If you need something from the owner, call ask_owner.'
 
 /** Saves one message of a task. The numbers have no gaps, so the order is the history. */
-export function saveMessage(store: Store, taskId: string, runId: string, kind: MessageKind, message: ProviderMessage): number {
+export function saveMessage(store: Store, taskId: string, runId: string, kind: MessageKind, message: ProviderMessage, failed = false): number {
   const seq = (store.get<{ n: number | null }>('select max(seq) n from message where task_id=?', taskId)?.n ?? 0) + 1
-  store.run('insert into message(task_id,seq,run_id,kind,body,created_at) values(?,?,?,?,?,?)', taskId, seq, runId, kind, JSON.stringify(message), store.now())
+  store.run('insert into message(task_id,seq,run_id,kind,body,created_at,failed) values(?,?,?,?,?,?,?)', taskId, seq, runId, kind, JSON.stringify(message), store.now(), failed ? 1 : 0)
   store.event('message.saved', { taskId, runId }, { seq, kind, calls: message.tool_calls?.length ?? 0 })
   return seq
 }
 
 /** Saves a step of a working run. Only these steps count as progress for the restart rule. */
-export function saveStep(store: Store, claim: Claim, kind: 'model' | 'tool', message: ProviderMessage): void {
+export function saveStep(store: Store, claim: Claim, kind: 'model' | 'tool', message: ProviderMessage, failed = false): number {
   mustOwn(store, claim)
-  saveMessage(store, claim.taskId, claim.runId, kind, message)
+  const seq = saveMessage(store, claim.taskId, claim.runId, kind, message, failed)
   markTime(store, claim.runId)
   store.run('update run set stalled_starts=0 where id=?', claim.runId)
+  return seq
 }
 
 export function readHistory(store: Store, taskId: string): ProviderMessage[] {
@@ -44,7 +45,7 @@ export function answerOpenCalls(store: Store, taskId: string, note: 'cut' | 'not
     if (answered.has(call.id)) continue
     const effect = store.get<{ result: string }>('select result from effect where run_id=? and call_id=?', model.run_id, call.id)
     saveMessage(store, taskId, model.run_id, 'repair',
-      { role: 'tool', tool_call_id: call.id, content: effect?.result ?? (note === 'cut' ? CUT : NOT_RUN) })
+      { role: 'tool', tool_call_id: call.id, content: effect?.result ?? (note === 'cut' ? CUT : NOT_RUN) }, effect === undefined)
   }
 }
 

@@ -6,11 +6,16 @@
   "scripts": {
     "start": "node src/main.ts",
     "dev": "node --watch src/main.ts",
+    "account": "node src/accounts/cli.ts",
+    "demo": "node demo/main.ts",
+    "demo:account": "CORPO_DATA_DIR=data-demo CORPO_KEY_FILE=data-demo/master.key node src/accounts/cli.ts create",
+    "demo:reset": "node demo/reset.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test"
   },
   "dependencies": {
+    "@fastify/cookie": "11.1.6",
     "@fastify/static": "11.0.0",
     "@mainactordev/steward": "0.17.0",
     "better-sqlite3": "13.2.0",

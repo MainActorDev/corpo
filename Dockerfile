@@ -15,7 +15,9 @@ RUN pnpm install --frozen-lockfile --prod --filter @corpo/server
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0
+ENV NODE_ENV=production HOST=0.0.0.0 CORPO_DATA_DIR=/data
+# A new volume takes over this owner, so the server can write to it without root.
+RUN mkdir /data && chown node:node /data
 COPY --from=deps /app/node_modules node_modules
 COPY --from=deps /app/server/node_modules server/node_modules
 COPY server/package.json server/

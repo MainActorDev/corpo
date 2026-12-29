@@ -67,7 +67,7 @@ export type Reservation =
   | { ok: true; spendId: number }
   | { ok: false; limit: LimitName; day: string; dayLimit: number }
 
-const used = (store: Store, taskId: string) => ({
+export const used = (store: Store, taskId: string) => ({
   ms: store.get<{ n: number }>('select coalesce(sum(used_ms),0) n from run where task_id=?', taskId)!.n,
   ...store.get<{ micros: number; tokens: number }>('select coalesce(sum(micros),0) micros, coalesce(sum(tokens),0) tokens from spend where task_id=?', taskId)!,
 })
@@ -94,8 +94,9 @@ export function reserve(store: Store, claim: Claim, call: { model: string; price
     : undefined
   if (limit) return { ok: false, limit, day, dayLimit: dayLimit(store, day) }
   const { id } = store.get<{ id: number }>(
-    `insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at) values(?,?,?,?,'open',?,?,?,?) returning id`,
-    claim.runId, task.id, call.model, day, micros, tokens, micros, store.now())!
+    `insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at,after_seq)
+     values(?,?,?,?,'open',?,?,?,?,(select coalesce(max(seq),0) from message where task_id=?)) returning id`,
+    claim.runId, task.id, call.model, day, micros, tokens, micros, store.now(), task.id)!
   store.event('spend.reserved', { taskId: task.id, runId: claim.runId }, { spend: id, micros })
   return { ok: true, spendId: id }
 }
@@ -117,7 +118,8 @@ export function settle(store: Store, claim: Claim, spendId: number, usage: Usage
 
 /** A call that failed, timed out or was cut may still have been paid for: its full reservation stays as spent. */
 export function keepOpenCalls(store: Store, runId: string): void {
-  store.run(`update spend set state='kept', closed_at=? where run_id=? and state='open'`, store.now(), runId)
+  if (store.run(`update spend set state='kept', closed_at=? where run_id=? and state='open'`, store.now(), runId) === 0) return
+  store.event('spend.kept', { taskId: store.get<{ task_id: string }>('select task_id from run where id=?', runId)!.task_id, runId })
 }
 
 /** "More time": one more default allowance for the task; for the day limit, for that day. */

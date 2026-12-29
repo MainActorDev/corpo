@@ -12,8 +12,8 @@ export interface RunnerOptions {
   store: Store
   files: FileStore
   bootId: string
-  /** The model service for a model name. Its own repeats must be off: every repeat needs its own reservation. */
-  providerFor(model: string): Provider
+  /** The model service for a model name, or undefined when none is set up. Its own repeats must be off: every repeat needs its own reservation. */
+  providerFor(model: string): Provider | undefined
   /** Undefined for a model without a known price; it is then not called. */
   priceOf(model: string): Price | undefined
   /** Runs that may work at the same time. */
@@ -155,6 +155,8 @@ export class Runner {
     const task = getTask(store, claim.taskId)
     const agent = store.get<{ prompt: string; model: string; max_output_tokens: number | null }>('select * from agent where id=?', task.agent_id)!
     const maxOutput = agent.max_output_tokens
+    const service = this.#o.providerFor(agent.model)
+    if (!service) return { reason: 'no_model', text: 'No model is set up on this server yet, so the agent could not work.' }
     const price = this.#o.priceOf(agent.model)
     if (!price) return { reason: 'config', text: `The model ${agent.model} has no known price, so it was not called.` }
     if (!maxOutput || maxOutput > MAX_OUTPUT_TOKENS) return { reason: 'config', text: 'This agent has no usable maximum answer length, so its model was not called.' }
@@ -173,6 +175,8 @@ export class Runner {
     }
 
     let currentCall = ''
+    /** The last call that really ran, and whether it failed. A call that never ran has no entry and counts as failed. */
+    let ran: { id: string; failed: boolean } | undefined
     const tools = makeTools({ store, files, claim, callId: () => currentCall }).map(t => ({
       ...t,
       execute: async (args: Record<string, unknown>, ctx: Parameters<typeof t.execute>[1]) => {
@@ -189,7 +193,6 @@ export class Runner {
         }
       },
     }))
-    const service = this.#o.providerFor(agent.model)
     const params = { max_tokens: maxOutput }
 
     const provider: Provider = {
@@ -228,7 +231,7 @@ export class Runner {
             mustOwn(store, claim)
             settle(store, claim, reservation.spendId, res.usage, price)
             const message = cleanAnswer(res.message, readHistory(store, claim.taskId))
-            saveStep(store, claim, 'model', message)
+            store.run('update spend set message_seq=? where id=?', saveStep(store, claim, 'model', message), reservation.spendId)
             return { ...res, message }
           }))
         }
@@ -240,10 +243,13 @@ export class Runner {
         provider, tools, params, history: start.history, signal: stop.signal,
         // The limits are ours, checked before every call. Steward only cuts a call that outlasts the run's time.
         budget: { maxHops: Number.MAX_SAFE_INTEGER, maxTokens: Number.MAX_SAFE_INTEGER, wallMs: Math.max(1, remainingMs(store, claim.taskId)) },
-        onTool: e => { if (e.phase === 'call') currentCall = e.invocationId ?? '' },
+        onTool: e => {
+          if (e.phase === 'call') currentCall = e.invocationId ?? ''
+          else ran = { id: e.invocationId ?? '', failed: e.isError === true }
+        },
         // Model answers are saved with their cost, the owner's messages with their delivery mark. Tool results are left.
         onMessage: m => {
-          if (m.role === 'tool') guard(() => { if (isOwn(store, claim)) store.write(() => saveStep(store, claim, 'tool', m)) })
+          if (m.role === 'tool') guard(() => { if (isOwn(store, claim)) store.write(() => saveStep(store, claim, 'tool', m, ran?.id !== m.tool_call_id || ran?.failed === true)) })
         },
         takeSteering: () => guard(() => store.write(() => deliverPosts(store, claim))).map(content => ({ queueId: '', content })),
       })

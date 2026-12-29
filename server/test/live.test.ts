@@ -1,0 +1,332 @@
+// Live updates over real connections.
+import { request, type IncomingMessage } from 'node:http'
+import { connect, createServer, type AddressInfo } from 'node:net'
+import { ProviderError } from '@mainactordev/steward'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { LiveChange, Read } from '../src/api-types.ts'
+import type { Engine } from '../src/engine/engine.ts'
+import { IDLE_MS } from '../src/accounts/sessions.ts'
+import { standIn, taskTitle } from './support/model.ts'
+import { addAgent, seedChain, stateOf, until } from './support/setup.ts'
+import { openSite, signedIn, type Browser, type Site, type SiteOptions } from './support/web.ts'
+
+const open = new Set<Site>()
+afterEach(async () => {
+  for (const s of open) await s.close()
+  open.clear()
+})
+
+async function site(options: SiteOptions = {}): Promise<Site & { port: number }> {
+  const port = await new Promise<number>(resolve => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo
+      probe.close(() => resolve(port))
+    })
+  })
+  const s = await openSite({ origin: `http://127.0.0.1:${port}`, ...options })
+  open.add(s)
+  await s.app.listen({ host: '127.0.0.1', port })
+  return { ...s, port }
+}
+
+interface Message { id: string | undefined; event: string; data: unknown }
+
+/** What EventSource does in a browser, with a cut that the test can make. */
+function follow(port: number, cookie: string, options: { after?: string | undefined; lastEventId?: string | undefined; onMessage?: (m: Message) => void } = {}) {
+  const stream = { status: 0, body: '', messages: [] as Message[], comments: 0, closed: false, cut: () => { req.destroy() } }
+  let rest = ''
+  const req = request({
+    port, host: '127.0.0.1', path: `/api/live${options.after === undefined ? '' : `?after=${options.after}`}`,
+    headers: { cookie, ...(options.lastEventId === undefined ? {} : { 'last-event-id': options.lastEventId }) },
+  }, (res: IncomingMessage) => {
+    stream.status = res.statusCode ?? 0
+    res.setEncoding('utf8').on('data', (text: string) => {
+      stream.body += text
+      const blocks = (rest + text).split('\n\n')
+      rest = blocks.pop()!
+      for (const block of blocks) {
+        const field = (name: string) => new RegExp(`^${name}: (.*)$`, 'm').exec(block)?.[1]
+        if (block.startsWith(':')) stream.comments++
+        const event = field('event')
+        if (!event) continue
+        const message = { id: field('id'), event, data: JSON.parse(field('data')!) as unknown }
+        stream.messages.push(message)
+        options.onMessage?.(message)
+      }
+    }).on('error', () => {}).on('close', () => { stream.closed = true })
+  })
+  req.on('error', () => { stream.closed = true }).end()
+  return stream
+}
+const ids = (s: { messages: Message[] }) => s.messages.map(m => Number(m.id))
+const makeEvents = (engine: Engine, n: number) => engine.store.write(() => { for (let i = 0; i < n; i++) engine.store.event('run.queued', {}) })
+const isOpen = (s: { status: number }) => until('the stream is open', () => s.status === 200)
+
+describe('the live stream', () => {
+  it('sends every event after the given one, with ids and never text', async () => {
+    const s = await site()
+    const { cookie } = await signedIn(s)
+    const { compare } = seedChain(s.engine)
+    const all = s.engine.eventsSince(0).map(e => e.id)
+    const stream = follow(s.port, cookie, { after: String(all[1]) })
+    await until('the old events are there', () => stream.messages.length === all.length - 2)
+    s.engine.sendOwnerMessage(compare.threadId, 'private words')
+    await until('the new event is there', () => stream.messages.length === all.length - 1)
+    expect(ids(stream)).toEqual(s.engine.eventsSince(all[1]!).map(e => e.id))
+    const change = stream.messages.at(-1)!.data as LiveChange
+    const projectId = s.engine.store.get<{ id: string }>('select id from project')!.id
+    expect(change).toEqual({ id: stream.messages.at(-1)!.id, at: expect.any(Number), type: 'post.created', projectId, threadId: compare.threadId, taskId: compare.taskId, runId: null, changed: [`/api/threads/${compare.threadId}`] })
+    expect(stream.body).not.toMatch(/private words|Landing page|SCRIPT/)
+  })
+
+  it('starts with what comes next when no event is given', async () => {
+    const s = await site()
+    const { cookie } = await signedIn(s)
+    makeEvents(s.engine, 5)
+    const stream = follow(s.port, cookie)
+    await isOpen(stream)
+    makeEvents(s.engine, 1)
+    await until('the event is there', () => stream.messages.length > 0)
+    expect(ids(stream)).toEqual([6])
+  })
+
+  it('loses and doubles nothing over many lost connections', async () => {
+    const s = await site()
+    const { cookie } = await signedIn(s)
+    const got: number[] = []
+    for (let round = 0; round < 12; round++) {
+      // The browser repeats the first address, so "after" is old and its own header must win.
+      const stream = follow(s.port, cookie, { after: '0', lastEventId: got.length ? String(got.at(-1)) : undefined, onMessage: m => got.push(Number(m.id)) })
+      const goal = got.length + 1
+      makeEvents(s.engine, 7)
+      await until('something came', () => got.length >= goal)
+      stream.cut()
+      makeEvents(s.engine, 3)
+      await until('it is cut', () => stream.closed)
+    }
+    follow(s.port, cookie, { lastEventId: String(got.at(-1)), onMessage: m => got.push(Number(m.id)) })
+    await until('everything is there', () => got.at(-1) === s.engine.store.lastEventId())
+    expect(got).toEqual(Array.from({ length: 120 }, (_, i) => i + 1))
+  })
+
+  it('asks for a fresh start when too much was missed, or the number is from another database', async () => {
+    const s = await site()
+    const { cookie } = await signedIn(s)
+    makeEvents(s.engine, 1000)
+    const exact = follow(s.port, cookie, { after: '0' })
+    await until('all 1000 came', () => exact.messages.length === 1000)
+    expect(exact.messages.some(m => m.event === 'reset')).toBe(false)
+    makeEvents(s.engine, 1)
+    for (const after of ['0', '5000']) {
+      const stream = follow(s.port, cookie, { after })
+      await until('the reset came', () => stream.messages.length === 1)
+      expect(stream.messages).toEqual([{ id: '1001', event: 'reset', data: {} }])
+      // It goes on from there.
+      const next = s.engine.store.lastEventId() + 1
+      if (after === '5000') {
+        makeEvents(s.engine, 1)
+        await until('the next event came', () => stream.messages.length === 2)
+        expect(ids(stream)).toEqual([1001, next])
+      }
+    }
+  })
+
+  it('refuses a broken number and the eleventh stream of a session', async () => {
+    const s = await site()
+    const b = await signedIn(s)
+    expect((await b.get('/api/live?after=x')).json().error).toBe('bad_input')
+    const streams = Array.from({ length: 10 }, () => follow(s.port, b.cookie))
+    await until('all are open', () => streams.every(x => x.status === 200))
+    expect((await b.get('/api/live')).json().error).toBe('too_many_streams')
+    const other = follow(s.port, (await signedIn(s, 1)).cookie)
+    await isOpen(other)
+    streams[0]!.cut()
+    await until('its place is free', () => s.app.live.size === 10)
+    await isOpen(follow(s.port, b.cookie))
+  })
+
+  it('ends when its session ends: by the owner at once, by time at the next check', async () => {
+    const time = { at: Date.now() }
+    const s = await site({ now: () => time.at, live: { heartbeatMs: 20 } })
+    const [a, b] = [await signedIn(s), await signedIn(s, 1)]
+    const [first, second] = [follow(s.port, a.cookie), follow(s.port, b.cookie)]
+    await until('both get the regular sign of life', () => first.comments > 1 && second.comments > 1)
+    await a.post('/api/sessions/end-others')
+    await until('the ended one is closed', () => second.closed)
+    expect(first.closed).toBe(false)
+    // Nothing is asked and no event happens. Only the regular check can notice this.
+    time.at += IDLE_MS
+    await until('the expired one is closed', () => first.closed)
+    expect(s.app.live.size).toBe(0)
+  })
+
+  it('gives no event to a session that is over, even before the next check', async () => {
+    const s = await site()
+    const { cookie } = await signedIn(s)
+    const stream = follow(s.port, cookie)
+    await isOpen(stream)
+    s.engine.store.write(() => s.engine.store.run('delete from session'))
+    makeEvents(s.engine, 1)
+    await until('it is closed', () => stream.closed)
+    expect(stream.messages).toEqual([])
+  })
+
+  it('drops a reader that does not read, and keeps the others', async () => {
+    const s = await site({ live: { maxWaitingBytes: 100_000 } })
+    const { cookie } = await signedIn(s)
+    const good = follow(s.port, cookie)
+    await isOpen(good)
+    const slow = connect(s.port, '127.0.0.1')
+    slow.on('error', () => {}).pause()
+    slow.write(`GET /api/live HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\nCookie: ${cookie}\r\n\r\n`)
+    await until('both are open', () => s.app.live.size === 2)
+    let made = 0
+    // First the buffers of the operating system fill up, then ours.
+    while (s.app.live.size === 2 && made < 100_000) {
+      makeEvents(s.engine, 100)
+      made += 100
+      await until('the good reader keeps up', () => good.messages.length === made)
+    }
+    expect(made).toBeLessThan(100_000)
+    makeEvents(s.engine, 1)
+    await until('the good one still gets events', () => good.messages.length === made + 1)
+    expect(s.app.live.size).toBe(1)
+    slow.destroy()
+  })
+
+  it('does not hold up a shutdown', async () => {
+    const s = await site()
+    const { cookie } = await signedIn(s)
+    const stream = follow(s.port, cookie)
+    await isOpen(stream)
+    await s.close()
+    await until('it is closed', () => stream.closed)
+  })
+})
+
+/** Keeps answers the way the web app does: loads each once, then loads again only what an event says has changed. */
+class Page {
+  readonly answers = new Map<string, Read>()
+  cuts = 0
+  loads = 0
+  readonly #port: number
+  readonly #browser: Browser
+  #last: string | undefined
+  #stream: ReturnType<typeof follow> | undefined
+  #work: Promise<void> = Promise.resolve()
+  #sinceCut = 0
+
+  constructor(port: number, browser: Browser) {
+    this.#port = port
+    this.#browser = browser
+  }
+
+  async load(url: string): Promise<void> {
+    this.loads++
+    const res = await fetch(`http://127.0.0.1:${this.#port}${url}`, { headers: { cookie: this.#browser.cookie } })
+    if (res.status !== 200) throw new Error(`${url}: ${res.status}`)
+    this.answers.set(url, await res.json() as Read)
+  }
+
+  /** Cuts the connection by itself after a few events, each time after another number of them. */
+  connect(after?: string): void {
+    this.#last ??= after ?? String(Math.min(...[...this.answers.values()].map(a => Number(a.asOf))))
+    const stream = this.#stream = follow(this.#port, this.#browser.cookie, {
+      lastEventId: this.#last,
+      onMessage: m => {
+        if (stream !== this.#stream) return
+        this.#last = m.id
+        if (m.event === 'change') this.#change(m.data as LiveChange)
+        if (++this.#sinceCut < 3 + this.cuts % 5) return
+        this.#sinceCut = 0
+        this.cuts++
+        this.#stream = undefined
+        stream.cut()
+        setTimeout(() => this.connect(), this.cuts % 4 * 5)
+      },
+    })
+  }
+
+  #change(c: LiveChange): void {
+    this.#work = this.#work.then(async () => {
+      for (const url of c.changed) {
+        const known = this.answers.get(url)
+        if (known && Number(known.asOf) < Number(c.id)) await this.load(url)
+      }
+    })
+  }
+
+  /** Everything up to this event has been worked in. */
+  async reaches(eventId: number): Promise<void> {
+    await until(`event ${eventId} arrives`, () => Number(this.#last) >= eventId)
+    await this.#work
+  }
+
+  stop(): void {
+    const stream = this.#stream
+    this.#stream = undefined
+    stream?.cut()
+  }
+}
+
+describe('a page that follows live updates', () => {
+  it('shows exactly what a fresh page shows, through a whole project with lost connections', async () => {
+    let failures = 0
+    const s = await site({
+      engine: {
+        providerFor: () => standIn(async messages => {
+          await new Promise(r => setTimeout(r, 3))
+          // One call fails and is tried again, and one agent first reads a file that is not there.
+          if (taskTitle(messages) === 'second' && failures++ === 0) throw new ProviderError('busy', 'PROVIDER_UNAVAILABLE', 503, true)
+          if (taskTitle(messages) === 'first' && messages.length === 2) return { message: { role: 'assistant', content: 'Is there an old one?', tool_calls: [{ id: 'none', type: 'function', function: { name: 'read_file', arguments: '{"path":"old.md"}' } }] } }
+          return undefined
+        }),
+      },
+    })
+    const b = await signedIn(s)
+    const agentId = addAgent(s.engine)
+    const projectId = s.engine.createProject('Landing page')
+    const t = s.engine.createTasks(projectId, [
+      { key: 'first', agentId, title: 'first', instructions: 'SCRIPT list write:a.md write:a.md hand_in' },
+      { key: 'second', agentId, title: 'second', instructions: 'SCRIPT read:a.md ask write:b.md hand_in', needs: ['first'] },
+      { key: 'third', agentId, title: 'third', instructions: 'SCRIPT text ask write:c.md hand_in' },
+      { key: 'fourth', agentId, title: 'fourth', instructions: 'SCRIPT hand_in', needs: ['second', 'third'] },
+    ])
+    const page = new Page(s.port, b)
+    const threads = Object.values(t).map(x => `/api/threads/${x.threadId}`)
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, '/api/questions', ...threads]
+    // Work already goes on while the page loads, one answer after the other.
+    s.engine.start()
+    for (const url of urls) await page.load(url)
+    page.connect()
+
+    const compare = async (when: string) => {
+      await page.reaches(s.engine.store.lastEventId())
+      for (const url of urls) {
+        const { asOf: _fresh, ...fresh } = (await b.get(url)).json()
+        const { asOf: _kept, ...kept } = page.answers.get(url)!
+        expect(kept, `${when}: ${url}`).toEqual(fresh)
+      }
+    }
+
+    s.engine.sendOwnerMessage(t.first!.threadId, 'Keep it short')
+    await b.post(`/api/projects/${projectId}/posts`, { requestId: 'request-1', text: 'How is it going?' })
+    await until('two questions are open', () => s.engine.openQuestions().length === 2)
+    await compare('two questions are open')
+
+    const question = (taskId: string) => s.engine.openQuestions().find(q => q.taskId === taskId)!.id
+    s.engine.sendOwnerMessage(t.second!.threadId, 'Blue is nice')
+    await b.post(`/api/questions/${question(t.second!.taskId)}/answer`, { requestId: 'request-2', answer: 'Blue' })
+    await until('the second task is done', () => stateOf(s.engine, t.second!.taskId) === 'done')
+    await compare('the second task is done')
+
+    await b.post(`/api/tasks/${t.third!.taskId}/stop`, { requestId: 'request-3' })
+    await compare('the third task is stopped')
+    page.stop()
+
+    expect(page.cuts).toBeGreaterThan(8)
+    expect(['first', 'second', 'third', 'fourth'].map(k => stateOf(s.engine, t[k]!.taskId))).toEqual(['done', 'done', 'stopped', 'waiting'])
+    const types = new Set(s.engine.eventsSince(0, 10_000).map(e => e.type))
+    for (const type of ['spend.kept', 'question.answered', 'task.blocked', 'post.delivered', 'file.saved']) expect(types).toContain(type)
+  })
+})

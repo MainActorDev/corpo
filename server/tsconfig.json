@@ -9,6 +9,7 @@
   },
   "include": [
     "src/**/*.ts",
+    "demo/**/*.ts",
     "test/**/*.ts",
     "../scripts/**/*.ts"
   ]

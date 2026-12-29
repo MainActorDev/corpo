@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, statSync, symlinkSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { MIGRATIONS } from '../src/db/migrations.ts'
 import { AlreadyRunningError, lockDatabase, openDatabase } from '../src/db/open.ts'
 import { Store } from '../src/db/store.ts'
 import { openEngine, type Engine } from '../src/engine/engine.ts'
@@ -33,6 +34,19 @@ describe('database', () => {
     const db = openDatabase(path, ['create table a(x)', 'create table c(x)'])
     expect(db.pragma('user_version', { simple: true })).toBe(2)
     expect(db.prepare(`select name from sqlite_master where type='table'`).pluck().all()).toEqual(['a', 'c'])
+    db.close()
+  })
+
+  it('gives a project from the first layout its chat', () => {
+    const path = join(tempDir(), 'x.db')
+    const old = openDatabase(path, MIGRATIONS.slice(0, 1))
+    old.exec(`insert into project(id,name,created_at) values('p1','One',5),('p2','Two',6); insert into thread(id,project_id,title,created_at) values('t','p1','Work',7)`)
+    old.close()
+    const db = openDatabase(path)
+    expect(db.prepare('select p.name, t.id, t.title, t.project_id, t.created_at from project p join thread t on t.id=p.chat_thread_id order by p.id').all()).toEqual([
+      { name: 'One', id: 'chat-p1', title: 'Project chat', project_id: 'p1', created_at: 5 },
+      { name: 'Two', id: 'chat-p2', title: 'Project chat', project_id: 'p2', created_at: 6 },
+    ])
     db.close()
   })
 
