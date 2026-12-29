@@ -17,6 +17,7 @@
     "dev:server": "pnpm --filter @corpo/server dev",
     "dev:web": "pnpm --filter @corpo/web dev",
     "check:leaks": "node scripts/check-leaks.ts",
-    "check": "pnpm -r check && pnpm check:leaks"
+    "check": "pnpm -r check && pnpm check:leaks",
+    "e2e": "pnpm --filter @corpo/web e2e"
   }
 }

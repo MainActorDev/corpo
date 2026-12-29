@@ -1,0 +1,51 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { askWho, returnTo, session, whenOver } from './state/session.ts'
+import NeedsYouView from './views/NeedsYouView.vue'
+import NotFoundView from './views/NotFoundView.vue'
+import ProjectView from './views/ProjectView.vue'
+import SignInView from './views/SignInView.vue'
+import StartView from './views/StartView.vue'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Without the shell and without a session. */
+    bare?: true
+    /** Hides the bar at the bottom of a phone. */
+    focus?: true
+  }
+}
+
+const focus = { focus: true } as const
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', component: StartView },
+    { path: '/sign-in', component: SignInView, meta: { bare: true } },
+    { path: '/needs', component: NeedsYouView },
+    { path: '/projects', component: ProjectView },
+    { path: '/projects/:project', component: ProjectView, props: true, meta: focus },
+    { path: '/projects/:project/:thread', component: ProjectView, props: true, meta: focus },
+    { path: '/:rest(.*)*', component: NotFoundView },
+  ],
+})
+
+/** The page came, but the server went away before it said who is signed in. Asks until it knows, then opens the page again. */
+let asking: ReturnType<typeof setTimeout> | undefined
+function askLater(): void {
+  asking ??= setTimeout(async () => {
+    asking = undefined
+    if (!session.known) await askWho().catch(() => {})
+    if (session.known) void router.replace({ path: router.currentRoute.value.fullPath, force: true })
+    else askLater()
+  }, 2000)
+}
+
+router.beforeEach(async to => {
+  // Without an answer the page opens and says that the server is away.
+  if (!session.known) await askWho().catch(askLater)
+  if (to.meta.bare) return session.signedIn ? returnTo(to.query.to) : true
+  if (session.known && !session.signedIn) return { path: '/sign-in', query: to.fullPath === '/' ? {} : { to: to.fullPath } }
+  return true
+})
+
+whenOver(() => { void router.push({ path: '/sign-in', query: { to: router.currentRoute.value.fullPath, over: '1' } }) })

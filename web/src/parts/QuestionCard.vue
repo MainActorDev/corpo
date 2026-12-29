@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import type { AnswerAnswer, QuestionInfo } from '../../../server/src/api-types.ts'
+import { AlertCircleIcon, CheckIcon } from '@lucide/vue'
+import { Button } from '@repo/shadcn-vue/components/ui/button'
+import { Textarea } from '@repo/shadcn-vue/components/ui/textarea'
+import { computed, ref } from 'vue'
+import { timeOf } from '../state/format'
+import { changed } from '../state/live'
+import { useSending, useTyped } from '../state/sending'
+import RoleMark from './RoleMark.vue'
+
+/** One open question, the same on Needs you and in its thread. `plain` is the form inside the thread. */
+const props = defineProps<{ question: QuestionInfo, plain?: boolean }>()
+const emit = defineEmits<{ late: [], answered: [] }>()
+const name = computed(() => `answer:${props.question.id}`)
+const own = useTyped(name)
+const { busy, problem, send } = useSending(name)
+/** What was answered. Shown until the server's own state takes the card away. */
+const given = ref('')
+const trying = ref('')
+const label = (id: string) => props.question.choices.find(c => c.id === id)?.label ?? id
+const freely = computed(() => props.question.kind === 'agent')
+
+async function answer(value: string) {
+  const text = value.trim()
+  if (!text || given.value)
+    return
+  if (!busy.value)
+    trying.value = text
+  const { id, threadId } = props.question
+  const done = await send<AnswerAnswer>(`/api/questions/${id}/answer`, { answer: text })
+  if (done) {
+    given.value = label(text)
+    own.value = ''
+    changed(['/api/questions', '/api/projects', `/api/threads/${threadId}`], done.asOf)
+    emit('answered')
+  }
+  else if (problem.value?.code === 'already_answered') {
+    own.value = ''
+    emit('late')
+  }
+}
+</script>
+
+<template>
+  <article :class="plain ? 'rounded-md border border-ask/50 bg-card p-3' : 'flex flex-col p-4'" :data-need="question.id" :role="plain ? 'group' : undefined" :aria-label="plain ? 'Open question' : undefined">
+    <div class="flex items-center gap-3">
+      <RoleMark v-if="!plain" :name="question.agent.name" class="size-8" />
+      <div class="flex-1">
+        <h3 class="whitespace-pre-wrap text-balance font-semibold text-base leading-5 [overflow-wrap:anywhere]">{{ question.text }}</h3>
+        <p class="data mt-0.5 flex flex-wrap items-center gap-x-3 text-muted-foreground"><template v-if="!plain"><span class="font-sans">{{ question.agent.name }}</span><RouterLink :to="`/projects/${question.projectId}/${question.threadId}`" class="open tap inline-flex items-center font-sans text-foreground">{{ question.threadTitle }}</RouterLink></template><span>asked {{ timeOf(question.createdAt) }}</span></p>
+      </div>
+    </div>
+    <p v-if="given" role="status" class="mt-3 flex items-center gap-1.5 text-[13px]" data-given><CheckIcon class="size-4 shrink-0 text-ok" /><span class="[overflow-wrap:anywhere]"><span class="font-medium">You answered:</span> {{ given }}</span></p>
+    <template v-else>
+      <div v-if="question.choices.length" class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Choices">
+        <Button v-for="(c, i) in question.choices" :key="c.id" class="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left" :variant="!freely && i ? 'ghost' : plain && !freely ? 'default' : 'outline'" :disabled="busy" @click="answer(c.id)">{{ c.label }}</Button>
+      </div>
+      <form v-if="freely" class="mt-3 flex items-end gap-2 max-md:flex-col max-md:items-stretch" @submit.prevent="answer(own)">
+        <Textarea v-model="own" maxlength="20000" class="min-h-8 flex-1 py-1.5 max-md:flex-none text-[13px] shadow-none max-md:min-h-11 max-md:text-base" :placeholder="question.choices.length ? 'Or answer in your own words' : 'Your answer'" :aria-label="question.choices.length ? 'Answer in your own words' : 'Your answer'" />
+        <Button type="submit" variant="outline" :disabled="busy || !own.trim()">Send answer</Button>
+      </form>
+      <p v-if="problem" role="alert" class="mt-2 flex items-center gap-1.5 text-[13px] text-bad"><AlertCircleIcon class="size-3.5 shrink-0" /><span class="flex-1">{{ problem.message }}</span><Button size="sm" variant="outline" class="text-foreground" :disabled="busy" @click="answer(trying)">Try again</Button></p>
+    </template>
+  </article>
+</template>

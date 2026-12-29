@@ -8,6 +8,8 @@ COPY web/package.json web/
 FROM base AS web
 RUN pnpm install --frozen-lockfile --filter @corpo/web
 COPY web web
+# The web app takes the types of the API from here.
+COPY server/src/api-types.ts server/src/
 RUN cd web && node_modules/.bin/vite build
 
 FROM base AS deps

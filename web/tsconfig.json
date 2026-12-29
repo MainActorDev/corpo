@@ -12,11 +12,16 @@
       "vite/client",
       "node"
     ],
+    "paths": {
+      "@repo/shadcn-vue/*": ["./src/shadcn-vue/*"]
+    },
     "exactOptionalPropertyTypes": false
   },
   "include": [
     "src/**/*.ts",
     "src/**/*.vue",
+    "e2e/**/*.ts",
+    "playwright.config.ts",
     "vite.config.ts"
   ]
 }

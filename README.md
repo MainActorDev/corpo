@@ -2,7 +2,7 @@
 
 A company staffed by AI agents. You talk to it in one chat per project; agents pick up the work, hand it to each other and ask you when they need a decision.
 
-**State:** early. The engine, sign-in, the API and live updates work. There are no real agents yet: a scripted demo shows how it will run. The web screens come next. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
+**State:** early. The engine, sign-in, the API, live updates and the first web screens work: sign-in, the project chat with its threads, and the questions that wait for you. There are no real agents yet: a scripted demo shows how it will run. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
 
 ## Run it
 
@@ -30,7 +30,7 @@ Two scripted agents write a comparison and a brief, and one asks you a question.
 
 ```sh
 pnpm demo:account   # once
-pnpm demo           # stop `pnpm start` first, or set another PORT
+pnpm demo           # stop `pnpm start` first, or set another PORT; open http://127.0.0.1:4180 and sign in
 pnpm demo:reset     # removes the demo data, its account included
 ```
 
@@ -50,6 +50,7 @@ pnpm demo:reset     # removes the demo data, its account included
 |---|---|
 | `pnpm dev:server`, `pnpm dev:web` | Server and web app with reload, in two terminals |
 | `pnpm check` | Types, tests, web build and the leak scan |
+| `pnpm e2e` | The web app in your installed Chrome, against real demo servers on ports from 4190 with their own data |
 | `pnpm check:leaks` | Looks for keys and personal paths in tracked files. Put private words, one per line, in `.leak-words` (never committed) to look for those too |
 
-`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`. `web/` is the Vue app.
+`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`. `web/` is the Vue app: `src/state/` talks to the server and keeps the pages up to date, `src/views/` are the pages, `src/shadcn-vue/` and `src/elements/` are copied library parts. `web/e2e/pairs/` takes pictures of the app next to the design.
