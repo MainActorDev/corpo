@@ -1,0 +1,8 @@
+packages:
+  - server
+  - web
+savePrefix: ''
+# A hijacked release is usually found within days, so nothing younger than a week is installed.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - '@mainactordev/*'
