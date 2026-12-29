@@ -182,4 +182,13 @@ export const MIGRATIONS: readonly string[] = [
   -- The addresses a task may open, besides those in the owner's own words.
   create table web_address(task_id text not null references task(id), url text not null, primary key(task_id, url)) strict;
   `,
+  `
+  -- The search service that the owner chose. Whoever saved a Tavily key before goes on with Tavily.
+  -- address: of his SearXNG. While it is empty, the start value of this server counts. tested_address: the one that was tested.
+  create table search_service(
+    id integer primary key check(id = 1), service text not null check(service in ('searxng','tavily')), address text,
+    tested_address text, tested_at integer, test_result text, test_count integer
+  ) strict;
+  insert into search_service(id,service) select 1, case when exists(select 1 from secret where name='tavily') then 'tavily' else 'searxng' end;
+  `,
 ]

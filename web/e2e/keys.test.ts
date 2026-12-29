@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test'
-import { KEYS, keyOf, makeProject, saveKeys } from './support/company.ts'
+import { KEYS, keyOf, makeProject, saveKeys, useTavily } from './support/company.ts'
 import { expect, onNextPost, signIn, test } from './support/test.ts'
 
 test.use({ program: 'real' })
@@ -30,6 +30,7 @@ async function find(page: Page, heard: { where: string; text: string }[]): Promi
 test('each of the four test results is said in plain words, then replace and remove', async ({ page, site, outside }) => {
   await signIn(page, site)
   const project = await makeProject(page)
+  await useTavily(page)
   await page.goto('/settings/secrets')
   // The first key is asked for without a click.
   await field(page).fill(KEYS.zai)

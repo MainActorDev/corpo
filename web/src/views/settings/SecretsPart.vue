@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { KeyInfo, KeyName, KeysAnswer, KeyTestResult, ModelsAnswer, PluginsAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer } from '../../../../server/src/api-types.ts'
-import type { State } from '../../parts/states.ts'
+import type { KeyInfo, KeyName, KeysAnswer, ModelsAnswer, PluginsAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer } from '../../../../server/src/api-types.ts'
 import { AlertCircleIcon, ExternalLinkIcon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@repo/shadcn-vue/components/ui/dialog'
@@ -13,6 +12,7 @@ import { when } from '../../state/format'
 import { changed, useAnswer } from '../../state/live'
 import { newId, useSending } from '../../state/sending'
 import Failed from '../../parts/Failed.vue'
+import { keyResults as results } from '../../parts/key-results'
 import Loading from '../../parts/Loading.vue'
 import StatusLabel from '../../parts/StatusLabel.vue'
 import Page from './Page.vue'
@@ -24,19 +24,14 @@ const plugins = useAnswer<PluginsAnswer>('/api/plugins')
 onMounted(answer.reload)
 const keys = computed(() => answer.data?.keys ?? [])
 const key = (name: KeyName) => keys.value.find(k => k.name === name)
+/** Tavily is one of two search services. While the other one is chosen, nobody misses its key. */
+const unused = (name: KeyName) => name === 'tavily' && plugins.data?.plugins.some(p => p.service?.chosen === 'searxng')
 const TOUCHED = ['/api/keys', '/api/models', '/api/plugins']
 
 const service: Record<KeyName, { name: string, page: string, what: string }> = {
   zai: { name: 'z.ai', page: 'https://z.ai/manage-apikey/apikey-list', what: 'It must be a pay-as-you-go key, with credit on the account. Do not use a key of the Coding Plan: its terms do not allow this use.' },
-  tavily: { name: 'Tavily', page: 'https://app.tavily.com', what: 'A search costs one credit of your Tavily account.' },
+  tavily: { name: 'Tavily', page: 'https://app.tavily.com', what: 'Only needed when Tavily is the search service of Web search. A search costs one credit of your Tavily account.' },
 }
-const results: Record<KeyTestResult, { status: State, word: string, says: (who: string) => string }> = {
-  works: { status: 'ok', word: 'Works', says: who => `${who} accepted the key. This does not show whether the account has credit.` },
-  refused: { status: 'off', word: 'Refused', says: who => `${who} did not accept this key. Check that you copied all of it, or make a new one.` },
-  unclear: { status: 'waiting', word: 'Not clear', says: who => `${who} answered, but did not say whether the key is right. Test it again later.` },
-  unreachable: { status: 'waiting', word: 'Not reached', says: who => `${who} could not be reached, so the key is not tested. Check that the server is connected to the internet, then test again.` },
-}
-
 // The field. What is typed lives only here: never in the storage, an address or a message, and it is gone once it is sent.
 const picked = ref<KeyName | 'none' | null>(null)
 /** Opens by itself while the first key is missing. */
@@ -97,6 +92,8 @@ const list = (names: string[]) => names.length < 2 ? names.join() : `${names.sli
 const stops = computed(() => {
   if (removing.value === 'zai')
     return `${list([...models.data?.models.flatMap(m => m.agents.map(a => a.name)) ?? [], 'Coordinator'])} stop before their next step and ask you for a key.`
+  if (unused('tavily'))
+    return 'Web search uses your SearXNG, so nothing stops.'
   const who = plugins.data?.plugins.flatMap(p => p.agents.filter(a => a.allowed).map(a => a.name)) ?? []
   return who.length ? `${list(who)} can no longer search the web. The work goes on without it.` : 'No agent may search the web now, so nothing stops.'
 })
@@ -131,7 +128,7 @@ const last = (k: KeyInfo) => k.saved ? k.lastUsedAt === null ? 'never' : when(k.
         <tr class="h-11 border-t border-border/65 first:border-t-0">
           <td class="data font-medium">{{ k.name }}</td><td class="text-muted-foreground max-lg:hidden">{{ k.usedFor }}</td>
           <td class="data text-muted-foreground max-lg:hidden">{{ k.addedAt === null ? '' : when(k.addedAt) }}</td><td class="data text-muted-foreground max-lg:hidden">{{ last(k) }}</td>
-          <td class="max-sm:hidden"><StatusLabel v-if="testing[k.name].busy" status="working" word="Testing" /><StatusLabel v-else-if="!k.saved" status="off" word="Not saved" /><StatusLabel v-else-if="k.lastTest" :status="results[k.lastTest.result].status" :word="results[k.lastTest.result].word" /><span v-else class="text-muted-foreground text-xs">Not tested</span></td>
+          <td class="max-sm:hidden"><StatusLabel v-if="testing[k.name].busy" status="working" word="Testing" /><span v-else-if="!k.saved && unused(k.name)" class="text-muted-foreground text-xs">Not needed</span><StatusLabel v-else-if="!k.saved" status="off" word="Not saved" /><StatusLabel v-else-if="k.lastTest" :status="results[k.lastTest.result].status" :word="results[k.lastTest.result].word" /><span v-else class="text-muted-foreground text-xs">Not tested</span></td>
           <td class="num"><span class="flex justify-end gap-1.5 max-sm:gap-0">
             <Button v-if="k.saved" size="sm" variant="ghost" class="text-muted-foreground" :disabled="testing[k.name].busy" :aria-label="`Test the key of ${service[k.name].name}`" @click="test(k.name)">Test</Button>
             <Button v-if="k.saved || editing !== k.name" size="sm" variant="outline" data-edit :aria-label="`${k.saved ? 'Replace' : 'Add'} the key of ${service[k.name].name}`" @click="edit(k.name)">{{ k.saved ? 'Replace' : 'Add key' }}</Button>
@@ -142,9 +139,10 @@ const last = (k: KeyInfo) => k.saved ? k.lastUsedAt === null ? 'never' : when(k.
           <p class="lg:hidden">{{ k.usedFor }}.</p>
           <p v-if="k.saved" class="data lg:hidden">added {{ when(k.addedAt!) }}, last used {{ last(k) }}</p>
           <p v-if="testing[k.name].busy" data-test-says>Asking {{ service[k.name].name }} whether the key works.</p>
-          <p v-else-if="k.lastTest" data-test-says :data-result="k.lastTest.result"><span class="data">{{ when(k.lastTest.at) }}</span> {{ results[k.lastTest.result].says(service[k.name].name) }}</p>
+          <p v-else-if="k.lastTest" data-test-says :data-result="k.lastTest.result">{{ results[k.lastTest.result].says(service[k.name].name) }} <span class="data block">Tested {{ when(k.lastTest.at) }}</span></p>
           <p v-else-if="k.saved" data-test-says>Saved, and not tested yet.</p>
-          <p v-else data-test-says>{{ k.name === 'zai' ? 'Not saved. No agent can work without it.' : 'Not saved. Agents work without web search.' }}</p>
+          <p v-else data-test-says>{{ k.name === 'zai' ? 'Not saved. No agent can work without it.' : unused(k.name) ? 'Not needed. Web search uses your SearXNG, and this key is only for Tavily.' : 'Not saved. Agents work without web search.' }}</p>
+          <p v-if="k.saved && unused(k.name)" data-unused>Not used now, because Web search uses your SearXNG.</p>
           <Failed :problem="testing[k.name].problem" :busy="testing[k.name].busy" what="The key is saved, but the test did not run." class="mt-1" @again="test(k.name)" />
         </td></tr>
       </tbody>

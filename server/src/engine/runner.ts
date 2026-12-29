@@ -208,11 +208,11 @@ export class Runner {
     })
     const context = { store, files, claim, callId: () => currentCall }
     const own = (routing ? coordinatorTools(context) : makeTools(context)).map(guarded)
-    const added = routing ? [] : this.#o.plugins.map(p => ({ id: p.manifest.id, tools: p.tools(context).map(t => guarded({
+    const added = routing ? [] : this.#o.plugins.map(p => ({ id: p.id, tools: p.tools(context).map(t => guarded({
       ...t,
       // Also here: the access can go away between the answer of the model and this call.
       execute: async (args, ctx) => {
-        if (!mayUse(store, p.manifest.id, task.agent_id)) throw new ToolRefusal('you may no longer use this tool')
+        if (!mayUse(store, p.id, task.agent_id)) throw new ToolRefusal('you may no longer use this tool')
         return t.execute(args, ctx)
       },
     })) }))

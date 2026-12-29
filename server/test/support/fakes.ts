@@ -129,6 +129,29 @@ export async function fakeTavily(find: (query: string, n: number) => FakeResult[
 }
 export type FakeTavily = Awaited<ReturnType<typeof fakeTavily>>
 
+// SearXNG
+
+export interface FakeEntry { title?: string | null; url: string; content?: string | null; score?: number | null; engine?: string; engines?: string[] }
+export type SearxReply = FakeEntry[] | { results?: FakeEntry[]; blocked: [name: string, reason: string][] } | RequestListener
+/** Entries without an engine come from "google cse". A listener answers by itself. */
+export async function fakeSearxng(find: (query: string, n: number) => SearxReply = () => []) {
+  const requests: { method: string | undefined; path: string; query: Record<string, string>; headers: IncomingMessage['headers'] }[] = []
+  const state = { find }
+  const port = await listen(createServer((req, res) => {
+    const url = new URL(req.url ?? '', 'http://x')
+    requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), headers: req.headers })
+    const found = state.find(url.searchParams.get('q') ?? '', requests.length - 1)
+    if (typeof found === 'function') return void found(req, res)
+    const [entries, blocked] = Array.isArray(found) ? [found, []] : [found.results ?? [], found.blocked]
+    json(res, 200, {
+      query: url.searchParams.get('q'), number_of_results: 0, answers: [], corrections: [], infoboxes: [], suggestions: [], unresponsive_engines: blocked,
+      results: entries.map(({ engine = 'google cse', engines = [engine], ...e }) => ({ title: 'T', content: 'c', score: 1, category: 'general', ...e, engine, engines })),
+    })
+  }))
+  return { url: `http://127.0.0.1:${port}`, requests, state }
+}
+export type FakeSearxng = Awaited<ReturnType<typeof fakeSearxng>>
+
 // The web: one https server that plays every site. The names lead to public addresses, and only the last step, from the
 // checked address to a socket, leads here. So every check of the real reader runs.
 

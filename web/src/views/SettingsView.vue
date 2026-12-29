@@ -25,7 +25,7 @@ const parts = computed<Part[]>(() => [
   { id: 'profile', name: 'Profile and sign-in', icon: UserRoundIcon, view: ProfilePart, note: '2-step on' },
   { id: 'models', name: 'AI models', icon: BrainCircuitIcon, view: ModelsPart, note: !keys.data ? '' : noModel.value ? 'No key' : '1 connected', warn: noModel.value },
   { id: 'limits', name: 'Limits', icon: GaugeIcon, view: LimitsPart, note: limits.data ? `$${dollars(limits.data.limits.dayMicros)} a day` : '' },
-  { id: 'secrets', name: 'Secrets', icon: KeyRoundIcon, view: SecretsPart, note: keys.data ? `${saved.value} of ${keys.data.keys.length}` : '', warn: noModel.value },
+  { id: 'secrets', name: 'Secrets', icon: KeyRoundIcon, view: SecretsPart, note: keys.data ? `${saved.value} saved` : '', warn: noModel.value },
   { id: 'appearance', name: 'Appearance', icon: PaletteIcon, view: LookPart, note: dark.value ? 'Dark' : 'Light' },
 ])
 const open = computed(() => parts.value.find(p => p.id === props.section) ?? (phone.value || props.section ? undefined : parts.value[0]))

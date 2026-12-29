@@ -303,7 +303,7 @@ describe('the tools of the plugin', () => {
     await c.reaches('done')
     expect(c.store.all('select credits from web_call')).toEqual([{ credits: 2 }, { credits: 1 }])
     const { webSearch } = (await (await c.owner()).get('/api/spend')).json() as SpendAnswer
-    expect(webSearch).toEqual({ month: expect.stringMatching(/^\d{4}-\d\d$/), searches: 2, pages: 0, credits: 3 })
+    expect(webSearch).toEqual({ month: expect.stringMatching(/^\d{4}-\d\d$/), service: 'tavily', searches: 2, pages: 0, credits: 3 })
   })
 
   it('say when no key is saved', async () => {
@@ -351,7 +351,7 @@ describe('access to the plugin', () => {
     const c = await research(HAND)
     const b = await c.owner()
     const [p] = (await b.get('/api/plugins')).json().plugins
-    expect(p).toMatchObject({ id: 'web-search', version: '1.0.0', secret: { name: 'tavily', saved: true }, agents: [{ name: 'Researcher', allowed: true }, { name: 'Product Manager', allowed: false }] })
+    expect(p).toMatchObject({ id: 'web-search', version: '1.1.0', secret: { name: 'tavily', saved: true }, agents: [{ name: 'Researcher', allowed: true }, { name: 'Product Manager', allowed: false }] })
     expect((await b.post('/api/plugins/web-search/access', { requestId: 'request-1', agentId: c.manager, allowed: true })).json()).toMatchObject({ allowed: true })
     expect((await b.get('/api/plugins')).json().plugins[0].agents[1].allowed).toBe(true)
     for (const [url, agentId] of [['/api/plugins/none/access', c.manager], ['/api/plugins/web-search/access', 'nobody'], ['/api/plugins/web-search/access', c.coordinator]] as const) {

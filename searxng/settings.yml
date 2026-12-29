@@ -1,0 +1,21 @@
+# The settings of the SearXNG that compose.yml starts next to Corpo. There is no secret in here: it is made at each start,
+# or comes from SEARXNG_SECRET.
+use_default_settings:
+  engines:
+    # Only this one. Every engine that is added sees the search words too, and must be named in CORPO_SEARXNG_ENGINES.
+    keep_only:
+      - google cse
+general:
+  instance_name: Corpo search
+  enable_metrics: false
+search:
+  # Corpo reads JSON. Without it every search is refused.
+  formats:
+    - html
+    - json
+  autocomplete: ''
+server:
+  # Only Corpo reaches it, over the network of compose.
+  limiter: false
+  public_instance: false
+  image_proxy: false

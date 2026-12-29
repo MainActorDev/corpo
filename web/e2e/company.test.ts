@@ -1,13 +1,13 @@
 // The program the owner starts, from the first sign-in to the brief, against stand-ins for z.ai and Tavily.
 import type { ProjectAnswer } from '../../server/src/api-types.ts'
-import { KEYS, makeProject, ready, saveKeys, say, send } from './support/company.ts'
+import { KEYS, makeProject, ready, saveKeys, say, send, useTavily } from './support/company.ts'
 import { FIRST, QUESTION, SECOND, call, door, plays, roleOf, story } from './support/outside.ts'
 import { LAPTOP, PHONE, api, entry, expect, signIn, test, theProject, threadOf, untilState } from './support/test.ts'
 
 test.use({ program: 'real', strict: true })
 
-for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) {
-  test(`from the first sign-in to the brief on a ${name}`, async ({ page, site, outside }) => {
+for (const [name, viewport, service] of [['laptop', LAPTOP, 'searxng'], ['phone', PHONE, 'searxng'], ['laptop', LAPTOP, 'tavily']] as const) {
+  test(`from the first sign-in to the brief on a ${name}, with ${service}`, async ({ page, site, outside }) => {
     const phone = name === 'phone'
     await page.setViewportSize(viewport)
     // The coordinator and the Researcher wait at a door, so that each state can be seen.
@@ -37,10 +37,17 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await page.getByLabel('Key of z.ai').fill(KEYS.zai)
     await page.getByRole('button', { name: 'Save and test' }).click()
     await expect(page.locator('[data-secret=zai] [data-test-says]')).toContainText('z.ai accepted the key. This does not show whether the account has credit.')
-    await page.getByRole('button', { name: 'Add the key of Tavily' }).click()
-    await page.getByLabel('Key of Tavily').fill(KEYS.tavily)
-    await page.keyboard.press('Enter')
-    await expect(page.locator('[data-secret=tavily] [data-test-says]')).toContainText('Tavily accepted the key.')
+    if (service === 'tavily') {
+      await useTavily(page)
+      await expect(page.locator('[data-secret=tavily] [data-test-says]')).toHaveText('Not saved. Agents work without web search.')
+      await page.getByRole('button', { name: 'Add the key of Tavily' }).click()
+      await page.getByLabel('Key of Tavily').fill(KEYS.tavily)
+      await page.keyboard.press('Enter')
+      await expect(page.locator('[data-secret=tavily] [data-test-says]')).toContainText('Tavily accepted the key.')
+    } else {
+      // SearXNG runs at its usual address, so the owner has nothing more to do.
+      await expect(page.locator('[data-secret=tavily] [data-test-says]')).toHaveText('Not needed. Web search uses your SearXNG, and this key is only for Tavily.')
+    }
 
     // The start page goes on by itself now.
     await page.goto('/')
@@ -85,7 +92,7 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await expect(entry(page, SECOND).locator('[data-file="docs/brief.md"] [data-web]')).toBeVisible()
     await entry(page, SECOND).locator('[data-file="docs/brief.md"]').click()
     await expect(file.locator('[data-markdown]')).toContainText('Who it is for: Developers')
-    expect(outside!.tavily.requests).toHaveLength(1)
+    expect([outside!.searxng.requests.length, outside!.tavily.requests.length]).toEqual(service === 'searxng' ? [1, 0] : [0, 1])
   })
 }
 

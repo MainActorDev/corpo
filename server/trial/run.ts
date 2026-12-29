@@ -3,11 +3,14 @@ import { join } from 'node:path'
 import { makeFirstAgents } from '../src/agents/first.ts'
 import { openEngine, type Engine } from '../src/engine/engine.ts'
 import { saveVersion } from '../src/engine/tools.ts'
+import type { SearchServiceName } from '../src/api-types.ts'
 import { openFileStore } from '../src/files.ts'
 import { MODELS, priceOf } from '../src/models/catalog.ts'
 import { zaiProvider } from '../src/models/zai.ts'
 import { cleanAddress } from '../src/plugins/web/addresses.ts'
 import { webPlugin, type WebParts } from '../src/plugins/web/plugin.ts'
+import { searxngSearch } from '../src/plugins/web/searxng.ts'
+import { openSearchChoice } from '../src/plugins/web/service.ts'
 import { tavilySearch } from '../src/plugins/web/tavily.ts'
 import { TASKS, type TrialTask } from './tasks.ts'
 
@@ -19,6 +22,8 @@ const TASK_MS = 10 * 60_000
 export interface TrialOptions {
   dir: string
   keys: { zai: string; tavily?: string | undefined }
+  /** What the owner chose. */
+  search: { service: SearchServiceName; address: string; engines: readonly string[] }
   print(line: string): void
   /** For tests: other addresses, tasks and limits. */
   zaiUrl?: string
@@ -66,7 +71,7 @@ function putFiles(engine: Engine, dir: string, projectId: string, agentId: strin
   })
 }
 
-export async function runTrial({ dir, keys, print, zaiUrl, tavilyUrl, fetchPage, tasks = TASKS, maxMicros = MAX_MICROS }: TrialOptions): Promise<TrialResult[]> {
+export async function runTrial({ dir, keys, search, print, zaiUrl, tavilyUrl, fetchPage, tasks = TASKS, maxMicros = MAX_MICROS }: TrialOptions): Promise<TrialResult[]> {
   let halted = false
   const engine = openEngine({
     dataDir: dir, priceOf,
@@ -74,7 +79,7 @@ export async function runTrial({ dir, keys, print, zaiUrl, tavilyUrl, fetchPage,
       const model = MODELS.find(m => m.id === id)
       return model && zaiProvider({ model: id, baseUrl: zaiUrl ?? model.baseUrl, key: keys.zai, effort })
     },
-    plugins: [webPlugin({ search: tavilySearch(() => keys.tavily, tavilyUrl), ...(fetchPage ? { fetchPage } : {}) })],
+    plugins: [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address, engines: search.engines }), tavily: tavilySearch(() => keys.tavily, tavilyUrl) }, ...(fetchPage ? { fetchPage } : {}) })],
     onHalt: () => { halted = true },
   })
   const { store } = engine
@@ -82,6 +87,7 @@ export async function runTrial({ dir, keys, print, zaiUrl, tavilyUrl, fetchPage,
   const spent = () => store.get<{ n: number }>('select coalesce(sum(micros),0) n from spend')!.n
   try {
     makeFirstAgents(store)
+    store.write(() => openSearchChoice(store, search).save(search.service))
     const agent = (builtin: string) => store.get<{ id: string }>('select id from agent where builtin=?', builtin)!.id
     engine.setLimits({ runMs: TASK_MS, runMicros: Math.min(TASK_MICROS, maxMicros), dayMicros: maxMicros, atOnce: 1, timeZone: zoneAtStartOfDay(Date.now()) })
 
@@ -135,9 +141,9 @@ export async function runTrial({ dir, keys, print, zaiUrl, tavilyUrl, fetchPage,
       if (halted) break
     }
     const reserved = store.get<{ n: number }>(`select coalesce(sum(micros),0) n from spend where state<>'settled'`)!.n
-    const { credits } = store.get<{ credits: number }>('select coalesce(sum(credits),0) credits from web_call')!
+    const web = store.get<{ searches: number; credits: number }>(`select coalesce(sum(kind='search'),0) searches, coalesce(sum(credits),0) credits from web_call`)!
     print('')
-    print(`${results.filter(r => r.done).length} of ${tasks.length} done. ${dollars(spent())} of at most ${dollars(maxMicros)}, of which ${dollars(reserved)} is reserved for calls without numbers. ${credits} search credits.`)
+    print(`${results.filter(r => r.done).length} of ${tasks.length} done. ${dollars(spent())} of at most ${dollars(maxMicros)}, of which ${dollars(reserved)} is reserved for calls without numbers. ${web.searches} searches${search.service === 'tavily' ? `, ${web.credits} credits` : ''}.`)
     return results
   } finally { await engine.close() }
 }

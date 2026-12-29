@@ -11,6 +11,8 @@ import { modelOf, priceOf as knownPrice, type Effort } from './models/catalog.ts
 import { zaiProvider } from './models/zai.ts'
 import type { Plugin } from './plugins/plugin.ts'
 import { webPlugin } from './plugins/web/plugin.ts'
+import { searxngSearch } from './plugins/web/searxng.ts'
+import { openSearchChoice, type SearchChoice } from './plugins/web/service.ts'
 import { tavilySearch } from './plugins/web/tavily.ts'
 import { Refusal } from './refusal.ts'
 
@@ -42,11 +44,12 @@ export function savedModels(keys: () => Keys, baseUrl?: string) {
 async function start({ config = readConfig(process.env), prepare, ...parts }: ServerParts): Promise<void> {
   // The keys are in the database, which the engine opens. Nothing asks for one before the engine starts.
   let keys: Keys
+  let search: SearchChoice
   const engine = openEngine({
     dataDir: config.dataDir,
     providerFor: parts.providerFor ?? savedModels(() => keys),
     priceOf: parts.priceOf ?? knownPrice,
-    plugins: parts.plugins ?? [webPlugin({ search: tavilySearch(() => keys.use('tavily')) })],
+    plugins: parts.plugins ?? [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address(), engines: config.searxng.engines }), tavily: tavilySearch(() => keys.use('tavily')) } })],
     onHalt: e => {
       console.error(`The database or the disk failed (${codeOf(e)}), so the server stops. Start it again to go on.`)
       process.exit(1)
@@ -55,7 +58,8 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
   try {
     const vault = openAccountVault(engine.store, config.keyFile)
     keys = openKeys(engine.store, vault)
-    const app = await buildApp({ config, engine, vault, keys, webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
+    search = openSearchChoice(engine.store, config.searxng)
+    const app = await buildApp({ config, engine, vault, keys, search, webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
     prepare?.(engine)
 
     let stopping = false

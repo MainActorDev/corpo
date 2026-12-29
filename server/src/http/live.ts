@@ -110,6 +110,7 @@ export class LiveStreams {
     const thread = threadId ? [`/api/threads/${threadId}`] : []
     const [kind] = e.type.split('.')
     if (kind === 'key') return ['/api/keys', '/api/models', '/api/plugins']
+    if (e.type === 'plugin.service') return ['/api/plugins', '/api/spend']
     if (kind === 'plugin') return ['/api/plugins']
     if (kind === 'limits') return ['/api/limits', '/api/spend']
     if (kind === 'web') return ['/api/spend']

@@ -267,11 +267,29 @@ export interface SpendAnswer extends Read {
   /** The same 30 days, the most expensive first. */
   agents: (SpendSum & { agent: AgentInfo })[]
   models: (SpendSum & { model: string })[]
-  /** This month in the owner's time zone. `credits` includes one credit for each search without a known number. */
-  webSearch: { month: string; searches: number; pages: number; credits: number }
+  /** This month in the owner's time zone. `credits` are those of Tavily, with one for each search without a known number. */
+  webSearch: { month: string; service: SearchServiceName; searches: number; pages: number; credits: number }
 }
 
 // Plugins
+
+/** Who finds the pages for Web search. "searxng" is a server of the owner himself and needs no key. */
+export type SearchServiceName = 'searxng' | 'tavily'
+/**
+ * json_off: SearXNG does not give JSON. blocked: it answers, but its search engine gives nothing. busy: too many requests.
+ * failing: an error inside the service. unreachable: no answer came. not_searxng: something else answers there.
+ */
+export type SearchTestResult = 'works' | 'json_off' | 'blocked' | 'busy' | 'failing' | 'unreachable' | 'not_searxng'
+export interface ServiceInfo {
+  chosen: SearchServiceName
+  /** Of SearXNG, also while Tavily is chosen. */
+  address: string
+  /** The search engines that SearXNG is asked to use. */
+  engines: string[]
+  needsKey: boolean
+  /** Of SearXNG at this address. `results` is how many pages were found. Tavily is tested with its key. */
+  lastTest: { at: number; result: SearchTestResult; results: number | null } | null
+}
 
 export interface PluginInfo {
   id: string
@@ -281,12 +299,20 @@ export interface PluginInfo {
   tools: { name: string; does: string }[]
   access: { kind: 'web' | 'files' | 'key'; text: string }[]
   secret: { name: KeyName; saved: boolean } | null
+  /** Null for a plugin that does not search. */
+  service: ServiceInfo | null
   /** Every agent that can get access. A change counts from the next model call. */
   agents: { id: string; name: string; about: string; allowed: boolean }[]
 }
 export interface PluginsAnswer extends Read { plugins: PluginInfo[] }
 export interface PluginAccessRequest { requestId: string; agentId: string; allowed: boolean }
 export interface PluginAccessAnswer extends Read { allowed: boolean }
+/** Counts from the next search. Without `address` the saved one stays. */
+export interface ChangeServiceRequest { requestId: string; service: SearchServiceName; address?: string }
+export interface ChangeServiceAnswer extends Read { service: SearchServiceName; address: string }
+/** One real search with a fixed word, at the saved address. Only for SearXNG. */
+export interface TestServiceRequest { requestId: string }
+export interface TestServiceAnswer extends Read { result: SearchTestResult; results: number | null }
 
 // Live updates: the data of a "change" event. A "reset" event has no ids: load everything again.
 

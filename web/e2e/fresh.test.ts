@@ -1,6 +1,6 @@
 // The new pages and the coordinator: after each cut a page shows what a fresh load shows.
 import type { Browser, Page } from '@playwright/test'
-import { ready, send } from './support/company.ts'
+import { ready, send, useTavily } from './support/company.ts'
 import { SECOND, call, door, plays, roleOf, story } from './support/outside.ts'
 import { LAPTOP, PHONE, expect, test, untilState, tryNow } from './support/test.ts'
 import type { Site } from './support/site.ts'
@@ -50,6 +50,11 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
         ['/settings/limits', () => send(other, '/api/limits', { limits: { dayMicros: 4_000_000 + ++n, taskMs: 600_000, timeZone: 'Asia/Jakarta' } })],
         ['/settings/models', () => send(other, '/api/keys/zai/remove')],
         ['/plugins/web-search', () => send(other, '/api/plugins/web-search/access', { agentId: agents[1]!.id, allowed: true })],
+        ['/plugins/web-search', () => send(other, '/api/plugins/web-search/service', { service: 'searxng', address: 'http://searxng:8080' })],
+        ['/plugins/web-search', () => send(other, '/api/plugins/web-search/service/test')],
+        ['/plugins/web-search', () => useTavily(other)],
+        ['/settings/models', () => send(other, '/api/plugins/web-search/service', { service: 'searxng' })],
+        ['/settings/secrets', () => useTavily(other)],
         ['/settings/profile', () => other.request.get('/api/me')],
         ['/projects/new', () => send(other, '/api/projects', { name: 'Another', goal: 'x' })],
       ] as const) {

@@ -6,7 +6,7 @@ import type { Vault } from './secrets.ts'
 
 export const KEY_NAMES = ['zai', 'tavily'] as const satisfies readonly KeyName[]
 
-const USED_FOR: Record<KeyName, string> = { zai: 'The model GLM-5.4, for every agent', tavily: 'The plugin Web search' }
+const USED_FOR: Record<KeyName, string> = { zai: 'The model GLM-5.4, for every agent', tavily: 'The plugin Web search, only when Tavily is its search service' }
 const TEST_NOTE: Record<KeyName, string> = {
   zai: 'Asks z.ai for its list of models. It costs nothing, and does not show whether the account has credit.',
   tavily: 'Asks Tavily how many credits are used. It costs no credit.',

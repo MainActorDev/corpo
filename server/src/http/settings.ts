@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify'
 import * as z from 'zod'
 import type {
-  ChangeLimitsAnswer, NewProjectAnswer, PluginAccessAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer,
+  ChangeLimitsAnswer, ChangeServiceAnswer, NewProjectAnswer, PluginAccessAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer, TestServiceAnswer,
 } from '../api-types.ts'
 import { workers } from '../engine/coordinator.ts'
 import type { Engine } from '../engine/engine.ts'
@@ -12,6 +12,8 @@ import { makeProject } from '../engine/make.ts'
 import { once, seenRequest } from '../engine/owner.ts'
 import { KEY_NAMES, type Keys } from '../keys.ts'
 import { setAccess } from '../plugins/access.ts'
+import { WEB_SEARCH } from '../plugins/web/plugin.ts'
+import { SERVICES, type SearchChoice } from '../plugins/web/service.ts'
 import { BOUNDS, limitValues, settingsPages } from '../views/settings.ts'
 import { id, requestId } from './input.ts'
 
@@ -21,6 +23,8 @@ const NewProject = z.object({ requestId, name: z.string().trim().min(1).max(100)
 // It goes into a header, so it can hold only plain visible characters. The message never repeats what was typed.
 const SaveKey = z.object({ requestId, key: z.string().trim().regex(/^[\x21-\x7e]{8,500}$/, 'must be 8 to 500 plain characters without spaces') })
 const Access = z.object({ requestId, agentId: id, allowed: z.boolean() })
+
+const Service = z.object({ requestId, service: z.enum(SERVICES), address: z.string().max(1000).optional() })
 
 const between = ({ min, max }: { min: number; max: number }) => z.int(`must be a whole number from ${min} to ${max}`).min(min, `must be at least ${min}`).max(max, `must be at most ${max}`).optional()
 const ChangeLimits = z.object({
@@ -33,9 +37,9 @@ const ChangeLimits = z.object({
   }).refine(l => Object.values(l).some(v => v !== undefined), 'must hold at least one value to change'),
 })
 
-export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys): void {
+export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys, search: SearchChoice): void {
   const { store } = engine
-  const show = settingsPages(engine, keys)
+  const show = settingsPages(engine, keys, search)
 
   app.post('/api/projects', async (req): Promise<NewProjectAnswer> => {
     const { requestId, name, goal } = NewProject.parse(req.body)
@@ -76,11 +80,30 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys)
   })
 
   app.get('/api/plugins', async () => show.plugins())
+  /** Only this plugin has a search service. */
+  const mustSearch = (params: unknown): void => {
+    const { id: plugin } = z.object({ id }).parse(params)
+    if (plugin !== WEB_SEARCH || !engine.plugins.some(p => p.id === plugin)) throw new OwnerError('not_found', 'There is no such plugin.')
+  }
+  app.post('/api/plugins/:id/service', async (req): Promise<ChangeServiceAnswer> => {
+    mustSearch(req.params)
+    const { requestId, service, address } = Service.parse(req.body)
+    return once(store, requestId, ['search-service', service, address ?? ''], () => {
+      search.save(service, address)
+      return { service, address: search.address() }
+    })
+  })
+  app.post('/api/plugins/:id/service/test', async (req): Promise<TestServiceAnswer> => {
+    mustSearch(req.params)
+    const { requestId } = Only.parse(req.body)
+    const what = ['test-search-service']
+    return seenRequest<Omit<TestServiceAnswer, 'asOf'>>(store, requestId, what) ?? once(store, requestId, what, await search.test())
+  })
   app.post('/api/plugins/:id/access', async (req): Promise<PluginAccessAnswer> => {
     const { id: plugin } = z.object({ id }).parse(req.params)
     const { requestId, agentId, allowed } = Access.parse(req.body)
     return once(store, requestId, ['plugin-access', plugin, agentId, String(allowed)], () => {
-      if (!engine.plugins.some(p => p.manifest.id === plugin)) throw new OwnerError('not_found', 'There is no such plugin.')
+      if (!engine.plugins.some(p => p.id === plugin)) throw new OwnerError('not_found', 'There is no such plugin.')
       if (!workers(store).some(a => a.id === agentId)) throw new OwnerError('not_found', 'There is no such agent.')
       setAccess(store, plugin, agentId, allowed)
       return { allowed }

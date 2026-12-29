@@ -22,6 +22,7 @@ function reload() { for (const a of [models, spend, limits]) if (!a.data) a.relo
 const usd = (micros: number) => `$${dollars(micros)}`
 const off = computed(() => ready.value?.models.filter(m => !m.key.saved) ?? [])
 const days = computed(() => ready.value?.spend.days ?? [])
+const web = computed(() => ready.value?.spend.webSearch)
 const today = computed(() => days.value.at(-1))
 const busy = computed(() => days.value.filter(d => d.calls).reverse())
 const all = (d: SpendSum) => d.settledMicros + d.reservedMicros
@@ -55,7 +56,9 @@ const facts = computed(() => ready.value ? [['Spent today', usd(today.value!.set
           </tr></tbody>
         </table>
         <template v-for="m in ready.models" :key="m.id"><div class="divide-y divide-border/60 border-b" data-price>
-          <SettingRow name="Price" note="for a million tokens"><template #value><span class="data flex flex-wrap gap-x-4"><span>{{ usd(m.price.inputMicros) }} in</span><span>{{ usd(m.price.cachedInputMicros) }} in from the cache</span><span>{{ usd(m.price.outputMicros) }} out</span></span></template></SettingRow>
+          <SettingRow name="Text in" :value="usd(m.price.inputMicros)" note="for a million tokens" />
+          <SettingRow name="Text in, from the cache" :value="usd(m.price.cachedInputMicros)" note="for a million tokens" />
+          <SettingRow name="Text out" :value="usd(m.price.outputMicros)" note="for a million tokens" />
           <SettingRow name="Can read at once" :value="`${count(m.contextTokens)} tokens`" />
         </div></template>
       </section>
@@ -89,7 +92,7 @@ const facts = computed(() => ready.value ? [['Spent today', usd(today.value!.set
         </table>
       </section>
 
-      <section class="border-b" data-name="Web search"><Head title="Web search this month" as="h3" /><div class="border-t"><SettingRow name="Credits at Tavily" :value="String(ready.spend.webSearch.credits)" :note="`${ready.spend.webSearch.searches} ${ready.spend.webSearch.searches === 1 ? 'search' : 'searches'}, ${ready.spend.webSearch.pages} ${ready.spend.webSearch.pages === 1 ? 'page' : 'pages'} read. Not part of the dollars above`"><Button size="sm" variant="ghost" class="text-muted-foreground" as-child><RouterLink to="/plugins/web-search">Open Web search</RouterLink></Button></SettingRow></div></section>
+      <section class="border-b" data-name="Web search"><Head title="Web search this month" as="h3" /><div class="border-t"><SettingRow name="Searches" :value="String(web!.searches)" :note="`${web!.pages} ${web!.pages === 1 ? 'page' : 'pages'} read`"><Button size="sm" variant="ghost" class="text-muted-foreground" as-child><RouterLink to="/plugins/web-search">Open Web search</RouterLink></Button></SettingRow><SettingRow v-if="web!.service === 'tavily' || web!.credits" class="border-t border-border/60" name="Credits at Tavily" :value="String(web!.credits)" note="Not part of the dollars above" /></div></section>
     </template>
   </Page>
 </template>

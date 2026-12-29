@@ -382,6 +382,7 @@ describe('a page that follows live updates', () => {
     for (const [url, body] of [
       ['/api/keys/zai/test', {}], ['/api/keys/zai', { key: 'another-key-1' }], ['/api/keys/tavily/remove', {}], ['/api/limits', { limits: { atOnce: 2, timeZone: 'Asia/Jakarta' } }],
       ['/api/plugins/web-search/access', { agentId: researcher, allowed: false }],
+      ['/api/plugins/web-search/service', { service: 'searxng', address: 'http://127.0.0.1:9' }], ['/api/plugins/web-search/service/test', {}],
     ] as const) {
       expect((await b.post(url, { requestId: `request-${url.replace(/\W/g, '-')}`, ...body })).statusCode).toBe(200)
       await compare(url)

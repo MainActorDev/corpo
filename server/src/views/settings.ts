@@ -6,6 +6,8 @@ import { dayLimit, dayOf, getLimits, type Limits } from '../engine/limits.ts'
 import type { Keys } from '../keys.ts'
 import { MODELS } from '../models/catalog.ts'
 import { mayUse } from '../plugins/access.ts'
+import { WEB_SEARCH } from '../plugins/web/plugin.ts'
+import { chosenService, type SearchChoice } from '../plugins/web/service.ts'
 
 const DAYS = 30
 const DAY_MS = 24 * 60 * 60_000
@@ -28,7 +30,7 @@ const SUMS = `count(*) calls,
   coalesce(sum(case when s.state='settled' then s.micros else 0 end),0) settledMicros, coalesce(sum(case when s.state<>'settled' then s.micros else 0 end),0) reservedMicros,
   coalesce(sum(s.tokens_in),0) tokensIn, coalesce(sum(s.tokens_cached),0) tokensCached, coalesce(sum(s.tokens_out),0) tokensOut`
 
-export function settingsPages(engine: Engine, keys: Keys) {
+export function settingsPages(engine: Engine, keys: Keys, search: SearchChoice) {
   const { store } = engine
   return {
     keys: (): KeysAnswer => store.read(() => ({ keys: keys.list() })),
@@ -66,7 +68,7 @@ export function settingsPages(engine: Engine, keys: Keys) {
            where s.refused is null and s.day>=? group by a.id order by sum(s.micros) desc, a.name`, first).map(({ id, name, model, ...sum }) => ({ agent: { id, name, model }, ...sum })),
         models: store.all<SpendSum & { model: string }>(`select s.model, ${SUMS} from spend s where s.refused is null and s.day>=? group by s.model order by sum(s.micros) desc, s.model`, first),
         webSearch: {
-          month,
+          month, service: chosenService(store),
           ...store.get<{ searches: number; pages: number; credits: number }>(
             `select coalesce(sum(kind='search'),0) searches, coalesce(sum(kind='read'),0) pages, coalesce(sum(credits),0) credits from web_call where substr(day,1,7)=?`, month)!,
         },
@@ -74,9 +76,10 @@ export function settingsPages(engine: Engine, keys: Keys) {
     }),
 
     plugins: (): PluginsAnswer => store.read(() => ({
-      plugins: engine.plugins.map(({ manifest: m }) => ({
+      plugins: engine.plugins.map(p => p.manifest(store)).map(m => ({
         id: m.id, name: m.name, version: m.version, about: m.about, tools: m.tools, access: m.access,
         secret: m.secret && { name: m.secret, saved: keys.has(m.secret) },
+        service: m.id === WEB_SEARCH ? search.info() : null,
         agents: workers(store).map(a => ({ ...a, allowed: mayUse(store, m.id, a.id) })),
       })),
     })),

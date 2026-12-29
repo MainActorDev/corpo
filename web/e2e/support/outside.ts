@@ -1,5 +1,5 @@
-// z.ai and Tavily as stand-ins on this machine, and a script that plays the whole company like the approved story.
-import { call, closeFakes, fakeTavily, fakeZai, plays, roleOf, type ModelRequest, type Reply } from '../../../server/test/support/fakes.ts'
+// z.ai, Tavily and SearXNG as stand-ins on this machine, and a script that plays the whole company like the approved story.
+import { call, closeFakes, fakeSearxng, fakeTavily, fakeZai, plays, roleOf, type ModelRequest, type Reply } from '../../../server/test/support/fakes.ts'
 
 export { call, plays, roleOf, type ModelRequest, type Reply }
 export type Answer = (r: ModelRequest) => Reply | Promise<Reply>
@@ -40,6 +40,7 @@ export async function startOutside() {
   const o = { answer: story as Answer }
   const zai = await fakeZai(r => o.answer(r))
   const tavily = await fakeTavily(() => [{ title: 'Tools', url: 'https://tools.example/list', content: 'A list of tools.' }])
-  return Object.assign(o, { zai, tavily, services: { zai: zai.baseUrl.replace(/\/v4$/, ''), tavily: tavily.url.replace(/\/search$/, '') }, close: closeFakes })
+  const searxng = await fakeSearxng(() => [{ title: 'Tools', url: 'https://tools.example/list', content: 'A list of tools.' }])
+  return Object.assign(o, { zai, tavily, searxng, services: { zai: zai.baseUrl.replace(/\/v4$/, ''), tavily: tavily.url.replace(/\/search$/, ''), searxng: searxng.url }, close: closeFakes })
 }
 export type Outside = Awaited<ReturnType<typeof startOutside>>

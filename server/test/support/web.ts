@@ -17,7 +17,7 @@ export const NAME = 'Olive Owner'
 export const PASSWORD = 'planted-password-7391'
 
 export function testConfig(dataDir: string, origin = ORIGIN, trustProxy = false): Config {
-  return { host: '127.0.0.1', port: 0, ...readOrigin(origin), trustProxy, dataDir, keyFile: join(dataDir, 'master.key') }
+  return { host: '127.0.0.1', port: 0, ...readOrigin(origin), trustProxy, dataDir, keyFile: join(dataDir, 'master.key'), searxng: { address: 'http://127.0.0.1:9', engines: ['google cse'] } }
 }
 
 export interface SiteOptions extends Partial<Omit<AppOptions, 'config' | 'engine' | 'vault'>> {
@@ -27,12 +27,15 @@ export interface SiteOptions extends Partial<Omit<AppOptions, 'config' | 'engine
   now?: () => number
   account?: boolean
   engine?: Partial<EngineOptions>
+  /** Where SearXNG is until the owner saves an address. */
+  searxng?: string
   keysOf?(store: Store, vault: Vault): Keys
 }
 
 /** The whole server on a folder of its own. close() stops it like a shutdown does. */
-export async function openSite({ dir = tempDir(), origin = ORIGIN, trustProxy = false, now = Date.now, account = true, engine: engineOptions, keysOf, ...rest }: SiteOptions = {}) {
+export async function openSite({ dir = tempDir(), origin = ORIGIN, trustProxy = false, now = Date.now, account = true, engine: engineOptions, searxng, keysOf, ...rest }: SiteOptions = {}) {
   const config = testConfig(dir, origin, trustProxy)
+  if (searxng) config.searxng = { ...config.searxng, address: searxng }
   const engine: Engine = openEngine({ dataDir: dir, providerFor: () => standIn(), priceOf: () => PRICE, retryDelaysMs: [1, 1], now, ...engineOptions })
   const vault = openAccountVault(engine.store, config.keyFile)
   const app = await buildApp({ config, engine, vault, ...(keysOf ? { keys: keysOf(engine.store, vault) } : {}), ...rest })

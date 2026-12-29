@@ -1,11 +1,14 @@
 // The new pages: measured like the others, and every button and link pressed.
-import { ready, saveKeys, say, send, makeProject } from './support/company.ts'
+import type { SearxReply } from '../../server/test/support/fakes.ts'
+import { ready, saveKeys, say, send, makeProject, useTavily } from './support/company.ts'
 import { look } from './support/look.ts'
 import { SECOND, call, door, plays, roleOf, story } from './support/outside.ts'
 import { LAPTOP, PHONE, expect, onNextPost, signIn, test, untilState } from './support/test.ts'
 import { pressAll, type Screen } from './support/walk.ts'
 
 test.use({ program: 'real' })
+const page403: SearxReply = (_req, res) => { res.writeHead(403).end() }
+const pageOther: SearxReply = (_req, res) => { res.writeHead(200).end('x') }
 const SETTINGS = ['profile', 'models', 'limits', 'secrets', 'appearance']
 
 for (const [size, viewport] of [['laptop', LAPTOP], ['tablet', { width: 768, height: 1024 }], ['phone', PHONE]] as const) {
@@ -25,6 +28,21 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['tablet', { width: 768, hei
         await open(`/settings/${s}`)
         await look(page, `${s}, nothing saved`)
       }
+      await open('/plugins/web-search', '[data-service-test=none]')
+      await look(page, 'plugin with SearXNG, not tested')
+      for (const [reply, name] of [
+        [[{ url: 'https://a.example/' }], 'works'], [page403, 'json_off'], [{ blocked: [['google cse', 'x']] }, 'blocked'], [pageOther, 'not_searxng'],
+      ] as [SearxReply, string][]) {
+        outside!.searxng.state.find = () => reply
+        await send(page, '/api/plugins/web-search/service/test')
+        await expect(page.locator(`[data-service-test=${name}]`)).toBeVisible()
+        await look(page, `search service ${name}`)
+      }
+      await page.getByLabel('Address of SearXNG').fill('http://search.example')
+      await page.getByRole('button', { name: 'Save and test' }).click()
+      await expect(page.locator('#service-wrong')).toBeVisible()
+      await look(page, 'a wrong address')
+      await useTavily(page)
       await open('/plugins/web-search', '[data-no-key]')
       await look(page, 'plugin without a key')
       await open('/projects', '[data-no-projects], main')
@@ -146,7 +164,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
             ['no such part', '/settings/none', '[data-not-found]'],
           ],
           'the rest': [
-            ['plugin', '/plugins/web-search', '[data-access]'], ['no such plugin', '/plugins/none', '[data-not-found]'],
+            ['plugin', '/plugins/web-search', '[data-access]'], ['plugin with Tavily picked', '/plugins/web-search', '[data-access]', () => page.getByRole('button', { name: 'Tavily', exact: true }).click()], ['no such plugin', '/plugins/none', '[data-not-found]'],
             ['new project', '/projects/new', '[data-new-project] li'], ['new project with a goal', '/projects/new', '[data-new-project] li', () => page.getByLabel('Goal').fill('A goal')],
             ['empty project', `/projects/${empty}`, '[data-goal]'], ['chat', `/projects/${id}`, '[data-finished-line]'],
             ['account menu', '/needs', '[data-need]', () => page.locator('[data-account]').click()],
@@ -164,6 +182,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       test.setTimeout(150_000)
       await context.route(/^https:/, r => r.fulfill({ contentType: 'text/html', body: '<title>outside</title>' }))
       await signIn(page, site)
+      await useTavily(page)
       await page.locator('[data-add-key]').waitFor()
       const { dead } = await pressAll(page, [
         ['first step', '/', '[data-add-key]'], ['no projects', '/projects', '[data-no-projects]'], ['secrets', '/settings/secrets', '[data-key-form]'], ['models', '/settings/models', '[data-model-off]'], ['plugin', '/plugins/web-search', '[data-no-key]'],
@@ -194,6 +213,13 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       await expect(page.locator('[data-secret=zai] [data-test-says]')).toContainText('accepted')
       await page.goto('/plugins/web-search')
       await page.locator('[data-access]').first().waitFor()
+      await tabTo('Address of SearXNG')
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.type('http://localhost:1/')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('[data-service-test=unreachable]')).toBeVisible()
+      await expect(page.getByLabel('Address of SearXNG')).toHaveValue('http://localhost:1')
+      await tabTo('Save and test')
       await tabTo('Let the Product Manager use Web search')
       await page.keyboard.press('Space')
       await expect(page.getByRole('switch', { name: 'Let the Product Manager use Web search' })).toHaveAttribute('aria-checked', 'true')

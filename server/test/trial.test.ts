@@ -5,11 +5,12 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { dayOf } from '../src/engine/limits.ts'
-import { savedKeys } from '../trial/keys.ts'
+import { savedSettings } from '../trial/keys.ts'
 import { linksOf, MAX_MICROS, runTrial, zoneAtStartOfDay, type TrialOptions } from '../trial/run.ts'
 import { TASKS, type TrialTask } from '../trial/tasks.ts'
+import { openSearchChoice } from '../src/plugins/web/service.ts'
 import { openCompany, TAVILY_KEY, ZAI_KEY } from './support/company.ts'
-import { call, closeFakes, fakeTavily, fakeZai, plays, roleOf, type ModelRequest, type Reply } from './support/fakes.ts'
+import { call, closeFakes, fakeSearxng, fakeTavily, fakeZai, plays, roleOf, type ModelRequest, type Reply } from './support/fakes.ts'
 import { tempDir } from './support/setup.ts'
 
 afterEach(closeFakes)
@@ -22,7 +23,7 @@ async function trial(answer: (r: ModelRequest) => Reply | Promise<Reply>, option
   const lines: string[] = []
   const dir = tempDir()
   const results = await runTrial({
-    dir, keys: { zai: ZAI_KEY, tavily: TAVILY_KEY }, print: l => lines.push(l), zaiUrl: zai.baseUrl, tavilyUrl: tavily.url,
+    dir, keys: { zai: ZAI_KEY, tavily: TAVILY_KEY }, search: { service: 'tavily', address: 'http://127.0.0.1:9', engines: ['google cse'] }, print: l => lines.push(l), zaiUrl: zai.baseUrl, tavilyUrl: tavily.url,
     fetchPage: async url => ({ url, kind: 'text', body: 'Text.', cut: false }), ...options,
   })
   return { results, lines, zai, tavily, dir }
@@ -51,6 +52,17 @@ describe('the trial', () => {
     expect(JSON.stringify(zai.requests.find(r => r.messages[1]!.content!.includes('A brief from notes')))).toContain('docs/notes.md')
     expect(JSON.stringify(zai.requests)).not.toContain('Earlier work\\n')
     expect(lines.join('\n')).not.toContain('planted')
+  })
+
+  it('searches through the service that the owner chose, and only there', async () => {
+    const searxng = await fakeSearxng(() => [{ title: 'Found', url: FOUND, content: 'x' }])
+    const { results, lines, tavily } = await trial(good, { search: { service: 'searxng', address: searxng.url, engines: ['google cse'] }, tasks: TASKS.slice(0, 1) })
+    expect(results).toMatchObject([{ done: true, links: { all: 2, opened: 1 } }])
+    expect([searxng.requests.length, tavily.requests.length]).toEqual([1, 0])
+    expect(lines.at(-1)).toMatch(/ 1 searches\.$/)
+    const other = await trial(good, { tasks: TASKS.slice(0, 1) })
+    expect([searxng.requests.length, other.tavily.requests.length]).toEqual([1, 1])
+    expect(other.lines.at(-1)).toMatch(/ 1 searches, 1 credits\.$/)
   })
 
   it('says why a task is not done', async () => {
@@ -111,12 +123,25 @@ describe('the keys for the trial', () => {
     // Also while the server runs and the newest changes are not in the main file yet.
     const state = () => readdirSync(c.dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => join(f.parentPath, f.name)).sort().map(f => [f, statSync(f).mtimeMs, f.endsWith('.lock') ? '' : readFileSync(f).toString('base64')])
     const before = state()
-    expect(savedKeys(c.config)).toEqual({ zai: ZAI_KEY, tavily: TAVILY_KEY })
+    expect(savedSettings(c.config)).toEqual({ keys: { zai: ZAI_KEY, tavily: TAVILY_KEY }, search: { service: 'tavily', address: null } })
     expect(state()).toEqual(before)
     await c.close()
     const closed = state()
-    expect(savedKeys(c.config)).toEqual({ zai: ZAI_KEY, tavily: TAVILY_KEY })
+    expect(savedSettings(c.config)).toEqual({ keys: { zai: ZAI_KEY, tavily: TAVILY_KEY }, search: { service: 'tavily', address: null } })
     expect(state()).toEqual(closed)
+  })
+
+  it('come with the chosen search service, also from a folder that the new version never opened', async () => {
+    const c = await openCompany({ zai: await fakeZai(() => ({ status: 500 })), searxng: await fakeSearxng() })
+    const address = 'http://searxng:8080'
+    c.store.write(() => openSearchChoice(c.store, c.config.searxng).save('searxng', address))
+    expect(savedSettings(c.config).search).toEqual({ service: 'searxng', address })
+    c.store.db.exec('drop table search_service')
+    expect(savedSettings(c.config).search).toEqual({ service: 'tavily', address: null })
+    c.store.write(() => c.keys.remove('tavily'))
+    expect(savedSettings(c.config).search).toEqual({ service: 'searxng', address: null })
+    await c.close()
+    expect(savedSettings({ dataDir: tempDir(), keyFile: 'none' })).toEqual({ keys: {}, search: { service: 'searxng', address: null } })
   })
 
   it('that are missing end the command with a plain sentence, and nothing is made', () => {

@@ -47,6 +47,11 @@ test('a device that was gone already just leaves the list', async ({ page, site,
   const other = await (await browser.newContext({ baseURL: site.origin, userAgent: IPHONE })).newPage()
   await signIn(other, site)
   await signIn(page, site)
+  // The page asks for the list more than once while it opens. It keeps the old one until the button is pressed.
+  const old = await (await page.request.get('/api/sessions')).text()
+  let pressed = false
+  await page.route('**/api/sessions', r => pressed ? r.continue() : r.fulfill({ contentType: 'application/json', body: old }))
+  await page.route('**/api/sessions/*/end', r => { pressed = true; return r.continue() })
   await page.goto('/settings/profile')
   await expect(page.locator('[data-device]')).toHaveCount(2)
   await other.request.post('/api/sign-out', { data: {}, headers: { origin: site.origin } })

@@ -18,6 +18,7 @@ export const send = <T>(page: Page, url: string, body: object = {}): Promise<T> 
 export const saveKeys = async (page: Page): Promise<void> => { for (const [name, key] of Object.entries(KEYS)) await send(page, `/api/keys/${name}`, { key }) }
 export const makeProject = async (page: Page, name = 'Landing page', goal = 'A landing page that says what Corpo does'): Promise<string> =>
   (await send<NewProjectAnswer>(page, '/api/projects', { name, goal })).projectId
+export const useTavily = (page: Page) => send(page, '/api/plugins/web-search/service', { service: 'tavily' })
 /** Signed in, with both keys and one project. */
 export async function ready(page: Page, site: Site): Promise<string> {
   await signIn(page, site)

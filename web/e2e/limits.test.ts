@@ -9,6 +9,8 @@ const limits = async (page: Page) => (await api<LimitsAnswer>(page, '/api/limits
 const form = (page: Page, field: string) => page.locator(`[data-limit=${field}]`)
 async function type(page: Page, field: string, text: string) {
   await form(page, field).getByRole('textbox').fill(text)
+  // While the last one is being saved, Enter does nothing.
+  await expect(form(page, field).getByRole('button')).toBeEnabled()
   await form(page, field).getByRole('textbox').press('Enter')
 }
 /** The digits are moved, so this has no rounding either. */
@@ -77,6 +79,22 @@ test('steps, the list of time zones, and a second tab that sees each change', as
   await expect(form(other, 'dayMicros').getByRole('textbox')).toHaveValue('9.99')
 })
 
+test('what is typed while a limit is being saved is kept', async ({ page, site }) => {
+  await signIn(page, site)
+  await page.goto('/settings/limits')
+  let arrived = (): void => {}
+  let go = (): void => {}
+  const [there, held] = [new Promise<void>(r => { arrived = r }), new Promise<void>(r => { go = r })]
+  await onNextPost(page, '**/api/limits', async r => { arrived(); await held; await r.continue() })
+  await type(page, 'dayMicros', '4.35')
+  await there
+  await form(page, 'dayMicros').getByRole('textbox').fill('0.09')
+  go()
+  await expect.poll(async () => (await limits(page)).dayMicros).toBe(4_350_000)
+  await expect(form(page, 'dayMicros').getByRole('button')).toBeEnabled()
+  await expect(form(page, 'dayMicros').getByRole('textbox')).toHaveValue('0.09')
+})
+
 test('a change that does not arrive says so, and the retry saves it', async ({ page, site }) => {
   await signIn(page, site)
   await page.goto('/settings/limits')
@@ -125,10 +143,10 @@ test('every number of the spend is the one of the API, with what is held apart',
     const line = page.locator(`[data-agent-spend="${a.agent.name}"]`)
     await expect(line.locator('td')).toHaveText([new RegExp(`${a.agent.name}$`), a.agent.model, String(a.calls), a.tokensIn.toLocaleString('en-US'), a.tokensOut.toLocaleString('en-US'), usd(a.settledMicros), usd(a.reservedMicros)])
   }
-  await expect(page.locator('[data-name="Web search"]')).toContainText('1 search, 0 pages read')
-  await expect(page.locator('[data-price]')).toContainText('$1.40 in')
-  await expect(page.locator('[data-price]')).toContainText('$0.26 in from the cache')
-  await expect(page.locator('[data-price]')).toContainText('$4.40 out')
+  await expect(page.locator('[data-name="Web search"]')).toHaveText(/Searches\s*1\s*0 pages read/)
+  // SearXNG costs no credits, so there is no line for them.
+  await expect(page.locator('[data-name="Credits at Tavily"]')).toHaveCount(0)
+  for (const [name, price] of [['Text in', '$1.40'], ['Text in, from the cache', '$0.26'], ['Text out', '$4.40']]) await expect(page.locator(`[data-price] [data-name="${name}"]`)).toHaveText(new RegExp(`^${name}\\s*\\${price}\\s*for a million tokens$`))
   const { today: used } = await api<LimitsAnswer>(page, '/api/limits')
   expect(used.spentMicros).toBe(today.settledMicros + today.reservedMicros)
   await page.goto('/settings/limits')

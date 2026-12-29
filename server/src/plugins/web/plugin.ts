@@ -1,5 +1,6 @@
 // Web search: find pages and read them. The first plugin, and it goes through the same door as later ones.
 import * as z from 'zod'
+import type { SearchServiceName } from '../../api-types.ts'
 import type { Store } from '../../db/store.ts'
 import { dayOf, getLimits } from '../../engine/limits.ts'
 import { mustOwn, type Claim } from '../../engine/queue.ts'
@@ -9,7 +10,8 @@ import type { Plugin, PluginManifest } from '../plugin.ts'
 import { addressesIn, allowAddresses, cleanAddress, MAX_LINKS, mayOpen } from './addresses.ts'
 import { fetchPage, PageError, type Page } from './fetch.ts'
 import { htmlToText, visible } from './html.ts'
-import { SearchError, type Search } from './tavily.ts'
+import { SearchError, type Search } from './search.ts'
+import { chosenService } from './service.ts'
 
 export const MAX_SEARCHES = 20
 export const MAX_PAGES = 40
@@ -21,27 +23,33 @@ const KEPT_PAGES = 20
 
 export const WEB_SEARCH = 'web-search'
 
-const manifest: PluginManifest = {
-  id: WEB_SEARCH, name: 'Web search', version: '1.0.0',
-  about: 'Finds pages on the public web and reads them as text. The search service is Tavily.',
+const NAMES: Record<SearchServiceName, string> = { searxng: 'your own SearXNG', tavily: 'Tavily' }
+
+/** True for the service that is chosen now. */
+const manifestFor = (service: SearchServiceName): PluginManifest => ({
+  id: WEB_SEARCH, name: 'Web search', version: '1.1.0',
+  about: `Finds pages on the public web and reads them as text. The search service is ${NAMES[service]}.`,
   tools: [
-    { name: 'web_search', does: `Finds up to ${MAX_RESULTS} pages. At most ${MAX_SEARCHES} searches for a task, one credit each.` },
+    { name: 'web_search', does: `Finds up to ${MAX_RESULTS} pages. At most ${MAX_SEARCHES} searches for a task${service === 'tavily' ? ', one credit each' : ''}.` },
     { name: 'web_read', does: `Reads one page as text. Only a page that a search found, that a page it read links to, or that you named. At most ${MAX_PAGES} pages for a task.` },
   ],
   access: [
-    { kind: 'web', text: 'Sends the search words to api.tavily.com' },
+    { kind: 'web', text: service === 'tavily' ? 'Sends the search words to api.tavily.com' : 'Sends the search words to your SearXNG, which asks a search engine such as Google' },
     { kind: 'web', text: 'Reads public pages over https, never a private address' },
-    { kind: 'key', text: 'Uses the key "tavily". No agent sees it' },
+    ...(service === 'tavily' ? [{ kind: 'key' as const, text: 'Uses the key "tavily". No agent sees it' }] : []),
   ],
-  secret: 'tavily',
-}
+  secret: service === 'tavily' ? 'tavily' : null,
+})
 
-export interface WebParts { search: Search; fetchPage?: (url: string, options: { signal?: AbortSignal | undefined }) => Promise<Page> }
+/** The most that one search can cost. */
+const CREDITS: Record<SearchServiceName, number> = { searxng: 0, tavily: 1 }
+
+export interface WebParts { searches: Record<SearchServiceName, Search>; fetchPage?: (url: string, options: { signal?: AbortSignal | undefined }) => Promise<Page> }
 
 interface Kept { title: string; url: string; text: Buffer; cut: boolean }
 
 /** Counts the call against the task before anything goes out, so that a crash cannot hand out more. */
-function begin(store: Store, claim: Claim, callId: string, kind: 'search' | 'read', url: string | null): number {
+function begin(store: Store, claim: Claim, callId: string, kind: 'search' | 'read', url: string | null, credits = 0): number {
   return store.write(() => {
     mustOwn(store, claim)
     const { n } = store.get<{ n: number }>('select count(*) n from web_call where task_id=? and kind=?', claim.taskId, kind)!
@@ -49,7 +57,7 @@ function begin(store: Store, claim: Claim, callId: string, kind: 'search' | 'rea
     if (kind === 'read' && n >= MAX_PAGES) throw new ToolRefusal(`this task has read its ${MAX_PAGES} pages; work with what you have`)
     const day = dayOf(store.now(), getLimits(store).timeZone)
     const { id } = store.get<{ id: number }>(`insert into web_call(task_id,run_id,call_id,kind,day,credits,url,state,created_at) values(?,?,?,?,?,?,?,'open',?) returning id`,
-      claim.taskId, claim.runId, callId, kind, day, kind === 'search' ? 1 : 0, url, store.now())!
+      claim.taskId, claim.runId, callId, kind, day, credits, url, store.now())!
     store.event('web.started', { taskId: claim.taskId, runId: claim.runId }, { call: id, kind })
     return id
   })
@@ -70,11 +78,12 @@ function part(text: Buffer, offset: number): { text: string; next: number | null
   return { text: text.subarray(from, to).toString('utf8'), next: to < text.length ? to : null }
 }
 
-export function webPlugin({ search, fetchPage: open = fetchPage }: WebParts): Plugin {
+export function webPlugin({ searches, fetchPage: open = fetchPage }: WebParts): Plugin {
   const kept = new Map<string, Kept>()
 
   return {
-    manifest,
+    id: WEB_SEARCH,
+    manifest: store => manifestFor(chosenService(store)),
     tools({ store, claim, callId }) {
       const show = (page: Kept, offset: number): string => {
         if (offset >= page.text.length && offset > 0) throw new ToolRefusal(`the page ends before this offset; it has ${page.text.length} bytes`)
@@ -87,9 +96,11 @@ export function webPlugin({ search, fetchPage: open = fetchPage }: WebParts): Pl
       return [
         tool('web_search', `Search the web. Gives up to ${MAX_RESULTS} pages with a short text of each. Open the pages you rely on with web_read.`,
           z.object({ query: z.string().trim().min(1).max(400).describe('Search words. Never put private text of the project in here') }), async ({ query }, signal) => {
-            const id = begin(store, claim, callId(), 'search', null)
+            // Asked once for each search. When it fails, the other service is not tried: the owner chose who gets his words.
+            const service = chosenService(store)
+            const id = begin(store, claim, callId(), 'search', null, CREDITS[service])
             let answer
-            try { answer = await search(query, MAX_RESULTS, signal) } catch (e) {
+            try { answer = await searches[service](query, MAX_RESULTS, signal) } catch (e) {
               const known = e instanceof SearchError ? e : undefined
               store.write(() => end(store, claim, id, 'failed', { credits: known && !known.billed ? 0 : null }))
               if (known) throw new ToolRefusal(known.message)
