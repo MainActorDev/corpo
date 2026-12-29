@@ -1,0 +1,14 @@
+{
+  "device": "phone",
+  "network": "4g",
+  "runs": 3,
+  "load": 4.8,
+  "parts": {
+    "pictures": 3.1,
+    "scripts": 1.1,
+    "fonts": 0.4,
+    "page": 0.2
+  },
+  "largest": { "file": "hero.png", "size": "2.4 MB" },
+  "goal": 1.5
+}

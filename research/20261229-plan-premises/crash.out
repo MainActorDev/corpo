@@ -1,0 +1,14 @@
+With every safeguard
+ok   no crash 
+ok   model 
+ok   tool-before 
+ok   tool-after-effect 
+ok   handin-after-commit 
+ok   next-claimed 
+ok   next-model 
+One safeguard removed: each must fail at least once
+caught no-recovery -> model: work not finished: [{"id":"compare","state":"queued"},{"id":"brief","state":"waiting"}] | tool-before: work not finished: [{"id":"compare","state":"queued"},{"id":"brief","state":"waiting"}] | tool-after-effect: work not finished: [{"id":"compare","state":"queued"},{"id":"brief","state":"waiting"}] | next-claimed: work not finished: [{"id":"compare","state":"done"},{"id":"brief","state":"queued"}] | next-model: work not finished: [{"id":"compare","state":"done"},{"id":"brief","state":"queued"}]
+caught no-repair -> tool-before: work not finished: [{"id":"compare","state":"queued"},{"id":"brief","state":"waiting"}] | tool-after-effect: work not finished: [{"id":"compare","state":"queued"},{"id":"brief","state":"waiting"}]
+caught no-effect-record -> tool-after-effect: file versions 3
+caught split-handoff -> handin-after-commit: work not finished: [{"id":"compare","state":"done"},{"id":"brief","state":"waiting"}]
+all as expected

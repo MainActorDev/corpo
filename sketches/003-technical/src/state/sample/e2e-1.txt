@@ -1,0 +1,10 @@
+[2mRunning [22m6[2m tests using [22m1[2m worker[22m
+
+  [32m✓[39m  [2m1 [22m[desktop] › e2e/signup.spec.ts:5:1 › tab goes field, then button[2m (365ms)[22m
+  [32m✓[39m  [2m2 [22m[desktop] › e2e/signup.spec.ts:12:1 › enter sends the form[2m (136ms)[22m
+  [32m✓[39m  [2m3 [22m[desktop] › e2e/signup.spec.ts:19:1 › a wrong address keeps focus[2m (104ms)[22m
+  [32m✓[39m  [2m4 [22m[phone] › e2e/signup.spec.ts:5:1 › tab goes field, then button[2m (198ms)[22m
+  [32m✓[39m  [2m5 [22m[phone] › e2e/signup.spec.ts:12:1 › enter sends the form[2m (139ms)[22m
+  [32m✓[39m  [2m6 [22m[phone] › e2e/signup.spec.ts:19:1 › a wrong address keeps focus[2m (107ms)[22m
+
+[32m  6 passed[39m[2m (2.7s)[22m

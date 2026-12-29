@@ -1,0 +1,182 @@
+/* Token names and base rules come from the AI Elements Vue site. The values are this round's own: neutral greys, and colour only for meaning. */
+@import 'tailwindcss' source(none);
+@import 'tw-animate-css';
+@config './tailwind.config.mjs';
+@source './**/*.vue';
+@source './**/*.ts';
+
+@font-face {
+  font-family: 'Geist';
+  src: url('./assets/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./assets/GeistMono-Variable.ttf') format('truetype');
+  font-weight: 100 900;
+}
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 240 6% 9%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 6% 9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 6% 9%;
+    --primary: 221 83% 50%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 95%;
+    --secondary-foreground: 240 6% 9%;
+    --muted: 240 5% 95.5%;
+    --muted-foreground: 240 4% 40%;
+    --accent: 240 5% 95%;
+    --accent-foreground: 240 6% 9%;
+    --destructive: 0 72% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 5% 86.5%;
+    --input: 240 5% 80%;
+    --ring: 221 83% 50%;
+    --inset: 240 5% 97.5%;
+    --mark: 0 0% 100%;
+    --mark-edge: 240 5% 78%;
+    --ok: 145 72% 24%;
+    --bad: 0 72% 43%;
+    --ask: 32 95% 29%;
+    --radius: 0.375rem;
+    --shadcn-ring: hsl(var(--ring));
+  }
+
+  .dark {
+    --background: 240 5% 6.5%;
+    --foreground: 240 6% 92%;
+    --card: 240 5% 8.5%;
+    --card-foreground: 240 6% 92%;
+    --popover: 240 5% 10%;
+    --popover-foreground: 240 6% 92%;
+    --primary: 214 92% 64%;
+    --primary-foreground: 220 40% 8%;
+    --secondary: 240 4% 14%;
+    --secondary-foreground: 240 6% 92%;
+    --muted: 240 4% 12%;
+    --muted-foreground: 240 4% 62%;
+    --accent: 240 4% 14%;
+    --accent-foreground: 240 6% 92%;
+    --destructive: 0 72% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 240 4% 16.5%;
+    --input: 240 4% 22%;
+    --ring: 214 92% 64%;
+    --inset: 240 6% 4.5%;
+    --mark: 240 4% 13%;
+    --mark-edge: 240 4% 28%;
+    --ok: 145 55% 55%;
+    --bad: 2 85% 68%;
+    --ask: 40 90% 60%;
+    --shadcn-ring: hsl(var(--ring));
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  :root {
+    --color-background: hsl(var(--background));
+    --color-muted-foreground: hsl(var(--muted-foreground));
+    --color-ring: var(--shadcn-ring);
+  }
+
+  .dark {
+    --color-background: hsl(var(--background));
+    --color-muted-foreground: hsl(var(--muted-foreground));
+    --color-ring: var(--shadcn-ring);
+  }
+}
+
+@layer base {
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    @apply border-border;
+  }
+  * {
+    @apply min-w-0;
+  }
+  html {
+    text-rendering: optimizelegibility;
+  }
+  body {
+    @apply min-h-dvh;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-muted-foreground;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    @apply cursor-pointer;
+  }
+}
+
+html, body, #app { height: 100%; overflow: hidden; }
+
+/* Width rules ask the app, not the window (see vite.config.mjs), so DESIGN can draw a phone screen in a wide window. */
+body { container: app / inline-size; }
+
+/* DESIGN.render: the screen at its full height, nothing moving, nothing hidden in a scroll box. */
+html.design, .design body { height: auto; overflow: visible; }
+.design #app { container: app / inline-size; width: var(--design-w); height: auto; min-height: var(--design-h); overflow: visible; background: hsl(var(--background)); }
+.design #app *, .design #app ::before, .design #app ::after { animation: none !important; transition: none !important; }
+.design #app .h-dvh { height: auto; min-height: var(--design-h); overflow: visible; }
+.design #app > main.h-dvh { height: var(--design-h); }
+.design #app :is([class*='overflow-y-auto'], [class~='overflow-y-hidden']) { overflow: visible; }
+
+/* Code wraps in a drawing, because nothing can scroll there. */
+.design #app [role='region'] { max-height: none; height: auto; overflow: visible; }
+.design #app [role='region'] pre { width: auto; }
+.design #app [role='region'] pre span { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Data: mono, 12 px, figures of one width, no ligatures, so that code reads as typed. */
+.data { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.75rem; line-height: 1.25rem; font-feature-settings: 'liga' 0, 'calt' 0; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.code { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.75rem; line-height: 1.25rem; font-feature-settings: 'liga' 0, 'calt' 0; tab-size: 2; }
+
+/* Every table in the app. Cells that hold data add .data, numbers add .num. */
+@layer components {
+  .rows { width: 100%; text-align: left; white-space: nowrap; font-size: 0.8125rem; line-height: 1.25rem; }
+  .rows thead tr { height: 1.75rem; background: hsl(var(--inset)); border-block: 1px solid hsl(var(--border)); }
+  .rows th { font-weight: 400; font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
+  .rows :is(th, td) { padding: 0 0.75rem; }
+  .rows :is(th, td):first-child { padding-left: 1rem; }
+  .rows :is(th, td):last-child { padding-right: 1rem; }
+  .rows tbody td { height: 2.25rem; }
+  .rows tbody tr + tr { border-top: 1px solid hsl(var(--border) / 0.65); }
+  .rows tbody tr { transition: background-color 0.12s; }
+  .rows tbody tr:hover { background: hsl(var(--foreground) / 0.035); }
+  .num { text-align: right; }
+  /* A link that opens a row. */
+  .open { border-radius: 2px; outline: none; text-decoration: underline; text-decoration-color: hsl(var(--foreground) / 0.25); text-underline-offset: 4px; }
+  .open:hover { text-decoration-color: currentColor; }
+  .open:focus-visible { box-shadow: 0 0 0 2px hsl(var(--ring)); }
+}
+
+/* Slim scrollbars that stay out of the way. */
+* { scrollbar-width: thin; scrollbar-color: hsl(var(--muted-foreground) / 0.3) transparent; }
+
+/* A finger-sized area for small links on phones. */
+@media (max-width: 767px) {
+  .tap { min-height: 2.75rem; }
+  /* A link in a row: as tall as a finger, without making the row taller. */
+  .rows a.open { display: inline-flex; align-items: center; min-width: 2.75rem; min-height: 2.75rem; margin-block: -0.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
+}

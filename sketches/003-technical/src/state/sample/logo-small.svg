@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+  <!-- Under 24 px: no inner line, heavier outline -->
+  <path d="M12 2.5 20.5 7v10L12 21.5 3.500 17V7z" stroke-width="3" stroke-linejoin="round" />
+  <circle cx="12" cy="12" r="2.500" fill="currentColor" stroke="none" />
+</svg>

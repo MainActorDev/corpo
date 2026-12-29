@@ -1,0 +1,33 @@
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m~/landing[39m
+
+ [31m❯[39m test/email.test.ts [2m([22m[2m4 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 3[2mms[22m[39m
+   [32m✓[39m accepts a full address[32m 1[2mms[22m[39m
+   [32m✓[39m ignores spaces around the address[32m 0[2mms[22m[39m
+   [32m✓[39m asks for an address when empty[32m 0[2mms[22m[39m
+[31m   [31m×[31m asks for the ending[39m[32m 2[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m test/email.test.ts[2m > [22masks for the ending
+[31m[1mAssertionError[22m: expected '' to be 'Add the ending, like .com' // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- Add the ending, like .com[39m
+
+[36m [2m❯[22m test/email.test.ts:[2m17:32[22m[39m
+    [90m 15|[39m
+    [90m 16|[39m [34mtest[39m([32m'asks for the ending'[39m[33m,[39m () [33m=>[39m {
+    [90m 17|[39m   [34mexpect[39m([34mcheck[39m([32m'sam@company'[39m))[33m.[39m[34mtoBe[39m([32m'Add the ending, like .com'[39m)
+    [90m   |[39m                                [31m^[39m
+    [90m 18|[39m })
+    [90m 19|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m3 passed[39m[22m[90m (4)[39m
+[2m   Start at [22m 09:36:21
+[2m   Duration [22m 285ms[2m (environment 84%, transform 12%, import 2%, tests 1%, worker 1%)[22m
