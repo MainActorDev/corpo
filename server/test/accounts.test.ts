@@ -28,7 +28,7 @@ const clock = (start = 1_800_000_000_000) => {
 }
 const from = (s: Site, remoteAddress: string, body: object, headers: Record<string, string> = {}) =>
   s.app.inject({ method: 'POST', url: '/api/sign-in', remoteAddress, payload: body, headers: { ...sameOrigin(s.config.origin), ...headers } })
-const wrong = { name: NAME, password: 'not the password', code: '000000' }
+const wrong = { password: 'not the password', code: '000000' }
 
 describe('authenticator codes', () => {
   it('match the test vectors of RFC 6238', () => {
@@ -61,7 +61,7 @@ describe('authenticator codes', () => {
   it('work once each, also when sent twice at the same moment', async () => {
     const time = clock()
     const s = await site({ now: time.now })
-    const right = { name: NAME, password: PASSWORD, code: s.code() }
+    const right = { password: PASSWORD, code: s.code() }
     const both = await Promise.all([from(s, '10.0.0.1', right), from(s, '10.0.0.2', right)])
     expect(both.map(r => r.statusCode).sort()).toEqual([200, 401])
     // Neither the same code nor the one before it.
@@ -75,8 +75,8 @@ describe('authenticator codes', () => {
     const s = await site()
     expect(new Set(s.backupCodes).size).toBe(10)
     const typed = s.backupCodes[0]!.toLowerCase().replaceAll('-', ' ')
-    expect((await from(s, '10.0.0.1', { name: NAME, password: PASSWORD, code: typed })).statusCode).toBe(200)
-    expect((await from(s, '10.0.0.1', { name: NAME, password: PASSWORD, code: s.backupCodes[0]! })).statusCode).toBe(401)
+    expect((await from(s, '10.0.0.1', { password: PASSWORD, code: typed })).statusCode).toBe(200)
+    expect((await from(s, '10.0.0.1', { password: PASSWORD, code: s.backupCodes[0]! })).statusCode).toBe(401)
     const b = await signedIn(s, 1)
     expect((await b.get('/api/me')).json()).toMatchObject({ signedIn: true, name: NAME, backupCodesLeft: 8 })
   })
@@ -85,9 +85,9 @@ describe('authenticator codes', () => {
 describe('signing in', () => {
   it('gives one answer and costs one hash, whatever was wrong', async () => {
     const s = await site()
-    const right = { name: NAME, password: PASSWORD, code: s.code() }
+    const right = { password: PASSWORD, code: s.code() }
     const answers = []
-    for (const body of [{ ...right, name: 'Somebody' }, { ...right, password: 'wrong password' }, { ...right, code: '12' }, { ...right, code: 'AAAA-AAAA-AAAA-AAAA' }]) {
+    for (const body of [{ ...right, password: 'wrong password' }, { password: 'wrong password', code: '12' }, { ...right, code: '12' }, { ...right, code: 'AAAA-AAAA-AAAA-AAAA' }]) {
       const before = argon2Runs.count
       const res = await from(s, '10.0.0.1', body)
       expect(argon2Runs.count - before).toBe(1)
@@ -97,7 +97,16 @@ describe('signing in', () => {
     expect(new Set(answers.map(a => JSON.stringify(a))).size).toBe(1)
     expect(answers[0]![0]).toBe(401)
     // A wrong password does not use up the code.
-    expect((await from(s, '10.0.0.1', { ...right, name: ` ${NAME.toLowerCase()} ` })).statusCode).toBe(200)
+    const ok = await from(s, '10.0.0.1', right)
+    expect([ok.statusCode, ok.json()]).toEqual([200, { name: NAME }])
+  })
+
+  it('needs no name, and one that is sent anyway changes nothing', async () => {
+    const s = await site()
+    for (const [i, name] of [NAME, 'Somebody', '', 5].entries()) {
+      expect((await from(s, '10.0.0.1', { name, password: PASSWORD, code: s.backupCodes[i]! })).statusCode).toBe(200)
+      expect((await from(s, '10.0.0.1', { name, password: 'wrong password', code: s.backupCodes[9]! })).statusCode).toBe(401)
+    }
   })
 
   it('says that there is no account yet, and offers no way to make one', async () => {
@@ -124,7 +133,7 @@ describe('the limit on wrong tries', () => {
     const s = await site({ now: time.now })
     for (let i = 0; i < PER_ADDRESS; i++) expect((await from(s, '10.0.0.1', wrong)).statusCode).toBe(401)
     const before = argon2Runs.count
-    const right = { name: NAME, password: PASSWORD, code: s.code() }
+    const right = { password: PASSWORD, code: s.code() }
     const refused = await from(s, '10.0.0.1', right)
     expect([refused.statusCode, refused.json().error, refused.headers['retry-after']]).toEqual([429, 'too_many_tries', String(WINDOW_MS / 1000)])
     expect(argon2Runs.count).toBe(before)
@@ -143,7 +152,7 @@ describe('the limit on wrong tries', () => {
 
     const again = await site({ dir: s.dir, account: false })
     const before = argon2Runs.count
-    expect((await from(again, '10.0.2.2', { name: NAME, password: PASSWORD, code: s.code() })).statusCode).toBe(429)
+    expect((await from(again, '10.0.2.2', { password: PASSWORD, code: s.code() })).statusCode).toBe(429)
     expect(argon2Runs.count).toBe(before)
     const kept = browser(again.app)
     kept.cookie = b.cookie
@@ -182,7 +191,7 @@ describe('the cookie and the address', () => {
     ['http://[::1]:4180', 'corpo', false],
   ])('for %s is %s', async (origin, name, secure) => {
     const s = await site({ origin })
-    const res = await browser(s.app, origin).post('/api/sign-in', { name: NAME, password: PASSWORD, code: s.code() })
+    const res = await browser(s.app, origin).post('/api/sign-in', { password: PASSWORD, code: s.code() })
     expect(res.cookies).toHaveLength(1)
     const [cookie] = res.cookies
     expect(cookie).toMatchObject({ name, path: '/', httpOnly: true, sameSite: 'Strict', maxAge: IDLE_MS / 1000 })
@@ -264,7 +273,7 @@ describe('sessions', () => {
     const s = await site()
     const b = await signedIn(s)
     const old = b.cookie
-    await b.post('/api/sign-in', { name: NAME, password: PASSWORD, code: s.backupCodes[1]! })
+    await b.post('/api/sign-in', { password: PASSWORD, code: s.backupCodes[1]! })
     expect(b.cookie).not.toBe(old)
     expect((await b.get('/api/sessions')).json().sessions).toHaveLength(1)
   })
@@ -319,7 +328,7 @@ describe('secrets', () => {
     const s = await site({ logger: { stream: { write: line => { lines.push(line) } } } })
     const code = s.code()
     const b = browser(s.app)
-    await b.post('/api/sign-in', { name: NAME, password: PASSWORD, code })
+    await b.post('/api/sign-in', { password: PASSWORD, code })
     const token = b.cookie.split('=')[1]!
     await signedIn(s, 0)
     await from(s, '10.0.0.1', { name: NAME, password: 'planted-wrong-password', code: s.backupCodes[1]! })

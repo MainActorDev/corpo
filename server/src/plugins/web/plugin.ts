@@ -1,0 +1,144 @@
+// Web search: find pages and read them. The first plugin, and it goes through the same door as later ones.
+import * as z from 'zod'
+import type { Store } from '../../db/store.ts'
+import { dayOf, getLimits } from '../../engine/limits.ts'
+import { mustOwn, type Claim } from '../../engine/queue.ts'
+import { tool, ToolRefusal } from '../../engine/tools.ts'
+import { markUntrusted, wrapUntrusted } from '../../engine/untrusted.ts'
+import type { Plugin, PluginManifest } from '../plugin.ts'
+import { addressesIn, allowAddresses, cleanAddress, MAX_LINKS, mayOpen } from './addresses.ts'
+import { fetchPage, PageError, type Page } from './fetch.ts'
+import { htmlToText, visible } from './html.ts'
+import { SearchError, type Search } from './tavily.ts'
+
+export const MAX_SEARCHES = 20
+export const MAX_PAGES = 40
+const MAX_RESULTS = 8
+const MAX_RESULT_TEXT = 2000
+const TEXT_BYTES = 20 * 1024
+/** Pages kept in memory, so that reading on does not fetch the page again. */
+const KEPT_PAGES = 20
+
+export const WEB_SEARCH = 'web-search'
+
+const manifest: PluginManifest = {
+  id: WEB_SEARCH, name: 'Web search', version: '1.0.0',
+  about: 'Finds pages on the public web and reads them as text. The search service is Tavily.',
+  tools: [
+    { name: 'web_search', does: `Finds up to ${MAX_RESULTS} pages. At most ${MAX_SEARCHES} searches for a task, one credit each.` },
+    { name: 'web_read', does: `Reads one page as text. Only a page that a search found, that a page it read links to, or that you named. At most ${MAX_PAGES} pages for a task.` },
+  ],
+  access: [
+    { kind: 'web', text: 'Sends the search words to api.tavily.com' },
+    { kind: 'web', text: 'Reads public pages over https, never a private address' },
+    { kind: 'key', text: 'Uses the key "tavily". No agent sees it' },
+  ],
+  secret: 'tavily',
+}
+
+export interface WebParts { search: Search; fetchPage?: (url: string, options: { signal?: AbortSignal | undefined }) => Promise<Page> }
+
+interface Kept { title: string; url: string; text: Buffer; cut: boolean }
+
+/** Counts the call against the task before anything goes out, so that a crash cannot hand out more. */
+function begin(store: Store, claim: Claim, callId: string, kind: 'search' | 'read', url: string | null): number {
+  return store.write(() => {
+    mustOwn(store, claim)
+    const { n } = store.get<{ n: number }>('select count(*) n from web_call where task_id=? and kind=?', claim.taskId, kind)!
+    if (kind === 'search' && n >= MAX_SEARCHES) throw new ToolRefusal(`this task has used its ${MAX_SEARCHES} searches; work with what you have`)
+    if (kind === 'read' && n >= MAX_PAGES) throw new ToolRefusal(`this task has read its ${MAX_PAGES} pages; work with what you have`)
+    const day = dayOf(store.now(), getLimits(store).timeZone)
+    const { id } = store.get<{ id: number }>(`insert into web_call(task_id,run_id,call_id,kind,day,credits,url,state,created_at) values(?,?,?,?,?,?,?,'open',?) returning id`,
+      claim.taskId, claim.runId, callId, kind, day, kind === 'search' ? 1 : 0, url, store.now())!
+    store.event('web.started', { taskId: claim.taskId, runId: claim.runId }, { call: id, kind })
+    return id
+  })
+}
+
+function end(store: Store, claim: Claim, id: number, state: 'ok' | 'failed', change: { credits?: number | null; url?: string } = {}): void {
+  store.run('update web_call set state=?, credits=coalesce(?,credits), final_url=?, closed_at=? where id=?', state, change.credits ?? null, change.url ?? null, store.now(), id)
+  store.event('web.ended', { taskId: claim.taskId, runId: claim.runId }, { call: id, ok: state === 'ok' })
+}
+
+/** A part of the text that starts at a byte and is never cut inside a character. */
+function part(text: Buffer, offset: number): { text: string; next: number | null } {
+  const isInside = (i: number) => i < text.length && (text[i]! & 0xc0) === 0x80
+  let from = offset
+  while (isInside(from)) from++
+  let to = Math.min(text.length, from + TEXT_BYTES)
+  while (isInside(to)) to--
+  return { text: text.subarray(from, to).toString('utf8'), next: to < text.length ? to : null }
+}
+
+export function webPlugin({ search, fetchPage: open = fetchPage }: WebParts): Plugin {
+  const kept = new Map<string, Kept>()
+
+  return {
+    manifest,
+    tools({ store, claim, callId }) {
+      const show = (page: Kept, offset: number): string => {
+        if (offset >= page.text.length && offset > 0) throw new ToolRefusal(`the page ends before this offset; it has ${page.text.length} bytes`)
+        const { text, next } = part(page.text, offset)
+        const body = [page.title ? `Title: ${page.title}` : '', `Address: ${page.url}`, '', text || '(This page has no text. It may need a browser.)'].filter((l, i) => l || i === 2).join('\n')
+        const more = next !== null ? `\nThere is more. Read on with offset ${next}.` : page.cut ? '\nThe page is longer, but the rest is too large to read.' : ''
+        return wrapUntrusted(body, 'a page of the web') + more
+      }
+
+      return [
+        tool('web_search', `Search the web. Gives up to ${MAX_RESULTS} pages with a short text of each. Open the pages you rely on with web_read.`,
+          z.object({ query: z.string().trim().min(1).max(400).describe('Search words. Never put private text of the project in here') }), async ({ query }, signal) => {
+            const id = begin(store, claim, callId(), 'search', null)
+            let answer
+            try { answer = await search(query, MAX_RESULTS, signal) } catch (e) {
+              const known = e instanceof SearchError ? e : undefined
+              store.write(() => end(store, claim, id, 'failed', { credits: known && !known.billed ? 0 : null }))
+              if (known) throw new ToolRefusal(known.message)
+              throw e
+            }
+            const results = answer.results.flatMap(r => {
+              const url = cleanAddress(r.url)
+              return url ? [{ url, title: visible(r.title).replace(/\s+/g, ' ').slice(0, 300), text: visible(r.text).slice(0, MAX_RESULT_TEXT) }] : []
+            }).slice(0, MAX_RESULTS)
+            store.write(() => {
+              markUntrusted(store, claim)
+              allowAddresses(store, claim.taskId, results.map(r => r.url))
+              end(store, claim, id, 'ok', { credits: answer.credits })
+            })
+            if (results.length === 0) return 'Nothing was found. Use other words.'
+            return wrapUntrusted(results.map((r, i) => `${i + 1}. ${r.title}\n${r.url}\n${r.text}`).join('\n\n'), 'results of a web search')
+          }),
+
+        tool('web_read', 'Read a page of the web as text. The address must come exactly from a search result, from a page you read, or from the owner.',
+          z.object({ url: z.string().trim().min(1).max(2000), offset: z.int().min(0).default(0).describe('Where to read on, as the last answer said') }), async ({ url: input, offset }, signal) => {
+            const url = cleanAddress(input)
+            if (!url) throw new ToolRefusal('only complete addresses that start with https:// can be opened')
+            if (!mayOpen(store, claim.taskId, url)) {
+              throw new ToolRefusal('this address did not come from a search result, a page you read or the owner. Use an address exactly as it was given, or search for the page')
+            }
+            const name = `${claim.taskId} ${url}`
+            const known = kept.get(name)
+            if (known && offset > 0) return show(known, offset)
+
+            const id = begin(store, claim, callId(), 'read', url)
+            let page: Page
+            try { page = await open(url, { signal }) } catch (e) {
+              store.write(() => end(store, claim, id, 'failed'))
+              if (e instanceof PageError) throw new ToolRefusal(e.message)
+              throw e
+            }
+            const read = page.kind === 'html' ? htmlToText(page.body, page.url) : { title: '', text: visible(page.body), links: [] }
+            store.write(() => {
+              markUntrusted(store, claim)
+              allowAddresses(store, claim.taskId, [page.url, ...[...read.links, ...addressesIn(read.text)].slice(0, MAX_LINKS)])
+              end(store, claim, id, 'ok', { url: page.url })
+            })
+            const result: Kept = { title: read.title, url: page.url, text: Buffer.from(read.text, 'utf8'), cut: page.cut }
+            kept.delete(name)
+            kept.set(name, result)
+            if (kept.size > KEPT_PAGES) kept.delete(kept.keys().next().value!)
+            return show(result, offset)
+          }),
+      ]
+    },
+  }
+}

@@ -2,13 +2,12 @@ import { FIRST, SECOND, expect, signIn, test, theProject, threadOf, typeSignIn, 
 
 const alert = '[role=alert]'
 
-test('a wrong sign-in goes back to the first step, keeps the name and says what the server says', async ({ page, site }) => {
+test('a wrong sign-in goes back to the first step, and says what the server says', async ({ page, site }) => {
   await page.goto('/sign-in')
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.locator(alert)).toHaveText('Enter your name.')
+  await expect(page.locator(alert)).toHaveText('Enter your password.')
   await typeSignIn(page, site, { password: 'not the password' })
-  await expect(page.locator(alert)).toHaveText('The name, password or code is wrong, or the code was already used.')
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(site.account!.name)
+  await expect(page.locator(alert)).toHaveText('The password or code is wrong, or the code was already used.')
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
   await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
   // The first step only collects: nothing was sent and nothing is called right.
@@ -17,9 +16,9 @@ test('a wrong sign-in goes back to the first step, keeps the name and says what 
   await page.getByLabel('Password', { exact: true }).fill('still wrong')
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible()
-  await expect(page.getByText('Name, password and code are checked together.')).toBeVisible()
+  await expect(page.getByText('Password and code are checked together.')).toBeVisible()
   expect(sent).toBe(0)
-  await page.getByRole('button', { name: 'Back to name and password' }).click()
+  await page.getByRole('button', { name: 'Back to password' }).click()
   await typeSignIn(page, site, { code: site.backupCode() })
   // Which page comes first depends on how far the demo is.
   await expect(page).toHaveURL(/\/(projects|needs)/)
@@ -84,6 +83,23 @@ test('sign-out ends the session and takes the texts with it', async ({ page, sit
   await expect(page).toHaveURL(/\/sign-in/)
   await expect(page.locator('body')).not.toContainText(FIRST)
 })
+
+for (const how of ['sign-out', 'end elsewhere'] as const) {
+  test(`${how} empties the line for screen readers`, async ({ page, site }) => {
+    await signIn(page, site)
+    await page.goto(`/projects/${(await theProject(page)).project.id}`)
+    await page.getByLabel('Message the project').fill('Is there any news')
+    await page.keyboard.press('Enter')
+    // It is out of sight, so nobody would notice that names of tasks and files stay in the page.
+    await expect(page.locator('[data-said]')).not.toBeEmpty()
+    if (how === 'sign-out') {
+      await page.locator('[data-account]').click()
+      await page.getByRole('menuitem', { name: 'Sign out' }).click()
+    } else await page.evaluate(() => fetch('/api/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }))
+    await expect(page).toHaveURL(/\/sign-in/)
+    await expect(page.locator('[data-said]')).toBeEmpty()
+  })
+}
 
 test('a sign-out that does not reach the server says so', async ({ page, site }) => {
   await signIn(page, site)

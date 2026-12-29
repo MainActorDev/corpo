@@ -1,0 +1,29 @@
+// The agents that Corpo brings along. They are made once. After that they belong to the owner and are never overwritten.
+import { readFileSync } from 'node:fs'
+import type { Store } from '../db/store.ts'
+import { makeAgent } from '../engine/make.ts'
+import { DEFAULT_MODEL } from '../models/catalog.ts'
+import { setAccess } from '../plugins/access.ts'
+import { WEB_SEARCH } from '../plugins/web/plugin.ts'
+
+const text = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8').trim()
+
+/** `builtin` is the name in the database, so that a new name given by the owner does not matter. */
+const FIRST = [
+  { builtin: 'coordinator', name: 'Coordinator', file: './coordinator.md', maxOutputTokens: 8000, about: 'Reads the project chat and decides who works.' },
+  { builtin: 'researcher', name: 'Researcher', file: './researcher.md', maxOutputTokens: 32_000, about: 'Finds facts on the web, compares options and writes them down with links.' },
+  { builtin: 'product-manager', name: 'Product Manager', file: './product-manager.md', maxOutputTokens: 32_000, about: 'Turns findings and wishes into a short brief that somebody can work from.' },
+] as const
+
+export function makeFirstAgents(store: Store, model = DEFAULT_MODEL): void {
+  store.write(() => {
+    for (const { file, ...a } of FIRST) {
+      if (store.get('select 1 from agent where builtin=?', a.builtin)) continue
+      // One with this name from an older version is taken as it is. It only gets what the coordinator needs to know.
+      const old = store.get<{ id: string }>('select id from agent where name=? and builtin is null order by rowid limit 1', a.name)
+      if (old) store.run(`update agent set builtin=?, about=case when about='' then ? else about end where id=?`, a.builtin, a.about, old.id)
+      const id = old?.id ?? makeAgent(store, { ...a, prompt: text(file), model })
+      if (a.builtin === 'researcher') setAccess(store, WEB_SEARCH, id, true)
+    }
+  })
+}

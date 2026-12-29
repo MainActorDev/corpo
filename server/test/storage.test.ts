@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, statSync, symlinkSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { makeFirstAgents } from '../src/agents/first.ts'
 import { MIGRATIONS } from '../src/db/migrations.ts'
 import { AlreadyRunningError, lockDatabase, openDatabase } from '../src/db/open.ts'
 import { Store } from '../src/db/store.ts'
@@ -48,6 +49,39 @@ describe('database', () => {
       { name: 'Two', id: 'chat-p2', title: 'Project chat', project_id: 'p2', created_at: 6 },
     ])
     db.close()
+  })
+
+  it('opens a database from stage 2 with a project in work, and goes on', async () => {
+    const dir = tempDir()
+    const old = openDatabase(join(dir, 'corpo.db'), MIGRATIONS.slice(0, 2))
+    const opening = JSON.stringify({ role: 'user', content: 'Your task: compare\n\nSCRIPT write:docs/comparison.md hand_in' })
+    old.exec(`
+      insert into project(id,name,created_at) values('p','Landing page',1);
+      insert into thread(id,project_id,title,created_at) values('chat','p','Project chat',1),('h1','p','compare',2),('h2','p','brief',3);
+      update project set chat_thread_id='chat';
+      insert into agent(id,name,prompt,model,max_output_tokens,created_at) values('a','Researcher','My own prompt.','stand-in',1000,1);
+      insert into setting(key,value) values('limits','{"runMs":1800000,"runTokens":1000000,"runMicros":2000000,"dayMicros":5000000,"timeZone":"Asia/Jakarta"}');
+      insert into task(id,project_id,thread_id,agent_id,title,instructions,state,limit_ms,limit_tokens,limit_micros,created_at,updated_at) values
+        ('t1','p','h1','a','compare','SCRIPT write:docs/comparison.md hand_in','working',1800000,1000000,1000000,2,2),
+        ('t2','p','h2','a','brief','SCRIPT read:docs/comparison.md write:docs/brief.md hand_in','waiting',1800000,1000000,1000000,3,3);
+      insert into task_input(task_id,from_task_id) values('t2','t1');
+      insert into run(id,task_id,state,boot_id,claims,stalled_starts,marked_at,queued_at,started_at) values('r1','t1','working','gone',1,1,5,4,5);
+      insert into message(task_id,seq,run_id,kind,body,created_at) values('t1',1,'r1','opening','${opening}',5);
+      insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at) values('r1','t1','stand-in','2026-12-29','open',5000,3000,5000,6);
+      insert into post(id,thread_id,author,text,created_at) values('old','chat','owner','Hello from before',4);`)
+    old.close()
+
+    const engine = engineIn(dir)
+    makeFirstAgents(engine.store, 'stand-in')
+    engine.start()
+    await until('the brief is done', () => stateOf(engine, 't2') === 'done')
+    expect(engine.store.all('select f.path, v.version, v.untrusted from file_version v join file f on f.id=v.file_id order by v.rowid')).toEqual([{ path: 'docs/comparison.md', version: 1, untrusted: 0 }, { path: 'docs/brief.md', version: 1, untrusted: 0 }])
+    expect(engine.store.get('select state, micros from spend')).toEqual({ state: 'kept', micros: 5000 })
+    expect(engine.limits()).toMatchObject({ runMicros: 2_000_000, atOnce: 4, timeZone: 'Asia/Jakarta' })
+    // The agent from before is taken as it is. An old post, which nobody was going to read, is not read now.
+    expect(engine.store.all('select name, prompt, builtin from agent where id=?', 'a')).toEqual([{ name: 'Researcher', prompt: 'My own prompt.', builtin: 'researcher' }])
+    expect(engine.store.all('select 1 from task where routing=1')).toEqual([])
+    await engine.close()
   })
 
   it('has one owner, also when it is reached through a link', () => {

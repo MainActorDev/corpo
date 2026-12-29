@@ -2,10 +2,11 @@
 // a text too long to be sent whole, and a question that the engine asks.
 import { join } from 'node:path'
 import { readConfig } from '../../../server/src/config.ts'
+import { saveDemoKey } from '../../../server/demo/key.ts'
 import type { Engine } from '../../../server/src/engine/engine.ts'
 import { serve, type ServerParts } from '../../../server/src/server.ts'
 
-type Provider = NonNullable<ReturnType<ServerParts['providerFor']>>
+type Provider = NonNullable<ReturnType<NonNullable<ServerParts['providerFor']>>>
 type ProviderMessage = Awaited<ReturnType<Provider['complete']>>['message']
 
 const EVIL = `<!doctype html>
@@ -58,9 +59,13 @@ function seed(engine: Engine): void {
 }
 
 const dataDir = process.env.CORPO_DEMO_DIR!
+const keyFile = join(dataDir, 'master.key')
 await serve({
-  config: { ...readConfig(process.env), dataDir, keyFile: join(dataDir, 'master.key') },
+  config: { ...readConfig(process.env), dataDir, keyFile },
   providerFor: name => name === 'odd-script' ? model : undefined,
   priceOf: name => name === 'odd-script' ? { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 } : undefined,
-  prepare: seed,
+  prepare: engine => {
+    seed(engine)
+    saveDemoKey(engine, keyFile)
+  },
 })

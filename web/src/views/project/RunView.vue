@@ -12,6 +12,7 @@ import RunFacts from '../../parts/run/RunFacts.vue'
 import RunTrace from '../../parts/run/RunTrace.vue'
 import StepRow from '../../parts/run/StepRow.vue'
 import Segments from '../../parts/Segments.vue'
+import WebMark from '../../parts/WebMark.vue'
 import YouMessage from '../../parts/YouMessage.vue'
 
 /** A thread as the run behind it: what it does now, where the time went, every step, and how it ended. */
@@ -71,7 +72,7 @@ async function show(id: string) {
         <p class="whitespace-pre-wrap text-sm leading-5 [overflow-wrap:anywhere]">{{ task.instructions }}</p>
         <p v-for="i in answer.inputs" :key="i.versionId" class="mt-1 flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs" data-input>
           <template v-if="agentOf(i.fromThreadId)"><RoleMark :name="agentOf(i.fromThreadId)!.name" class="size-4" /><ArrowRightIcon class="size-3" /></template><RoleMark :name="task.agent.name" class="size-4" />
-          <span>got</span><RouterLink :to="{ path, query: { file: i.versionId } }" class="data tap open inline-flex items-center text-foreground">{{ i.path }}</RouterLink><span>version <span class="data">{{ i.version }}</span><template v-if="agentOf(i.fromThreadId)"> from {{ agentOf(i.fromThreadId)!.name }}</template></span>
+          <span>got</span><RouterLink :to="{ path, query: { file: i.versionId } }" class="data tap open inline-flex items-center text-foreground">{{ i.path }}</RouterLink><span>version <span class="data">{{ i.version }}</span><template v-if="agentOf(i.fromThreadId)"> from {{ agentOf(i.fromThreadId)!.name }}</template></span><WebMark v-if="i.untrusted" />
         </p>
         <p v-for="w in waits" :key="w.taskId" class="mt-1 text-muted-foreground text-xs">Files of "{{ w.title }}" {{ w.state === 'stopped' ? 'will not come, because that task was stopped' : 'have not come yet' }}</p>
       </div>

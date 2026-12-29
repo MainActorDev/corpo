@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { ProviderMessage, ProviderTool, Usage } from '@mainactordev/steward'
 import * as z from 'zod'
 import type { Store } from '../db/store.ts'
@@ -13,6 +14,8 @@ const LimitsSchema = z.object({
   runTokens: amount,
   runMicros: amount,
   dayMicros: amount,
+  /** Runs that may work at the same time. */
+  atOnce: z.int().min(1).max(5),
   timeZone: z.string().refine(tz => {
     try { return Boolean(new Intl.DateTimeFormat('en', { timeZone: tz })) } catch { return false }
   }, 'unknown time zone'),
@@ -20,16 +23,17 @@ const LimitsSchema = z.object({
 export type Limits = z.output<typeof LimitsSchema>
 export type LimitName = 'time' | 'tokens' | 'money' | 'day'
 
-const DEFAULTS: Limits = { runMs: 30 * 60_000, runTokens: 1_000_000, runMicros: 1_000_000, dayMicros: 5_000_000, timeZone: 'UTC' }
+const DEFAULTS: Limits = { runMs: 30 * 60_000, runTokens: 1_000_000, runMicros: 1_000_000, dayMicros: 5_000_000, atOnce: 4, timeZone: 'UTC' }
 
 export function getLimits(store: Store): Limits {
   const saved = store.get<{ value: string }>(`select value from setting where key='limits'`)
-  return saved ? LimitsSchema.parse(JSON.parse(saved.value)) : DEFAULTS
+  return saved ? LimitsSchema.parse({ ...DEFAULTS, ...JSON.parse(saved.value) as Partial<Limits> }) : DEFAULTS
 }
 
-/** Applies to new tasks and, for the day and its time zone, at once. */
-export function setLimits(store: Store, change: Partial<Limits>): void {
-  store.write(() => putSetting(store, 'limits', LimitsSchema.parse({ ...getLimits(store), ...change })))
+/** Only inside write(). The limits of a task apply to new tasks; the day, its time zone and the runs at the same time apply at once. */
+export function saveLimits(store: Store, change: Partial<Limits>): void {
+  putSetting(store, 'limits', LimitsSchema.parse({ ...getLimits(store), ...change }))
+  store.event('limits.changed', {})
 }
 
 function putSetting(store: Store, key: string, value: unknown): void {
@@ -60,6 +64,36 @@ export function inputUpperBound(model: string, messages: ProviderMessage[], tool
   return Buffer.byteLength(JSON.stringify({ model, stream: true, stream_options: { include_usage: true }, messages, tools, tool_choice: 'auto', ...params }), 'utf8')
 }
 
+export interface InputBound {
+  /** At least the tokens of this request. */
+  tokens: number
+  /** Names the model, the tools and all messages of this request, for the check at the next call. */
+  hash: string
+  count: number
+}
+
+/**
+ * The same promise, but closer. When this request starts with exactly the request of the task's last settled call, the
+ * service has already counted that part, and only what was added counts in bytes. When anything earlier is different,
+ * every byte counts.
+ */
+export function inputBound(store: Store, taskId: string, model: string, messages: ProviderMessage[], tools: ProviderTool[], params: object): InputBound {
+  const whole = inputUpperBound(model, messages, tools, params)
+  const last = store.get<{ tokens_in: number; start_hash: string; start_count: number }>(
+    `select tokens_in, start_hash, start_count from spend where task_id=? and state='settled' and refused is null and tokens_in>0 and start_hash is not null
+     order by id desc limit 1`, taskId)
+  const hash = createHash('sha256').update(JSON.stringify({ model, tools, params }))
+  let unchanged = false
+  let added = 0
+  messages.forEach((m, i) => {
+    const line = `\n${JSON.stringify(m)}`
+    hash.update(line)
+    if (unchanged) added += Buffer.byteLength(line, 'utf8')
+    if (i + 1 === last?.start_count) unchanged = hash.copy().digest('hex') === last.start_hash
+  })
+  return { tokens: last && unchanged ? Math.min(whole, last.tokens_in + added) : whole, hash: hash.digest('hex'), count: messages.length }
+}
+
 const cost = (parts: readonly (readonly [tokens: number, perMillion: number])[]): number =>
   Math.ceil(parts.reduce((sum, [tokens, price]) => sum + tokens * price, 0) / 1_000_000)
 
@@ -77,13 +111,13 @@ export function remainingMs(store: Store, taskId: string): number {
 }
 
 /** Checks every limit and saves the highest possible cost of one model call, in one transaction with the check. */
-export function reserve(store: Store, claim: Claim, call: { model: string; price: Price; inputTokens: number; maxOutput: number }): Reservation {
+export function reserve(store: Store, claim: Claim, call: { model: string; price: Price; input: InputBound; maxOutput: number }): Reservation {
   mustOwn(store, claim)
   markTime(store, claim.runId)
   const task = getTask(store, claim.taskId)
   const before = used(store, task.id)
-  const tokens = call.inputTokens + call.maxOutput
-  const micros = cost([[call.inputTokens, Math.max(call.price.input, call.price.cachedInput)], [call.maxOutput, call.price.output]])
+  const tokens = call.input.tokens + call.maxOutput
+  const micros = cost([[call.input.tokens, Math.max(call.price.input, call.price.cachedInput)], [call.maxOutput, call.price.output]])
   const day = dayOf(store.now(), getLimits(store).timeZone)
   const spentToday = store.get<{ n: number }>('select coalesce(sum(micros),0) n from spend where day=?', day)!.n
   const limit: LimitName | undefined =
@@ -94,9 +128,9 @@ export function reserve(store: Store, claim: Claim, call: { model: string; price
     : undefined
   if (limit) return { ok: false, limit, day, dayLimit: dayLimit(store, day) }
   const { id } = store.get<{ id: number }>(
-    `insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at,after_seq)
-     values(?,?,?,?,'open',?,?,?,?,(select coalesce(max(seq),0) from message where task_id=?)) returning id`,
-    claim.runId, task.id, call.model, day, micros, tokens, micros, store.now(), task.id)!
+    `insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at,start_hash,start_count,after_seq)
+     values(?,?,?,?,'open',?,?,?,?,?,?,(select coalesce(max(seq),0) from message where task_id=?)) returning id`,
+    claim.runId, task.id, call.model, day, micros, tokens, micros, store.now(), call.input.hash, call.input.count, task.id)!
   store.event('spend.reserved', { taskId: task.id, runId: claim.runId }, { spend: id, micros })
   return { ok: true, spendId: id }
 }
@@ -116,6 +150,13 @@ export function settle(store: Store, claim: Claim, spendId: number, usage: Usage
   store.event('spend.settled', { taskId: claim.taskId, runId: claim.runId }, { spend: spendId, micros })
 }
 
+/** The service turned the call down before doing any work, or never got it (status 0), so nothing was billed and the reservation goes back. */
+export function release(store: Store, claim: Claim, spendId: number, status: number): void {
+  if (store.run(`update spend set state='settled', micros=0, tokens=0, tokens_in=0, tokens_cached=0, tokens_out=0, refused=?, closed_at=? where id=? and state='open'`,
+    status, store.now(), spendId) === 0) return
+  store.event('spend.settled', { taskId: claim.taskId, runId: claim.runId }, { spend: spendId, micros: 0 })
+}
+
 /** A call that failed, timed out or was cut may still have been paid for: its full reservation stays as spent. */
 export function keepOpenCalls(store: Store, runId: string): void {
   if (store.run(`update spend set state='kept', closed_at=? where run_id=? and state='open'`, store.now(), runId) === 0) return
@@ -133,4 +174,5 @@ export function addAllowance(store: Store, taskId: string, reached: { limit?: st
   if (dayLimit(store, reached.day) !== reached.dayLimit) return
   const extra = reached.dayLimit - l.dayMicros
   putSetting(store, extraKey(reached.day), extra + l.dayMicros)
+  store.event('limits.changed', {})
 }

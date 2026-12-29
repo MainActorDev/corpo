@@ -14,7 +14,7 @@ export interface Read { asOf: string }
 
 // Account
 
-export interface SignInRequest { name: string; password: string; /** Six digits, or a backup code. */ code: string }
+export interface SignInRequest { password: string; /** Six digits, or a backup code. */ code: string }
 export interface SignInAnswer { name: string }
 export type Me =
   | { signedIn: false; hasAccount: boolean }
@@ -88,14 +88,22 @@ export interface QuestionInfo {
   agent: AgentInfo
   /** "agent": any text answers it, the choices are suggestions. "engine": the answer must be the id of a choice. */
   kind: 'agent' | 'engine'
-  /** agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal. */
+  /**
+   * agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal;
+   * key and credit (these two and no_model are solved under Settings, Secrets), busy, too_long, sensitive, context;
+   * routing: the coordinator could not decide, the choices are the agents.
+   */
   reason: string
   text: string
   choices: { id: string; label: string }[]
   createdAt: number
 }
 
-export interface FileInfo { versionId: string; path: string; version: number; size: number; createdAt: number }
+export interface FileInfo {
+  versionId: string; path: string; version: number; size: number; createdAt: number
+  /** Written by an agent that had read text from the web, or another file with this mark. */
+  untrusted: boolean
+}
 export interface InputInfo extends FileInfo { fromTaskId: string; fromThreadId: string; arrivedAt: number }
 
 export interface PostInfo {
@@ -106,11 +114,14 @@ export interface PostInfo {
   createdAt: number
   /** "waiting": the agent reads it after its current step. "delivered": it did. "none": it is only saved. */
   delivery: 'waiting' | 'delivered' | 'none'
+  /** Set on the line that Corpo itself writes in the project chat when a thread is finished. No model wrote it. */
+  finished: { taskId: string; threadId: string; title: string; files: FileInfo[] } | null
 }
 
 export interface ProjectLine {
   id: string
   name: string
+  goal: string
   createdAt: number
   chatThreadId: string
   /** How many tasks are in each state. */
@@ -128,9 +139,11 @@ export interface ThreadLine {
   currentStep: StepLine | null
 }
 export interface ProjectAnswer extends Read {
-  project: { id: string; name: string; createdAt: number; chatThreadId: string }
+  project: { id: string; name: string; goal: string; createdAt: number; chatThreadId: string }
   /** Without the project chat, oldest first. */
   threads: ThreadLine[]
+  /** The coordinator, while it reads new messages of the project chat or waits for an answer. Stop it like any task. */
+  coordinator: { taskId: string; state: TaskState; runningSince: number | null; question: QuestionInfo | null } | null
 }
 export interface PostsAnswer extends Read { threadId: string; posts: PostInfo[] }
 
@@ -151,13 +164,129 @@ export interface QuestionsAnswer extends Read { questions: QuestionInfo[] }
 // The same id sent again changes nothing and gets the first answer.
 
 export interface PostRequest { requestId: string; text: string }
-/** `delivered` is true once an agent has read it, so it is always false here; `delivery` says whether one will. */
-export interface PostAnswer extends Read { postId: string; delivered: false; delivery: 'waiting' | 'none' }
+/**
+ * `delivery` says whether an agent will read it. `delivered` is true in the project chat when the coordinator will, and
+ * false in a thread, where nobody has read it yet.
+ */
+export interface PostAnswer extends Read { postId: string; delivered: boolean; delivery: 'waiting' | 'none' }
 export interface AnswerRequest { requestId: string; answer: string }
 export interface AnswerAnswer extends Read { answered: true }
 export interface StopRequest { requestId: string }
 /** `stopped` is false when the task had already ended; `state` says how. */
 export interface StopAnswer extends Read { stopped: boolean; state: TaskState }
+
+export interface NewProjectRequest { requestId: string; /** 1 to 100 characters. */ name: string; /** Up to 4,000 characters; may be empty. */ goal: string }
+export interface NewProjectAnswer extends Read { projectId: string }
+
+// Settings: keys. No answer ever holds a key or a part of one.
+
+export type KeyName = 'zai' | 'tavily'
+/** "unclear": the service answered something else. "unreachable": no answer came. */
+export type KeyTestResult = 'works' | 'refused' | 'unclear' | 'unreachable'
+export interface KeyInfo {
+  name: KeyName
+  usedFor: string
+  /** What a test does and what it costs. */
+  testNote: string
+  saved: boolean
+  addedAt: number | null
+  /** Read when the page loads. No live event comes for it. */
+  lastUsedAt: number | null
+  lastTest: { at: number; result: KeyTestResult } | null
+}
+export interface KeysAnswer extends Read { keys: KeyInfo[] }
+export interface SaveKeyRequest { requestId: string; key: string }
+export interface SaveKeyAnswer extends Read { saved: true }
+export interface TestKeyRequest { requestId: string }
+export interface TestKeyAnswer extends Read { result: KeyTestResult }
+export interface RemoveKeyRequest { requestId: string }
+/** `removed` is false when there was none. */
+export interface RemoveKeyAnswer extends Read { removed: boolean }
+
+// Settings: models. They are fixed in the program.
+
+export interface ModelInfo {
+  id: string
+  name: string
+  provider: string
+  /** The address of its API. */
+  address: string
+  key: { name: KeyName; saved: boolean }
+  /** For a million tokens. */
+  price: { inputMicros: number; cachedInputMicros: number; outputMicros: number }
+  contextTokens: number
+  maxOutputTokens: number
+  /** Without the coordinator, which uses the same model as the first agents. */
+  agents: { id: string; name: string }[]
+}
+export interface ModelsAnswer extends Read { models: ModelInfo[] }
+
+// Settings: limits
+
+export interface LimitValues {
+  /** For one task. A change counts for new tasks. */
+  taskMs: number
+  taskTokens: number
+  taskMicros: number
+  /** For everything in one day. Counts at once. */
+  dayMicros: number
+  /** Runs that may work at the same time. Counts at once; a run that works is never cut for it. */
+  atOnce: number
+  /** Such as Asia/Jakarta. A day starts at midnight there. */
+  timeZone: string
+}
+export interface LimitsAnswer extends Read {
+  limits: LimitValues
+  /** The smallest and the largest value that is accepted. */
+  bounds: Record<Exclude<keyof LimitValues, 'timeZone'>, { min: number; max: number }>
+  /** `limitMicros` is the day limit with what the owner added for today. */
+  today: { day: string; spentMicros: number; limitMicros: number }
+}
+/** Only the values to change. */
+export interface ChangeLimitsRequest { requestId: string; limits: Partial<LimitValues> }
+export interface ChangeLimitsAnswer extends Read { limits: LimitValues }
+
+// Settings: spend. Money in micro-dollars.
+
+export interface SpendSum {
+  /** Model calls that were billed or may have been. Refused calls are not in here. */
+  calls: number
+  /** The real cost, from the numbers of the service. Compare this with its own page. */
+  settledMicros: number
+  /** The highest possible cost of calls that run now, or whose numbers never came. */
+  reservedMicros: number
+  tokensIn: number
+  /** A part of `tokensIn`. */
+  tokensCached: number
+  tokensOut: number
+}
+export interface SpendAnswer extends Read {
+  timeZone: string
+  /** The last 30 days, today last, also those without a call. */
+  days: (SpendSum & { day: string })[]
+  /** The same 30 days, the most expensive first. */
+  agents: (SpendSum & { agent: AgentInfo })[]
+  models: (SpendSum & { model: string })[]
+  /** This month in the owner's time zone. `credits` includes one credit for each search without a known number. */
+  webSearch: { month: string; searches: number; pages: number; credits: number }
+}
+
+// Plugins
+
+export interface PluginInfo {
+  id: string
+  name: string
+  version: string
+  about: string
+  tools: { name: string; does: string }[]
+  access: { kind: 'web' | 'files' | 'key'; text: string }[]
+  secret: { name: KeyName; saved: boolean } | null
+  /** Every agent that can get access. A change counts from the next model call. */
+  agents: { id: string; name: string; about: string; allowed: boolean }[]
+}
+export interface PluginsAnswer extends Read { plugins: PluginInfo[] }
+export interface PluginAccessRequest { requestId: string; agentId: string; allowed: boolean }
+export interface PluginAccessAnswer extends Read { allowed: boolean }
 
 // Live updates: the data of a "change" event. A "reset" event has no ids: load everything again.
 

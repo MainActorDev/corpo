@@ -10,6 +10,7 @@
     "demo": "node demo/main.ts",
     "demo:account": "CORPO_DATA_DIR=data-demo CORPO_KEY_FILE=data-demo/master.key node src/accounts/cli.ts create",
     "demo:reset": "node demo/reset.ts",
+    "trial": "node trial/main.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test"

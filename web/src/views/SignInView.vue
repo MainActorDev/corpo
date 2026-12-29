@@ -18,7 +18,6 @@ useTitle('Sign in - Corpo')
 const route = useRoute()
 const router = useRouter()
 const step = ref<'password' | 'code'>('password')
-const name = ref('')
 const password = ref('')
 const show = ref(false)
 const digits = ref<string[]>([])
@@ -44,7 +43,7 @@ onMounted(async () => {
 })
 function focusFirst() {
   void nextTick(() => {
-    const inputs = [...form.value?.querySelectorAll<HTMLInputElement>('input') ?? []]
+    const inputs = [...form.value?.querySelectorAll<HTMLInputElement>('input:not([hidden])') ?? []]
     ;(inputs.find(i => !i.value) ?? inputs[0])?.focus()
   })
 }
@@ -54,8 +53,8 @@ function go(to: 'password' | 'code') {
   focusFirst()
 }
 function toCode() {
-  if (!name.value.trim() || !password.value) {
-    problem.value = name.value.trim() ? 'Enter your password.' : 'Enter your name.'
+  if (!password.value) {
+    problem.value = 'Enter your password.'
     return focusFirst()
   }
   go('code')
@@ -75,7 +74,7 @@ async function send() {
   busy.value = true
   problem.value = ''
   try {
-    await signIn({ name: name.value.trim(), password: password.value, code })
+    await signIn({ password: password.value, code })
     await router.replace(returnTo(route.query.to))
   }
   catch (e) {
@@ -120,9 +119,9 @@ async function lookAgain() {
         <form v-else-if="step === 'password'" novalidate @submit.prevent="toCode">
           <h1 class="font-semibold text-xl tracking-tight">Sign in</h1>
           <p v-if="over" role="status" class="mt-1 text-[13px] text-muted-foreground" data-over>Your session ended. Sign in to go on where you were.</p>
-          <Label for="name" class="mt-6 text-[13px]">Name</Label>
-          <Input id="name" v-model="name" autocomplete="username" autocapitalize="none" maxlength="200" class="mt-1.5 h-10 max-md:h-11 max-md:text-base" />
-          <Label for="password" class="mt-4 text-[13px]">Password</Label>
+          <!-- Only for password managers, which look for a name beside the password. Corpo has one account and asks for none. -->
+          <input type="text" name="username" value="owner" autocomplete="username" readonly hidden tabindex="-1" aria-hidden="true">
+          <Label for="password" class="mt-6 text-[13px]">Password</Label>
           <div class="relative mt-1.5">
             <Input id="password" v-model="password" :type="show ? 'text' : 'password'" autocomplete="current-password" class="h-10 pr-11 max-md:h-11 max-md:text-base" :aria-invalid="!!problem || undefined" aria-describedby="problem" />
             <button type="button" class="absolute top-0 right-0 flex size-10 items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:size-11" :aria-label="show ? 'Hide password' : 'Show password'" @click="show = !show"><EyeOffIcon v-if="show" class="size-4" /><EyeIcon v-else class="size-4" /></button>
@@ -133,9 +132,9 @@ async function lookAgain() {
         </form>
 
         <form v-else novalidate @submit.prevent="send">
-          <Button type="button" variant="ghost" size="icon-sm" class="-ml-2 mb-2" aria-label="Back to name and password" @click="go('password')"><ArrowLeftIcon /></Button>
+          <Button type="button" variant="ghost" size="icon-sm" class="-ml-2 mb-2" aria-label="Back to password" @click="go('password')"><ArrowLeftIcon /></Button>
           <h1 class="font-semibold text-xl tracking-tight">Enter your code</h1>
-          <p class="mt-1 text-[13px] text-muted-foreground">{{ useBackup ? 'One of the backup codes you saved. Each works once.' : 'Six digits from your authenticator app.' }} Name, password and code are checked together.</p>
+          <p class="mt-1 text-[13px] text-muted-foreground">{{ useBackup ? 'One of the backup codes you saved. Each works once.' : 'Six digits from your authenticator app.' }} Password and code are checked together.</p>
           <Input v-if="useBackup" v-model="backup" aria-label="Backup code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="50" placeholder="ABCD-EFGH-IJKL-MNOP" class="mt-5 h-12 font-mono text-base md:text-base" />
           <PinInput v-else v-model="digits" otp type="text" class="mt-5" @complete="send">
             <PinInputGroup class="w-full"><PinInputSlot v-for="n in 6" :key="n" :index="n - 1" inputmode="numeric" :aria-label="`Digit ${n}`" :aria-invalid="!!problem || undefined" class="h-12 w-auto flex-1 font-medium font-mono text-lg" /></PinInputGroup>

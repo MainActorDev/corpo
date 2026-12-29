@@ -9,12 +9,16 @@ import { guard } from './http/guard.ts'
 import { LiveStreams, type LiveOptions } from './http/live.ts'
 import { answerOf, Problem, toProblem } from './http/problem.ts'
 import { accountRoutes, workRoutes } from './http/routes.ts'
+import { settingsRoutes } from './http/settings.ts'
+import { openKeys, type Keys } from './keys.ts'
 import type { Vault } from './secrets.ts'
 
 export interface AppOptions {
   config: Config
   engine: Engine
   vault: Vault
+  /** Left out, the saved keys are used with the real services. */
+  keys?: Keys
   /** The built web app. Without it only the API answers. */
   webDir?: string
   /** True writes to the standard output. */
@@ -41,7 +45,7 @@ const whereFrom = (e: unknown) => e instanceof Error
   ? { name: e.name, code: (e as { code?: unknown }).code, at: (e.stack ?? '').split('\n').filter(l => /^\s+at /.test(l)).slice(0, 5).map(l => l.trim()) }
   : { name: typeof e }
 
-export async function buildApp({ config, engine, vault, webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, engine, vault, keys = openKeys(engine.store, vault), webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger,
     // Fastify's own lines hold the whole address and error text. Ours, below, hold the pattern of the route.
@@ -79,6 +83,7 @@ export async function buildApp({ config, engine, vault, webDir, logger = false, 
   const parts = { config, engine, vault, live, headers: HEADERS }
   accountRoutes(app, parts)
   workRoutes(app, parts)
+  settingsRoutes(app, engine, keys)
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })

@@ -53,7 +53,9 @@ test('a double click sends, answers and stops once', async ({ page, site }) => {
   await page.getByLabel('Message the project').fill('Hello team')
   await twice(page, 'Send')
   await expect(page.locator('[data-post-by]')).toHaveCount(1)
-  await expect(page.locator('[data-nobody]')).toContainText('no agent reads or answers')
+  await expect(page.locator('[data-reader]')).toContainText('The coordinator reads your message')
+  // And that is true: its answer comes by itself.
+  await expect(page.locator('[data-post-by=agent]').getByText('This is the demo, so a script answers')).toBeVisible()
   await page.goto('/needs')
   await twice(page, 'Developers')
   await expect(page.locator('[data-nothing]')).toBeVisible()

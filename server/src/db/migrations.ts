@@ -134,4 +134,52 @@ export const MIGRATIONS: readonly string[] = [
   create table request(id text primary key, what text not null, answer text not null, created_at integer not null) strict;
   create index request_at on request(created_at);
   `,
+  `
+  alter table project add column goal text not null default '';
+
+  -- about: one line for the coordinator. builtin: the name of an agent that Corpo made itself, so it is made only once.
+  alter table agent add column about text not null default '';
+  alter table agent add column builtin text;
+  create unique index agent_builtin on agent(builtin);
+
+  -- routing: the coordinator reads new posts of the project chat. Its thread is hidden: no list shows it.
+  -- opened_by: the routing task that opened this one. untrusted: this task has read text from outside.
+  alter table thread add column hidden integer not null default 0;
+  alter table task add column routing integer not null default 0;
+  alter table task add column opened_by text references task(id);
+  alter table task add column untrusted integer not null default 0;
+  create unique index task_one_routing on task(project_id) where routing=1 and state not in ('done','stopped');
+
+  -- unrouted: an owner's post in the project chat that the next routing task takes. about_task_id: the finished task this post tells of.
+  alter table post add column unrouted integer not null default 0;
+  alter table post add column about_task_id text references task(id);
+  alter table file_version add column untrusted integer not null default 0;
+
+  -- refused: the status of a call that the service turned down, which costs nothing. finish: why the answer ended.
+  -- start_hash and start_count name the messages of this call, so that the next call can see whether they are unchanged.
+  alter table spend add column refused integer;
+  alter table spend add column finish text;
+  alter table spend add column start_hash text;
+  alter table spend add column start_count integer;
+
+  create table secret(
+    name text primary key, sealed text not null, added_at integer not null, last_used_at integer,
+    tested_at integer, test_result text
+  ) strict;
+
+  create table plugin_access(
+    plugin text not null, agent_id text not null references agent(id), granted_at integer not null, primary key(plugin, agent_id)
+  ) strict;
+
+  -- One row for each search and each page, made before the request goes out. credits: the highest possible number first.
+  create table web_call(
+    id integer primary key, task_id text not null references task(id), run_id text not null references run(id), call_id text not null,
+    kind text not null check(kind in ('search','read')), day text not null, credits integer not null default 0,
+    url text, final_url text, state text not null check(state in ('open','ok','failed')), created_at integer not null, closed_at integer
+  ) strict;
+  create index web_call_task on web_call(task_id, kind);
+  create index web_call_day on web_call(day);
+  -- The addresses a task may open, besides those in the owner's own words.
+  create table web_address(task_id text not null references task(id), url text not null, primary key(task_id, url)) strict;
+  `,
 ]

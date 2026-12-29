@@ -6,23 +6,28 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { LiveChange, Read } from '../src/api-types.ts'
 import type { Engine } from '../src/engine/engine.ts'
 import { IDLE_MS } from '../src/accounts/sessions.ts'
+import { openCompany } from './support/company.ts'
+import { call, closeFakes, fakeTavily, fakeZai, plays } from './support/fakes.ts'
 import { standIn, taskTitle } from './support/model.ts'
 import { addAgent, seedChain, stateOf, until } from './support/setup.ts'
 import { openSite, signedIn, type Browser, type Site, type SiteOptions } from './support/web.ts'
 
-const open = new Set<Site>()
+const open = new Set<{ close(): Promise<void> }>()
 afterEach(async () => {
   for (const s of open) await s.close()
   open.clear()
+  await closeFakes()
+})
+
+const freePort = () => new Promise<number>(resolve => {
+  const probe = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = probe.address() as AddressInfo
+    probe.close(() => resolve(port))
+  })
 })
 
 async function site(options: SiteOptions = {}): Promise<Site & { port: number }> {
-  const port = await new Promise<number>(resolve => {
-    const probe = createServer().listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as AddressInfo
-      probe.close(() => resolve(port))
-    })
-  })
+  const port = await freePort()
   const s = await openSite({ origin: `http://127.0.0.1:${port}`, ...options })
   open.add(s)
   await s.app.listen({ host: '127.0.0.1', port })
@@ -328,5 +333,60 @@ describe('a page that follows live updates', () => {
     expect(['first', 'second', 'third', 'fourth'].map(k => stateOf(s.engine, t[k]!.taskId))).toEqual(['done', 'done', 'stopped', 'waiting'])
     const types = new Set(s.engine.eventsSince(0, 10_000).map(e => e.type))
     for (const type of ['spend.kept', 'question.answered', 'task.blocked', 'post.delivered', 'file.saved']) expect(types).toContain(type)
+  })
+  it('does the same for the coordinator and every settings page', async () => {
+    let calls = 0
+    const zai = await fakeZai(r => {
+      // One call is refused, one is cut, so that every kind of cost is seen.
+      if (++calls === 2) return { status: 429, code: '1302' }
+      if (calls === 4) return { ...call('list_files'), cut: 'hard' }
+      return plays({
+        coordinator: [call('ask_owner', { question: 'Sure?' }), call('open_threads', { message: 'Go.', threads: [{ agent: 'Researcher', title: 'Look', instructions: 'x', needs: [] }] })],
+        researcher: [call('web_search', { query: 'x' }), call('write_file', { path: 'a.md', content: 'x' }), call('hand_in')],
+      })(r)
+    })
+    const tavily = await fakeTavily(() => [{ title: 'A', url: 'https://a.example/', content: 'a' }])
+    const port = await freePort()
+    const c = await openCompany({ zai, tavily, origin: `http://127.0.0.1:${port}` })
+    open.add(c)
+    await c.app.listen({ host: '127.0.0.1', port })
+    const b = await c.owner()
+    const { projectId } = (await b.post('/api/projects', { requestId: 'request-1', name: 'p', goal: 'g' })).json()
+    const page = new Page(port, b)
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins']
+    c.engine.start()
+    for (const url of urls) await page.load(url)
+    page.connect()
+    const compare = async (when: string) => {
+      await page.reaches(c.store.lastEventId())
+      for (const url of urls) {
+        const { asOf: _fresh, ...fresh } = (await b.get(url)).json()
+        const { asOf: _kept, ...kept } = page.answers.get(url)!
+        // When a key was last used is read with the page only.
+        const plain = (x: object) => JSON.parse(JSON.stringify(x, (k, v: unknown) => k === 'lastUsedAt' ? null : v)) as unknown
+        expect(plain(kept), `${when}: ${url}`).toEqual(plain(fresh))
+      }
+    }
+    const say = (n: string) => b.post(`/api/projects/${projectId}/posts`, { requestId: `request-${n}`, text: 'Look at it' })
+    await say('2')
+    await until('it asks', () => c.engine.openQuestions().length === 1)
+    await say('3')
+    await compare('the coordinator asks')
+    c.engine.answerQuestion(c.engine.openQuestions()[0]!.id, 'Yes')
+    await until('the next one asks', () => c.engine.openQuestions().length === 1 && c.store.get(`select 1 from task where title='Look' and state='done'`) !== undefined)
+    await compare('a thread is finished')
+    const routing = c.store.get<{ id: string }>(`select id from task where routing=1 and state='needs_you'`)!.id
+    await b.post(`/api/tasks/${routing}/stop`, { requestId: 'request-4' })
+    await compare('the routing is stopped')
+    const researcher = c.researcher
+    for (const [url, body] of [
+      ['/api/keys/zai/test', {}], ['/api/keys/zai', { key: 'another-key-1' }], ['/api/keys/tavily/remove', {}], ['/api/limits', { limits: { atOnce: 2, timeZone: 'Asia/Jakarta' } }],
+      ['/api/plugins/web-search/access', { agentId: researcher, allowed: false }],
+    ] as const) {
+      expect((await b.post(url, { requestId: `request-${url.replace(/\W/g, '-')}`, ...body })).statusCode).toBe(200)
+      await compare(url)
+    }
+    page.stop()
+    expect(page.cuts).toBeGreaterThan(4)
   })
 })

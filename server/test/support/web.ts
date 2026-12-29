@@ -5,6 +5,9 @@ import { newAuthenticatorKey, openAccountVault, saveAccount } from '../../src/ac
 import { codeAt, timeStep } from '../../src/accounts/codes.ts'
 import { buildApp, type AppOptions } from '../../src/app.ts'
 import { readOrigin, type Config } from '../../src/config.ts'
+import type { Store } from '../../src/db/store.ts'
+import type { Keys } from '../../src/keys.ts'
+import type { Vault } from '../../src/secrets.ts'
 import { openEngine, type Engine, type EngineOptions } from '../../src/engine/engine.ts'
 import { PRICE, standIn } from './model.ts'
 import { tempDir } from './setup.ts'
@@ -24,14 +27,15 @@ export interface SiteOptions extends Partial<Omit<AppOptions, 'config' | 'engine
   now?: () => number
   account?: boolean
   engine?: Partial<EngineOptions>
+  keysOf?(store: Store, vault: Vault): Keys
 }
 
 /** The whole server on a folder of its own. close() stops it like a shutdown does. */
-export async function openSite({ dir = tempDir(), origin = ORIGIN, trustProxy = false, now = Date.now, account = true, engine: engineOptions, ...rest }: SiteOptions = {}) {
+export async function openSite({ dir = tempDir(), origin = ORIGIN, trustProxy = false, now = Date.now, account = true, engine: engineOptions, keysOf, ...rest }: SiteOptions = {}) {
   const config = testConfig(dir, origin, trustProxy)
   const engine: Engine = openEngine({ dataDir: dir, providerFor: () => standIn(), priceOf: () => PRICE, retryDelaysMs: [1, 1], now, ...engineOptions })
   const vault = openAccountVault(engine.store, config.keyFile)
-  const app = await buildApp({ config, engine, vault, ...rest })
+  const app = await buildApp({ config, engine, vault, ...(keysOf ? { keys: keysOf(engine.store, vault) } : {}), ...rest })
   const key = newAuthenticatorKey()
   // Two steps back, so that the code of this moment is still unused.
   const backupCodes = account ? await saveAccount(engine.store, vault, { name: NAME, password: PASSWORD, key, usedStep: timeStep(now()) - 2 }) : []
@@ -71,7 +75,7 @@ export type Browser = ReturnType<typeof browser>
 /** Uses a backup code, so that several sign-ins in one test do not wait for the next time step. */
 export async function signedIn(site: Site, backup = 0, headers: Record<string, string> = {}): Promise<Browser> {
   const b = browser(site.app, site.config.origin)
-  const res = await b.post('/api/sign-in', { name: NAME, password: PASSWORD, code: site.backupCodes[backup]! }, headers)
+  const res = await b.post('/api/sign-in', { password: PASSWORD, code: site.backupCodes[backup]! }, headers)
   if (res.statusCode !== 200) throw new Error(`Sign-in failed: ${res.body}`)
   return b
 }

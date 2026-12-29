@@ -139,7 +139,22 @@ body { container: app / inline-size; }
 .data { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.75rem; line-height: 1.25rem; font-feature-settings: 'liga' 0, 'calt' 0; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .code { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.75rem; line-height: 1.25rem; font-feature-settings: 'liga' 0, 'calt' 0; tab-size: 2; }
 
+/* The size of the texts in chats is the choice of the owner. Tables and code keep theirs. */
+.large-chats [data-chat-text] { font-size: 1.125rem; line-height: 1.5rem; }
+
 @layer components {
+  /* Every table in the app. Cells that hold data add .data, numbers add .num. */
+  .rows { width: 100%; text-align: left; white-space: nowrap; font-size: 0.8125rem; line-height: 1.25rem; }
+  .rows thead tr { height: 1.75rem; background: hsl(var(--inset)); border-block: 1px solid hsl(var(--border)); }
+  .rows th { font-weight: 400; font-size: 0.75rem; color: hsl(var(--muted-foreground)); }
+  .rows :is(th, td) { padding: 0 0.75rem; }
+  .rows :is(th, td):first-child { padding-left: 1rem; }
+  .rows :is(th, td):last-child { padding-right: 1rem; }
+  .rows tbody td { height: 2.25rem; }
+  .rows tbody tr + tr { border-top: 1px solid hsl(var(--border) / 0.65); }
+  .rows tbody tr { transition: background-color 0.12s; }
+  .rows tbody tr:hover { background: hsl(var(--foreground) / 0.035); }
+  .num { text-align: right; }
   /* A link inside a line of text or data. */
   .open { border-radius: 2px; outline: none; text-decoration: underline; text-decoration-color: hsl(var(--foreground) / 0.25); text-underline-offset: 4px; }
   .open:hover { text-decoration-color: currentColor; }
