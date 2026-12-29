@@ -6,6 +6,12 @@ import { readConfig, type Config } from './config.ts'
 import { AlreadyRunningError } from './db/open.ts'
 import { openEngine, type Engine } from './engine/engine.ts'
 import type { Price } from './engine/limits.ts'
+import { openKeys, type Keys } from './keys.ts'
+import { modelOf, priceOf as knownPrice, type Effort } from './models/catalog.ts'
+import { zaiProvider } from './models/zai.ts'
+import type { Plugin } from './plugins/plugin.ts'
+import { webPlugin } from './plugins/web/plugin.ts'
+import { tavilySearch } from './plugins/web/tavily.ts'
 import { Refusal } from './refusal.ts'
 
 /** Longer than this, a request that hangs does not hold up a shutdown. */
@@ -13,17 +19,34 @@ const CLOSE_MS = 5000
 
 export interface ServerParts {
   config?: Config
-  providerFor(model: string): Provider | undefined
-  priceOf(model: string): Price | undefined
+  /** Left out, the known models are called with the saved key. */
+  providerFor?(model: string, effort: Effort): Provider | undefined
+  priceOf?(model: string): Price | undefined
+  /** Left out, the web search plugin with the real service. */
+  plugins?: Plugin[]
   /** Runs once the database is open and before any work starts. */
   prepare?(engine: Engine): void
 }
 
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? (e instanceof Error ? e.name : 'unknown'))
 
-async function start({ config = readConfig(process.env), providerFor, priceOf, prepare }: ServerParts): Promise<void> {
+/** Undefined when the model is not known or its key is not saved. The key is read again for each call. `baseUrl` is for tests. */
+export function savedModels(keys: () => Keys, baseUrl?: string) {
+  return (id: string, effort: Effort): Provider | undefined => {
+    const model = modelOf(id)
+    const key = model && keys().use(model.key)
+    return key ? zaiProvider({ model: model.id, baseUrl: baseUrl ?? model.baseUrl, key, effort }) : undefined
+  }
+}
+
+async function start({ config = readConfig(process.env), prepare, ...parts }: ServerParts): Promise<void> {
+  // The keys are in the database, which the engine opens. Nothing asks for one before the engine starts.
+  let keys: Keys
   const engine = openEngine({
-    dataDir: config.dataDir, providerFor, priceOf,
+    dataDir: config.dataDir,
+    providerFor: parts.providerFor ?? savedModels(() => keys),
+    priceOf: parts.priceOf ?? knownPrice,
+    plugins: parts.plugins ?? [webPlugin({ search: tavilySearch(() => keys.use('tavily')) })],
     onHalt: e => {
       console.error(`The database or the disk failed (${codeOf(e)}), so the server stops. Start it again to go on.`)
       process.exit(1)
@@ -31,7 +54,8 @@ async function start({ config = readConfig(process.env), providerFor, priceOf, p
   })
   try {
     const vault = openAccountVault(engine.store, config.keyFile)
-    const app = await buildApp({ config, engine, vault, webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
+    keys = openKeys(engine.store, vault)
+    const app = await buildApp({ config, engine, vault, keys, webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
     prepare?.(engine)
 
     let stopping = false

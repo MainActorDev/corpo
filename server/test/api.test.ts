@@ -28,7 +28,7 @@ describe('the guard', () => {
   it('lets nobody in without a session, except for three routes', async () => {
     const s = await site()
     const routes = apiRoutes(s)
-    expect(routes.length).toBeGreaterThan(15)
+    expect(routes.length).toBeGreaterThan(27)
     const answered: string[] = []
     for (const [method, url] of routes) {
       for (const cookie of ['', 'corpo=', `corpo=${'A'.repeat(43)}`]) {
@@ -53,7 +53,7 @@ describe('the guard', () => {
     const s = await site()
     const b = await signedIn(s)
     const changes = apiRoutes(s).filter(([method]) => method !== 'GET')
-    expect(changes.length).toBeGreaterThan(7)
+    expect(changes.length).toBeGreaterThan(13)
     const host = new URL(ORIGIN).host
     const send = (url: string, headers: Record<string, string>, payload = '{}') =>
       s.app.inject({ method: 'POST', url: filled(url), payload, headers: { host, cookie: b.cookie, 'content-type': 'application/json', ...headers } })
@@ -274,7 +274,7 @@ describe('reading', () => {
     const b = await signedIn(s)
     const t = seedChain(s.engine)
     const projectId = s.engine.store.get<{ id: string }>('select id from project')!.id
-    for (const url of ['/api/me', '/api/sessions', '/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/threads/${t.brief.threadId}`, '/api/questions']) {
+    for (const url of ['/api/me', '/api/sessions', '/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/threads/${t.brief.threadId}`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins']) {
       expect([url, (await b.get(url)).json().asOf]).toEqual([url, String(s.engine.store.lastEventId())])
     }
     const me = (await b.get('/api/me')).json() as Me

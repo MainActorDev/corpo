@@ -5,7 +5,7 @@ import { readConfig } from '../../../server/src/config.ts'
 import type { Engine } from '../../../server/src/engine/engine.ts'
 import { serve, type ServerParts } from '../../../server/src/server.ts'
 
-type Provider = NonNullable<ReturnType<ServerParts['providerFor']>>
+type Provider = NonNullable<ReturnType<NonNullable<ServerParts['providerFor']>>>
 type ProviderMessage = Awaited<ReturnType<Provider['complete']>>['message']
 
 const EVIL = `<!doctype html>

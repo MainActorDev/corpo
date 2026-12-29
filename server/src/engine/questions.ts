@@ -1,5 +1,6 @@
 import { newId, type Store } from '../db/store.ts'
 import { OwnerError } from './errors.ts'
+import { isRouting, openForOwner, routePosts, workers } from './coordinator.ts'
 import { filesOf, finishTask } from './handoff.ts'
 import { answerOpenCalls, saveMessage } from './history.ts'
 import { addAllowance } from './limits.ts'
@@ -8,6 +9,7 @@ import { getTask, setTaskState } from './state.ts'
 
 /** Why the engine itself asks. */
 export type Reason = 'time' | 'tokens' | 'money' | 'day' | 'no_progress' | 'no_hand_in' | 'provider' | 'config' | 'no_model' | 'internal'
+  | 'key' | 'credit' | 'busy' | 'too_long' | 'sensitive' | 'context' | 'routing'
 
 export interface Question {
   id: string
@@ -42,10 +44,16 @@ export function askForAgent(store: Store, runId: string, text: string, choices: 
 export function askAboutProblem(store: Store, runId: string, reason: Reason, text: string, detail: object = {}): void {
   const { task_id: taskId } = store.get<{ task_id: string }>('select task_id from run where id=?', runId)!
   answerOpenCalls(store, taskId, reason === 'no_progress' ? 'cut' : 'not_run')
+  if (reason === 'routing') {
+    // The answer is the id of an agent.
+    ask(store, runId, { kind: 'engine', reason, text, choices: [...workers(store).map(a => ({ id: a.id, label: a.name })), { id: 'stop', label: 'Nobody' }] })
+    return
+  }
   const files = filesOf(store, taskId)
+  const saved = isRouting(store, taskId) ? '' : files.length ? ` Saved so far: ${files.map(f => `${f.path} (version ${f.version})`).join(', ')}.` : ' No file is saved yet.'
   ask(store, runId, {
     kind: 'engine', reason, detail,
-    text: `${text} ${files.length ? `Saved so far: ${files.map(f => `${f.path} (version ${f.version})`).join(', ')}.` : 'No file is saved yet.'}`,
+    text: `${text}${saved}`,
     choices: [
       { id: 'more', label: LIMITS.has(reason) ? 'More time' : 'Try again' },
       ...(files.length ? [{ id: 'accept', label: 'Accept as it is' }] : []),
@@ -69,6 +77,7 @@ export function closeQuestion(store: Store, questionId: string, answer: string):
   store.run('update question set answer=?, closed_at=? where id=?', text, store.now(), q.id)
   store.event('question.answered', { taskId: q.task_id, runId: q.run_id }, { question: q.id })
   if (q.kind === 'agent') resume(store, q.task_id, ANSWERED + text)
+  else if (q.reason === 'routing' && text !== 'stop') openForOwner(store, q.task_id, text)
   else if (text === 'accept') finishTask(store, q.task_id, 'owner')
   else if (text === 'stop') stopTask(store, q.task_id)
   else {
@@ -85,7 +94,7 @@ function resume(store: Store, taskId: string, content: string): void {
 
 /** Stops a task in any open state. Returns false when it was already finished or stopped. */
 export function stopTask(store: Store, taskId: string): boolean {
-  const { state } = getTask(store, taskId)
+  const { state, project_id: projectId } = getTask(store, taskId)
   if (state === 'done' || state === 'stopped') return false
   setTaskState(store, taskId, 'stopped', 'owner')
   for (const { id } of store.all<{ id: string }>(`select id from run where task_id=? and state in ('queued','working')`, taskId)) endRun(store, id, 'stopped')
@@ -95,6 +104,7 @@ export function stopTask(store: Store, taskId: string): boolean {
     `select t.id from task_input i join task t on t.id=i.task_id where i.from_task_id=? and i.file_version_id is null and t.state='waiting'`, taskId)) {
     store.event('task.blocked', { taskId: id }, { by: taskId })
   }
+  if (isRouting(store, taskId)) routePosts(store, projectId)
   return true
 }
 

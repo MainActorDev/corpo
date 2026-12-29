@@ -201,7 +201,7 @@ describe('a killed server', () => {
     await expectFinished(dir)
     await read(dir, db => {
       expect(db.one(`select count(*) from message where kind='owner' and body like '%Use fewer words%'`)).toBe(1)
-      expect(db.one('select count(*) from post where delivered_seq is null')).toBe(0)
+      expect(db.one('select count(*) from post where author=\'owner\' and delivered_seq is null')).toBe(0)
     })
   })
 

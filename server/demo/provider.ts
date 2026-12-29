@@ -4,7 +4,7 @@ import type { Provider, ProviderMessage } from '@mainactordev/steward'
 import { CUT, NOT_RUN } from '../src/engine/history.ts'
 import type { Price } from '../src/engine/limits.ts'
 import { ANSWERED } from '../src/engine/questions.ts'
-import { BRIEF_TASK, COMPARISON, COMPARISON_TASK, brief } from './texts.ts'
+import { BRIEF_TASK, CHAT_ANSWER, CHAT_NOTE, CHAT_TASK, COMPARISON, COMPARISON_TASK, brief } from './texts.ts'
 
 export const DEMO_MODEL = 'demo-script'
 export const DEMO_PRICE: Price = { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 }
@@ -15,7 +15,8 @@ const RESEARCHER: Turn[] = [
   { say: 'I will first see what this project already has.', tool: 'list_files', args: {}, seconds: 2 },
   // This file does not exist. The agent reads the error and goes on without it.
   { say: 'Maybe there are notes from the owner.', tool: 'read_file', args: { path: 'docs/notes.md' }, seconds: 2 },
-  { say: 'There are no notes, so I compare the tools from the task itself.', tool: 'write_file', args: { path: 'docs/comparison.md', content: COMPARISON }, seconds: 4 },
+  { say: 'There are no notes, so I search the web.', tool: 'web_search', args: { query: 'ways to build a landing page' }, seconds: 2 },
+  { say: 'The search is part of the demo too, so I compare the tools from the task itself.', tool: 'write_file', args: { path: 'docs/comparison.md', content: COMPARISON }, seconds: 4 },
   { say: 'I read the file once more before I hand it in.', tool: 'read_file', args: { path: 'docs/comparison.md' }, seconds: 3 },
   { say: 'The comparison is complete.', tool: 'hand_in', args: {}, seconds: 1 },
 ]
@@ -31,6 +32,20 @@ const productManager = (answer: string): Turn[] => [
   { say: 'The brief is complete.', tool: 'hand_in', args: {}, seconds: 1 },
 ]
 
+const CHAT_RESEARCHER: Turn[] = [
+  { say: 'I search the web first.', tool: 'web_search', args: { query: 'a question from the project chat' }, seconds: 2 },
+  { say: 'Now I write down the answer.', tool: 'write_file', args: { path: 'docs/answer.md', content: CHAT_NOTE }, seconds: 3 },
+  { say: 'The answer is complete.', tool: 'hand_in', args: {}, seconds: 1 },
+]
+
+/** Work goes to the Researcher, everything else gets an answer. The real coordinator understands what is meant; this one looks for words. */
+function coordinator(messages: readonly ProviderMessage[]): Turn {
+  const words = messages.filter(m => m.role === 'user').slice(1).map(m => m.content ?? '').join(' ')
+  return /\b(compare|find|look|research|search|write)\b/i.test(words)
+    ? { say: '', tool: 'open_threads', args: { threads: [{ agent: 'Researcher', ...CHAT_TASK, needs: [] }], message: 'The Researcher looks into it. This is the demo, so a script does the work.' }, seconds: 2 }
+    : { say: '', tool: 'answer', args: { message: CHAT_ANSWER }, seconds: 2 }
+}
+
 /** A turn that was cut by a restart is played again. A failed one is not: the agent has read the error. */
 function turnsDone(messages: readonly ProviderMessage[]): number {
   const results = new Map(messages.filter(m => m.role === 'tool').map(m => [m.tool_call_id, m.content]))
@@ -39,8 +54,9 @@ function turnsDone(messages: readonly ProviderMessage[]): number {
 
 export function nextTurn(messages: readonly ProviderMessage[]): Turn {
   const opening = messages.find(m => m.role === 'user')?.content ?? ''
+  if (opening.startsWith('You look after the chat')) return coordinator(messages)
   const answer = messages.findLast(m => m.role === 'user' && m.content?.startsWith(ANSWERED))?.content?.slice(ANSWERED.length) ?? ''
-  const turns = opening.includes(BRIEF_TASK.title) ? productManager(answer) : opening.includes(COMPARISON_TASK.title) ? RESEARCHER : []
+  const turns = opening.includes(BRIEF_TASK.title) ? productManager(answer) : opening.includes(COMPARISON_TASK.title) ? RESEARCHER : opening.includes(CHAT_TASK.title) ? CHAT_RESEARCHER : []
   return turns[turnsDone(messages)] ?? { say: 'My work is complete.', tool: 'hand_in', args: {}, seconds: 1 }
 }
 

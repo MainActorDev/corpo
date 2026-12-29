@@ -10,6 +10,20 @@ export const BRIEF_TASK = {
   instructions: 'Read the comparison. Ask the owner who the page is for. Then write a short brief for the designer and save it as docs/brief.md.',
 }
 
+export const CHAT_TASK = {
+  title: 'Answer a question from the chat',
+  instructions: 'The owner asked something in the project chat. Find an answer and save it as docs/answer.md.',
+}
+
+export const CHAT_ANSWER = 'This is the demo, so a script answers and not a model. The real coordinator reads your message, gives work to an agent, or answers from finished files. Ask me to compare something and I open a thread.'
+
+export const CHAT_NOTE = `# An answer from the demo
+
+*This text comes from the Corpo demo. No model wrote it and nothing was researched.*
+
+With a real model the Researcher would search the web here, open the pages and give a link for each claim.
+`
+
 export const COMPARISON = `# Three ways to build the landing page
 
 *This text comes from the Corpo demo. No model wrote it and nothing was researched.*

@@ -2,7 +2,8 @@
 import type { ProviderMessage } from '@mainactordev/steward'
 import type { Step, StepKind, StepLine } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
-import { CUT, NOT_RUN, type MessageKind } from '../engine/history.ts'
+import { CUT, NOT_RUN, TOO_LONG, type MessageKind } from '../engine/history.ts'
+import { DECIDE } from '../engine/coordinator.ts'
 import { ANSWERED } from '../engine/questions.ts'
 import { projectPath } from '../files.ts'
 
@@ -12,7 +13,12 @@ const LINE_LENGTH = 120
 interface MessageRow { seq: number; run_id: string; kind: MessageKind; body: string; created_at: number; failed: number }
 interface SpendRow {
   id: number; run_id: string; state: 'open' | 'settled' | 'kept'; micros: number; tokens: number; tokens_in: number | null; tokens_cached: number | null
-  tokens_out: number | null; created_at: number; closed_at: number | null; after_seq: number | null; message_seq: number | null
+  tokens_out: number | null; created_at: number; closed_at: number | null; after_seq: number | null; message_seq: number | null; refused: number | null; finish: string | null
+}
+const ENDED: Record<string, string> = {
+  length: 'The answer was too long and was cut, so nothing in it was done.',
+  sensitive: 'The model service stopped because it sees the content as sensitive.',
+  model_context_window_exceeded: 'The history of this task is longer than the model can read.',
 }
 /** Where a step stands: after which message, then what comes first at the same place. */
 type Placed = { step: Step; seq: number; order: number }
@@ -54,13 +60,14 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
   for (const s of store.all<SpendRow>('select * from spend where task_id=? order by id', taskId)) {
     const running = s.state === 'open' && engine.isLive(s.run_id)
     const said = s.message_seq === null ? undefined : bodies.find(m => m.row.seq === s.message_seq)?.body.content
-    const failed = s.message_seq === null && s.state !== 'settled' && !running
+    const unusable = s.finish === 'length' || s.finish === 'sensitive' || s.finish === 'model_context_window_exceeded'
+    const failed = !running && (s.refused !== null || unusable || (s.message_seq === null && s.state !== 'settled'))
     add(s.after_seq ?? 0, 1, makeStep('model', s.id, s.created_at, {
       target: said ? oneLine(said) : null,
       state: running ? 'running' : failed ? 'failed' : 'ok',
       endedAt: s.closed_at,
       usage: { tokens: s.tokens, tokensIn: s.tokens_in, tokensCached: s.tokens_cached, tokensOut: s.tokens_out, costMicros: s.micros, reserved: s.state !== 'settled' },
-    }, { result: said || null, error: failed ? 'No answer came from the model.' : null }))
+    }, { result: said || null, error: !failed ? null : s.refused !== null ? `The model service refused this call (code ${s.refused}). It cost nothing.` : unusable ? ENDED[s.finish!]! : 'No answer came from the model.' }))
   }
 
   const goesOn = (runId: string) => store.get(`select 1 from run where id=? and state in ('queued','working')`, runId) !== undefined
@@ -68,7 +75,7 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
     'select v.id from file_version v join file f on f.id=v.file_id where f.project_id=? and f.path=? and v.version=?', projectId, path, version)?.id ?? null
 
   for (const { row, body } of bodies) {
-    if (row.kind === 'nudge') add(row.seq, 0, makeStep('notice', row.seq, row.created_at, { target: 'The agent answered without handing in its work, so it was asked to go on.' }))
+    if (row.kind === 'nudge') add(row.seq, 0, makeStep('notice', row.seq, row.created_at, { target: body.content === TOO_LONG ? 'The answer was too long, so the agent was asked to work in smaller parts.' : body.content === DECIDE ? 'The coordinator answered without a decision, so it was asked again.' : 'The agent answered without handing in its work, so it was asked to go on.' }))
     if (row.kind === 'continue') add(row.seq, 0, makeStep('notice', row.seq, row.created_at, { target: 'The work was interrupted and went on from the last saved step.' }))
     if (row.kind === 'owner') {
       const text = store.get<{ text: string }>('select text from post where task_id=? and delivered_seq=?', taskId, row.seq)?.text ?? ''
@@ -126,8 +133,10 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
 }
 
 function describeCall(tool: string, json: string, result: string | null, fileVersion: (path: string, version: number) => string | null): { target: string | null; fileVersionId: string | null } {
-  let args: { path?: unknown; version?: unknown }
+  let args: { path?: unknown; version?: unknown; query?: unknown; url?: unknown }
   try { args = Object(JSON.parse(json)) as typeof args } catch { return { target: null, fileVersionId: null } }
+  const web = tool === 'web_search' ? args.query : tool === 'web_read' ? args.url : undefined
+  if (typeof web === 'string') return { target: oneLine(web), fileVersionId: null }
   if (typeof args.path !== 'string') return { target: null, fileVersionId: null }
   const clean = projectPath(args.path)
   const path = 'path' in clean ? clean.path : args.path

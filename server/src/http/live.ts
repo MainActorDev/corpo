@@ -109,16 +109,24 @@ export class LiveStreams {
     const project = e.projectId ? [`/api/projects/${e.projectId}`] : []
     const thread = threadId ? [`/api/threads/${threadId}`] : []
     const [kind] = e.type.split('.')
+    if (kind === 'key') return ['/api/keys', '/api/models', '/api/plugins']
+    if (kind === 'plugin') return ['/api/plugins']
+    if (kind === 'limits') return ['/api/limits', '/api/spend']
+    if (kind === 'web') return ['/api/spend']
     if (kind === 'post') {
       const isChat = e.projectId && this.#store.get('select 1 from project where id=? and chat_thread_id=?', e.projectId, threadId)
       return isChat ? [...project.map(p => `${p}/posts`), ...thread] : thread
     }
-    if (kind === 'file' || kind === 'effect' || kind === 'message' || kind === 'spend' || kind === 'run') return [...project, ...thread]
+    if (kind === 'file' || kind === 'effect' || kind === 'message' || kind === 'run') return [...project, ...thread]
+    if (kind === 'spend') return [...project, ...thread, '/api/spend', '/api/limits']
     if (e.type === 'task.state') {
       // The threads that wait for this task show its state too.
       const waiting = this.#store.all<{ id: string }>(
         'select distinct t.thread_id id from task_input i join task t on t.id=i.task_id where i.from_task_id=? order by 1', e.taskId).map(t => `/api/threads/${t.id}`)
-      return ['/api/projects', '/api/questions', ...project, ...thread, ...waiting]
+      // A routing task that is stopped leaves its posts unread.
+      const chat = this.#store.all<{ project: string; chat: string }>('select p.id project, p.chat_thread_id chat from task t join project p on p.id=t.project_id where t.id=? and t.routing=1', e.taskId)
+        .flatMap(p => [`/api/projects/${p.project}/posts`, `/api/threads/${p.chat}`])
+      return ['/api/projects', '/api/questions', ...project, ...thread, ...waiting, ...chat]
     }
     return ['/api/projects', '/api/questions', ...project, ...thread]
   }

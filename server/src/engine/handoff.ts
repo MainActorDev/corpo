@@ -1,4 +1,4 @@
-import type { Store } from '../db/store.ts'
+import { newId, type Store } from '../db/store.ts'
 import { queueRun } from './queue.ts'
 import { getTask, setTaskState, type Actor } from './state.ts'
 
@@ -15,7 +15,18 @@ export function filesOf(store: Store, taskId: string): TaskFile[] {
 export function finishTask(store: Store, taskId: string, by: Actor): void {
   if (filesOf(store, taskId).length === 0) throw new Error('A task without a file cannot be finished.')
   setTaskState(store, taskId, 'done', by)
+  tellProject(store, taskId)
   passOn(store, taskId)
+}
+
+/** One line in the project chat, made without a model. */
+function tellProject(store: Store, taskId: string): void {
+  const task = getTask(store, taskId)
+  const chat = store.get<{ id: string }>('select chat_thread_id id from project where id=?', task.project_id)!.id
+  const id = newId()
+  const text = `Finished "${task.title}": ${filesOf(store, taskId).map(f => `${f.path} version ${f.version}`).join(', ')}.`
+  store.run(`insert into post(id,thread_id,author,agent_id,text,created_at,about_task_id) values(?,?,'agent',?,?,?,?)`, id, chat, task.agent_id, text, store.now(), taskId)
+  store.event('post.created', { projectId: task.project_id, taskId }, { post: id, thread: chat })
 }
 
 export function passOn(store: Store, fromTaskId: string): void {

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Store } from '../db/store.ts'
+import { hasKeys, keysOpen } from '../keys.ts'
 import { Refusal } from '../refusal.ts'
 import { openVault, type Vault } from '../secrets.ts'
 import { cleanCode, isBackupCode, matchCode, newBackupCode, sha256 } from './codes.ts'
@@ -15,12 +16,13 @@ export const getAccount = (store: Store): Account | undefined => store.get<Accou
 /** Opens the master key and proves that it belongs to the saved account. Refuses with a plain message when it does not. */
 export function openAccountVault(store: Store, keyFile: string): Vault {
   const account = getAccount(store)
-  const vault = openVault(keyFile, account === undefined)
+  const vault = openVault(keyFile, account === undefined && !hasKeys(store))
   if (account) {
     try { vault.open(PURPOSE, account.totp_key) } catch {
       throw new Refusal(`The master key does not belong to this account: ${keyFile}. Put your copy of the right file back.`)
     }
   }
+  if (!keysOpen(store, vault)) throw new Refusal(`The master key does not belong to the saved keys: ${keyFile}. Put your copy of the right file back.`)
   return vault
 }
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { newId, type Store } from '../db/store.ts'
+import { hasCoordinator, routePosts } from './coordinator.ts'
 import { OwnerError } from './errors.ts'
 import { closeQuestion, stopTask } from './questions.ts'
 import { getTask, type TaskState } from './state.ts'
@@ -15,6 +16,13 @@ export function savePost(store: Store, threadId: string, text: string): { postId
   const thread = store.get<{ project_id: string }>('select project_id from thread where id=?', threadId)
   if (!thread) throw new OwnerError('not_found', 'There is no such thread.')
   const task = store.get<{ id: string; state: TaskState }>('select id, state from task where thread_id=?', threadId)
+  if (store.get('select 1 from project where chat_thread_id=?', threadId) && hasCoordinator(store)) {
+    const postId = newId()
+    store.run(`insert into post(id,thread_id,author,text,created_at,unrouted) values(?,?,'owner',?,?,1)`, postId, threadId, text, store.now())
+    store.event('post.created', { projectId: thread.project_id }, { post: postId, thread: threadId })
+    routePosts(store, thread.project_id)
+    return { postId, delivery: 'waiting' }
+  }
   const reaches = task !== undefined && task.state !== 'done' && task.state !== 'stopped'
   const postId = newId()
   store.run(`insert into post(id,thread_id,author,text,created_at,task_id) values(?,?,'owner',?,?,?)`, postId, threadId, text, store.now(), reaches ? task.id : null)
@@ -26,7 +34,7 @@ export function savePost(store: Store, threadId: string, text: string): { postId
  * Does the work and saves its answer under the request id, in one transaction. The same request again changes nothing
  * and gets the first answer. The id with other content is a mistake of the sender and is refused.
  */
-function once<T extends object>(store: Store, requestId: string, content: readonly string[], work: () => T): T & { asOf: string } {
+export function once<T extends object>(store: Store, requestId: string, content: readonly string[], work: () => T): T & { asOf: string } {
   const what = createHash('sha256').update(JSON.stringify(content)).digest('hex')
   return store.write(() => {
     const seen = store.get<{ what: string; answer: string }>('select what, answer from request where id=?', requestId)
@@ -39,6 +47,11 @@ function once<T extends object>(store: Store, requestId: string, content: readon
     store.run('insert into request(id,what,answer,created_at) values(?,?,?,?)', requestId, what, JSON.stringify(answer), store.now())
     return answer
   })
+}
+
+/** The first answer to this request, or nothing when it is new. For actions that must wait for something before they are saved. */
+export function seenRequest<T extends object>(store: Store, requestId: string, content: readonly string[]): (T & { asOf: string }) | undefined {
+  return store.get('select 1 from request where id=?', requestId) ? once<T>(store, requestId, content, () => { throw new Error('This request was seen.') }) : undefined
 }
 
 /** What the owner can do from a browser. Each call carries the browser's own request id. */

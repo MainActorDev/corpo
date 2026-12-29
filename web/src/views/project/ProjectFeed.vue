@@ -49,7 +49,7 @@ const givenBy = (taskId: string): AgentInfo[] => props.about.threads.flatMap(t =
       <template #overlay><ConversationScrollButton class="right-5 left-auto size-8 translate-x-0 rounded-md" /></template>
     </Conversation>
     <div :style="{ paddingRight: `${box?.gutter ?? 0}px` }"><div :class="[column, 'pb-3']">
-      <Composer :key="about.project.id" :url="url" :shows="[url]" placeholder="Message the project"><p class="mt-1.5 text-muted-foreground text-xs" data-nobody>Your message is saved here, but no agent reads or answers in the project chat yet.</p></Composer>
+      <Composer :key="about.project.id" :url="url" :shows="[url]" placeholder="Message the project"><p class="mt-1.5 text-muted-foreground text-xs" data-reader>The coordinator reads your message. It gives the work to an agent, answers here or asks you.</p></Composer>
     </div></div>
   </section>
 </template>

@@ -148,7 +148,7 @@ describe('the server', () => {
     expect(peek(dir).files).toHaveLength(2)
   })
 
-  it('without a model asks the owner, and saves a post that nobody reads', async () => {
+  it('without a key asks the owner, for the thread and for a post in the chat', async () => {
     const dir = tempDir()
     const codes = await withAccount(dir)
     const engine = openEngine({ dataDir: dir, providerFor: () => undefined, priceOf: () => undefined })
@@ -159,7 +159,13 @@ describe('the server', () => {
     expect(peek(dir)).toMatchObject({ tasks: ['needs_you', 'waiting'], reasons: ['no_model'], calls: 0 })
     const owner = await client(p.port, codes[0]!)
     const { projects } = await owner.get<ProjectsAnswer>('/api/projects')
-    expect(await owner.post<PostAnswer>(`/api/projects/${projects[0]!.id}/posts`, { requestId: 'request-1', text: 'Hello' })).toMatchObject({ delivered: false, delivery: 'none' })
+    expect(await owner.post<PostAnswer>(`/api/projects/${projects[0]!.id}/posts`, { requestId: 'request-1', text: 'Hello' })).toMatchObject({ delivered: true, delivery: 'waiting' })
+    await until('the coordinator asks too', () => peek(dir).open === 2)
+    expect(peek(dir)).toMatchObject({ reasons: ['no_model', 'no_model'], calls: 0 })
+    const { questions } = await owner.get<QuestionsAnswer>('/api/questions')
+    for (const q of questions) expect(q.text).toContain('Settings, Secrets')
+    // The question of the coordinator belongs to the chat, not to a thread that nobody can see.
+    expect(questions[1]).toMatchObject({ agent: { name: 'Coordinator' }, threadId: projects[0]!.chatThreadId })
     p.child.kill('SIGTERM')
     expect((await p.exit).code).toBe(0)
     expect(p.output).not.toMatch(/Hello|Landing page/)

@@ -10,11 +10,10 @@ import type { Engine } from '../engine/engine.ts'
 import type { Vault } from '../secrets.ts'
 import { pages } from '../views/pages.ts'
 import { cookieOptions } from './guard.ts'
+import { id, requestId } from './input.ts'
 import type { LiveStreams } from './live.ts'
 import { Problem } from './problem.ts'
 
-const id = z.string().min(1).max(100)
-const requestId = z.string().regex(/^[\w-]{8,100}$/, 'must be 8 to 100 letters, digits or dashes')
 const Id = z.object({ id })
 const SignIn = z.object({ name: z.string().min(1).max(200), password: z.string().min(1).max(PASSWORD_MAX), code: z.string().min(1).max(50) })
 const Post = z.object({ requestId, text: z.string().trim().min(1).max(20_000) })
@@ -105,16 +104,15 @@ export function workRoutes(app: FastifyInstance, { engine, live, headers }: Rout
     }).send(file.content)
   })
 
-  const posted = (saved: { postId: string; delivery: 'waiting' | 'none'; asOf: string }): PostAnswer => ({ ...saved, delivered: false })
+  const posted = (saved: { postId: string; delivery: 'waiting' | 'none'; asOf: string }, inChat: boolean): PostAnswer => ({ ...saved, delivered: inChat && saved.delivery === 'waiting' })
 
-  // The coordinator that will read the project chat does not exist yet, so nobody acts on this post.
   app.post('/api/projects/:id/posts', async (req): Promise<PostAnswer> => {
     const { requestId, text } = Post.parse(req.body)
-    return posted(engine.owner.postToProject(requestId, Id.parse(req.params).id, text))
+    return posted(engine.owner.postToProject(requestId, Id.parse(req.params).id, text), true)
   })
   app.post('/api/threads/:id/posts', async (req): Promise<PostAnswer> => {
     const { requestId, text } = Post.parse(req.body)
-    return posted(engine.owner.post(requestId, Id.parse(req.params).id, text))
+    return posted(engine.owner.post(requestId, Id.parse(req.params).id, text), false)
   })
   app.post('/api/questions/:id/answer', async (req): Promise<AnswerAnswer> => {
     const { requestId, answer } = Answer.parse(req.body)
