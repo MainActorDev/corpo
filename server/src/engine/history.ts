@@ -1,0 +1,107 @@
+import type { ProviderMessage } from '@mainactordev/steward'
+import type { Store } from '../db/store.ts'
+import { mustOwn, markTime, type Claim } from './queue.ts'
+import { getTask } from './state.ts'
+
+export type MessageKind = 'opening' | 'continue' | 'nudge' | 'model' | 'tool' | 'repair' | 'owner' | 'answer'
+
+/** Text answers in a row, without a tool call, before the owner is asked. */
+const MAX_NUDGES = 2
+
+const CUT = 'error: the server restarted before this was done, so it changed nothing. Call it again if you still need it.'
+const NOT_RUN = 'error: this did not run, because the run ended first.'
+const CONTINUE = 'Continue from where you were.'
+const NUDGE = 'You answered with text only, and your task is still open. Save your work with write_file, then call hand_in. If you need something from the owner, call ask_owner.'
+
+/** Saves one message of a task. The numbers have no gaps, so the order is the history. */
+export function saveMessage(store: Store, taskId: string, runId: string, kind: MessageKind, message: ProviderMessage): number {
+  const seq = (store.get<{ n: number | null }>('select max(seq) n from message where task_id=?', taskId)?.n ?? 0) + 1
+  store.run('insert into message(task_id,seq,run_id,kind,body,created_at) values(?,?,?,?,?,?)', taskId, seq, runId, kind, JSON.stringify(message), store.now())
+  store.event('message.saved', { taskId, runId }, { seq, kind, calls: message.tool_calls?.length ?? 0 })
+  return seq
+}
+
+/** Saves a step of a working run. Only these steps count as progress for the restart rule. */
+export function saveStep(store: Store, claim: Claim, kind: 'model' | 'tool', message: ProviderMessage): void {
+  mustOwn(store, claim)
+  saveMessage(store, claim.taskId, claim.runId, kind, message)
+  markTime(store, claim.runId)
+  store.run('update run set stalled_starts=0 where id=?', claim.runId)
+}
+
+export function readHistory(store: Store, taskId: string): ProviderMessage[] {
+  return store.all<{ body: string }>('select body from message where task_id=? order by seq', taskId).map(r => JSON.parse(r.body) as ProviderMessage)
+}
+
+/** Gives every tool call without a result one: what it really did, or the note that it did not happen. */
+export function answerOpenCalls(store: Store, taskId: string, note: 'cut' | 'not_run'): void {
+  const model = store.get<{ seq: number; run_id: string; body: string }>(
+    `select seq, run_id, body from message where task_id=? and kind='model' order by seq desc limit 1`, taskId)
+  if (!model) return
+  const answered = new Set(store.all<{ body: string }>('select body from message where task_id=? and seq>?', taskId, model.seq)
+    .map(r => (JSON.parse(r.body) as ProviderMessage).tool_call_id))
+  for (const call of (JSON.parse(model.body) as ProviderMessage).tool_calls ?? []) {
+    if (answered.has(call.id)) continue
+    const effect = store.get<{ result: string }>('select result from effect where run_id=? and call_id=?', model.run_id, call.id)
+    saveMessage(store, taskId, model.run_id, 'repair',
+      { role: 'tool', tool_call_id: call.id, content: effect?.result ?? (note === 'cut' ? CUT : NOT_RUN) })
+  }
+}
+
+/** Turns the owner's waiting messages into history. The message and the mark "delivered" are saved together. */
+export function deliverPosts(store: Store, claim: Claim): string[] {
+  mustOwn(store, claim)
+  return store.all<{ id: string; text: string }>('select id, text from post where task_id=? and delivered_seq is null order by created_at, rowid', claim.taskId)
+    .map(post => {
+      const content = `Message from the owner: ${post.text}`
+      const seq = saveMessage(store, claim.taskId, claim.runId, 'owner', { role: 'user', content })
+      store.run('update post set delivered_seq=? where id=?', seq, post.id)
+      store.event('post.delivered', { taskId: claim.taskId, runId: claim.runId }, { post: post.id, seq })
+      return content
+    })
+}
+
+/** A tool result or an answer from the owner ends the count of text answers in a row. */
+const nudgesInRow = (store: Store, taskId: string): number =>
+  store.get<{ n: number }>(`select count(*) n from message where task_id=? and kind='nudge'
+    and seq>(select coalesce(max(seq),0) from message where task_id=? and kind in ('tool','repair','owner','answer'))`, taskId, taskId)!.n
+
+/**
+ * Brings the saved history into the shape a model accepts and returns it for Steward's loop.
+ *
+ * The loop always adds a user message of its own, so the history must end with one. It is saved here, before the
+ * loop starts, and then handed to the loop as "its" message instead of a second time in the history. When the last
+ * saved message is already from the user (the opening of a run that was cut in its first model call, an owner's
+ * message, an answer), that one is used and nothing is added. So a run can be cut and resumed any number of times
+ * without a doubled opening or a pile of "continue" messages.
+ *
+ * Returns nothing when the agent keeps answering with text and never finishes.
+ */
+export function prepareHistory(store: Store, claim: Claim): { history: ProviderMessage[]; userMessage: string } | undefined {
+  mustOwn(store, claim)
+  const { taskId, runId } = claim
+  answerOpenCalls(store, taskId, 'cut')
+  if (readHistory(store, taskId).length === 0) saveMessage(store, taskId, runId, 'opening', { role: 'user', content: openingText(store, taskId) })
+  deliverPosts(store, claim)
+  const last = readHistory(store, taskId).at(-1)
+  if (last?.role === 'assistant') {
+    if (nudgesInRow(store, taskId) >= MAX_NUDGES) return undefined
+    saveMessage(store, taskId, runId, 'nudge', { role: 'user', content: NUDGE })
+  } else if (last?.role !== 'user') {
+    saveMessage(store, taskId, runId, 'continue', { role: 'user', content: CONTINUE })
+  }
+  const all = readHistory(store, taskId)
+  return { history: all.slice(0, -1), userMessage: all.at(-1)?.content ?? CONTINUE }
+}
+
+function openingText(store: Store, taskId: string): string {
+  const task = getTask(store, taskId)
+  const inputs = store.all<{ path: string; version: number }>(
+    `select f.path, v.version from task_input i join file_version v on v.id=i.file_version_id join file f on f.id=v.file_id
+     where i.task_id=? order by f.path, v.version`, taskId)
+  return [
+    `Your task: ${task.title}`,
+    task.instructions,
+    inputs.length ? `Files you were given. Open them with read_file:\n${inputs.map(i => `- ${JSON.stringify(i.path)} version ${i.version}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n')
+}

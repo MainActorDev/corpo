@@ -1,0 +1,104 @@
+import { newId, type Store } from '../db/store.ts'
+import { filesOf, finishTask } from './handoff.ts'
+import { answerOpenCalls, saveMessage } from './history.ts'
+import { addAllowance } from './limits.ts'
+import { endRun, queueRun } from './queue.ts'
+import { getTask, setTaskState } from './state.ts'
+
+/** Why the engine itself asks. */
+export type Reason = 'time' | 'tokens' | 'money' | 'day' | 'no_progress' | 'no_hand_in' | 'provider' | 'config' | 'internal'
+
+export interface Question {
+  id: string
+  taskId: string
+  /** "agent": the agent asked, any text answers it. "engine": one of the choice ids answers it. */
+  kind: 'agent' | 'engine'
+  reason: string
+  text: string
+  choices: { id: string; label: string }[]
+  createdAt: number
+}
+
+interface QuestionRow { id: string; task_id: string; run_id: string; kind: 'agent' | 'engine'; reason: string; text: string; choices: string; detail: string; created_at: number; closed_at: number | null }
+
+const LIMITS: ReadonlySet<Reason> = new Set<Reason>(['time', 'tokens', 'money', 'day'])
+
+function ask(store: Store, runId: string, q: { kind: 'agent' | 'engine'; reason: string; text: string; choices: Question['choices']; detail?: object }): void {
+  const { task_id: taskId } = store.get<{ task_id: string }>('select task_id from run where id=?', runId)!
+  const id = newId()
+  endRun(store, runId, 'asked')
+  setTaskState(store, taskId, 'needs_you', 'engine')
+  store.run('insert into question(id,task_id,run_id,kind,reason,text,choices,detail,created_at) values(?,?,?,?,?,?,?,?,?)',
+    id, taskId, runId, q.kind, q.reason, q.text, JSON.stringify(q.choices), JSON.stringify(q.detail ?? {}), store.now())
+  store.event('question.asked', { taskId, runId }, { question: id, kind: q.kind, reason: q.reason })
+}
+
+export function askForAgent(store: Store, runId: string, text: string, choices: string[]): void {
+  ask(store, runId, { kind: 'agent', reason: 'agent', text, choices: choices.map(c => ({ id: c, label: c })) })
+}
+
+/** Ends the run and puts the task under "Needs you", with what was saved and up to three choices. */
+export function askAboutProblem(store: Store, runId: string, reason: Reason, text: string, detail: object = {}): void {
+  const { task_id: taskId } = store.get<{ task_id: string }>('select task_id from run where id=?', runId)!
+  answerOpenCalls(store, taskId, reason === 'no_progress' ? 'cut' : 'not_run')
+  const files = filesOf(store, taskId)
+  ask(store, runId, {
+    kind: 'engine', reason, detail,
+    text: `${text} ${files.length ? `Saved so far: ${files.map(f => `${f.path} (version ${f.version})`).join(', ')}.` : 'No file is saved yet.'}`,
+    choices: [
+      { id: 'more', label: LIMITS.has(reason) ? 'More time' : 'Try again' },
+      ...(files.length ? [{ id: 'accept', label: 'Accept as it is' }] : []),
+      { id: 'stop', label: 'Stop' },
+    ],
+  })
+}
+
+/** Saves the answer and does what it says, in one transaction. Returns false when the question was already closed. */
+export function answerQuestion(store: Store, questionId: string, answer: string): boolean {
+  return store.write(() => {
+    const q = store.get<QuestionRow>('select * from question where id=?', questionId)
+    if (!q) throw new Error('There is no such question.')
+    if (q.closed_at !== null) return false
+    const text = answer.trim()
+    if (!text) throw new Error('The answer is empty.')
+    const choices = JSON.parse(q.choices) as Question['choices']
+    if (q.kind === 'engine' && !choices.some(c => c.id === text)) throw new Error('This is not one of the choices.')
+
+    store.run('update question set answer=?, closed_at=? where id=?', text, store.now(), q.id)
+    store.event('question.answered', { taskId: q.task_id, runId: q.run_id }, { question: q.id })
+    if (q.kind === 'agent') resume(store, q.task_id, `The owner answered your question: ${text}`)
+    else if (text === 'accept') finishTask(store, q.task_id, 'owner')
+    else if (text === 'stop') stopTask(store, q.task_id)
+    else {
+      if (LIMITS.has(q.reason as Reason)) addAllowance(store, q.task_id, JSON.parse(q.detail) as object)
+      resume(store, q.task_id, 'The owner looked at the task and wants you to go on. Continue from where you were.')
+    }
+    return true
+  })
+}
+
+function resume(store: Store, taskId: string, content: string): void {
+  const runId = queueRun(store, taskId, 'owner')
+  saveMessage(store, taskId, runId, 'answer', { role: 'user', content })
+}
+
+/** Stops a task in any open state. Returns false when it was already finished or stopped. */
+export function stopTask(store: Store, taskId: string): boolean {
+  const { state } = getTask(store, taskId)
+  if (state === 'done' || state === 'stopped') return false
+  setTaskState(store, taskId, 'stopped', 'owner')
+  for (const { id } of store.all<{ id: string }>(`select id from run where task_id=? and state in ('queued','working')`, taskId)) endRun(store, id, 'stopped')
+  store.run('update question set closed_at=? where task_id=? and closed_at is null', store.now(), taskId)
+  // Nothing will ever arrive for these, so each one says so.
+  for (const { id } of store.all<{ id: string }>(
+    `select t.id from task_input i join task t on t.id=i.task_id where i.from_task_id=? and i.file_version_id is null and t.state='waiting'`, taskId)) {
+    store.event('task.blocked', { taskId: id }, { by: taskId })
+  }
+  return true
+}
+
+export function openQuestions(store: Store): Question[] {
+  return store.all<QuestionRow>('select * from question where closed_at is null order by created_at, rowid').map(q => ({
+    id: q.id, taskId: q.task_id, kind: q.kind, reason: q.reason, text: q.text, choices: JSON.parse(q.choices) as Question['choices'], createdAt: q.created_at,
+  }))
+}

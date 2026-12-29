@@ -44,7 +44,7 @@ The first version is done when all of these are true:
 | # | Default | Needed by |
 |---|---|---|
 | P1 | GLM-5.4 through z.ai's pay-as-you-go key. The Coding Plan is not used | Stage 3 |
-| P2 | Money limits: $5 a day for everything, $1 for one run | Stage 1 |
+| P2 | Money limits: $5 a day for everything, $1 for one task | Stage 1 |
 | P3 | Tavily for web search | Stage 3 |
 | P4 | Private repository `MainActorDev/corpo`, in this folder. Corpo is also the name of the packages and the app | Stage 0 |
 | P5 | Reached at a public web address with HTTPS and two-step sign-in, not only through a VPN | Stage 6 |
@@ -106,7 +106,7 @@ Page camera (separate container, no internet): turns a page into a picture
 2. **Handoff:** in one transaction the file is stored, the task is finished, the next task gets its input files and its run is queued. If any part fails, none happens.
 3. **Restart:** at start, every run owned by an older server process goes back in the queue. An unfinished tool call gets its recorded result, or a note that it was cut. After three starts in a row without any new saved step, the owner is asked instead. A planned update does not count.
 4. **Tools are safe to repeat.** A tool that changes something records its result in the same transaction. A tool that cannot promise this is not allowed in this version.
-5. **Limits:** time, tokens and money are checked before every model call. Every call has a maximum answer length. Its highest possible price is saved as reserved before the call goes out, so two runs cannot both spend the last dollar. Steward's own repeats are switched off; each repeat is a new call with its own reservation. If the server dies or the answer never arrives, the full reservation counts as spent. A model without a known price is refused.
+5. **Limits:** time, tokens and money are checked before every model call. They belong to the task, not to each run, so asking a question or restarting never hands out a fresh allowance. Starting values: 30 minutes, 1,000,000 tokens and $1 for a task. Every call has a maximum answer length. Its highest possible price is saved as reserved before the call goes out, so two runs cannot both spend the last dollar. Steward's own repeats are switched off; each repeat is a new call with its own reservation. If the server dies or the answer never arrives, the full reservation counts as spent. A model without a known price is refused.
 6. **At a limit:** no new model work starts. The agent's saved files and a short, automatic note go to "Needs you" with three choices: more time, accept as it is, stop. One final answer call is allowed only when its cost was reserved at the start.
 7. **Questions:** an agent asks through a tool. The run ends, the question appears in "Needs you", and the answer starts the next run with the full history. Waiting costs nothing and survives a restart.
 8. **Nothing stalls silently:** a check every minute finds a queued run nobody picks up, a waiting task whose input is done, and a question older than a day. Each becomes a visible item.
@@ -228,7 +228,7 @@ Stages 1 and 2 need no AI account and cost nothing. Stage 3 is the first that sp
 ## 11. The provisional choices in plain words
 
 1. **AI account (P1).** Your z.ai subscription can't be used by your own app. The app needs a separate key that you pay for by use. The other choice is another provider with a pay-by-use key; the app allows that in settings.
-2. **Spending limit (P2).** Work stops and asks you at $5 in a day or $1 in one run. You can change both.
+2. **Spending limit (P2).** Work stops and asks you at $5 in a day or $1 in one task. You can change both.
 3. **Web search (P3).** Tavily gives 1,000 free credits a month and returns page text made for agents. The other choice is z.ai's own search at $0.01 each, with one account less.
 4. **Where the code lives (P4).** A private repository under your account, from this folder.
 5. **How you reach it (P5).** A normal web address, because the phone apps will need it. A VPN is safer, but every device must join it first.

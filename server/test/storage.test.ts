@@ -1,0 +1,198 @@
+import { mkdtempSync, readdirSync, statSync, symlinkSync, utimesSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { AlreadyRunningError, lockDatabase, openDatabase } from '../src/db/open.ts'
+import { Store } from '../src/db/store.ts'
+import { openEngine, type Engine } from '../src/engine/engine.ts'
+import { inputUpperBound } from '../src/engine/limits.ts'
+import { claimRun } from '../src/engine/queue.ts'
+import { setTaskState } from '../src/engine/state.ts'
+import { openFileStore, projectPath } from '../src/files.ts'
+import { PRICE, standIn } from './support/model.ts'
+import { seedChain, stateOf, tempDir, until } from './support/setup.ts'
+
+const HOUR = 3600_000
+const engineIn = (dir: string, now?: () => number): Engine =>
+  openEngine({ dataDir: dir, providerFor: () => standIn(), priceOf: () => PRICE, ...(now ? { now } : {}) })
+
+describe('database', () => {
+  it('uses the safe settings and refuses a database from a newer version', () => {
+    const path = join(tempDir(), 'x.db')
+    const db = openDatabase(path)
+    expect([db.pragma('journal_mode', { simple: true }), db.pragma('synchronous', { simple: true }), db.pragma('foreign_keys', { simple: true }), db.pragma('busy_timeout', { simple: true })])
+      .toEqual(['wal', 2, 1, 5000])
+    db.pragma('user_version = 99')
+    db.close()
+    expect(() => openDatabase(path)).toThrow('Start the newer version')
+  })
+
+  it('applies only the new migrations, and none when one fails', () => {
+    const path = join(tempDir(), 'x.db')
+    openDatabase(path, ['create table a(x)']).close()
+    expect(() => openDatabase(path, ['create table a(x)', 'create table b(x)', 'nonsense'])).toThrow()
+    const db = openDatabase(path, ['create table a(x)', 'create table c(x)'])
+    expect(db.pragma('user_version', { simple: true })).toBe(2)
+    expect(db.prepare(`select name from sqlite_master where type='table'`).pluck().all()).toEqual(['a', 'c'])
+    db.close()
+  })
+
+  it('has one owner, also when it is reached through a link', () => {
+    const dir = tempDir()
+    const unlock = lockDatabase(join(dir, 'corpo.db'))
+    const link = join(tempDir(), 'link')
+    symlinkSync(dir, link)
+    expect(() => lockDatabase(join(dir, 'corpo.db'))).toThrow(AlreadyRunningError)
+    expect(() => lockDatabase(join(link, 'corpo.db'))).toThrow(AlreadyRunningError)
+    unlock()
+    lockDatabase(join(link, 'corpo.db'))()
+  })
+
+  it('gives a run to one of two claims, even without the lock', async () => {
+    const dir = tempDir()
+    const engine = engineIn(dir)
+    seedChain(engine)
+    const id = engine.store.get<{ id: string }>('select id from run')!.id
+    const second = new Store(openDatabase(join(dir, 'corpo.db')), Date.now)
+    // Both saw the run in the queue before either claimed it.
+    expect(engine.store.write(() => claimRun(engine.store, id, 'one'))).toMatchObject({ bootId: 'one', number: 1 })
+    expect(second.write(() => claimRun(second, id, 'two'))).toBeUndefined()
+    expect(second.get('select boot_id, claims from run')).toEqual({ boot_id: 'one', claims: 1 })
+    second.db.close()
+    await engine.close()
+  })
+})
+
+describe('task states', () => {
+  it('allows only the listed changes, and "working" only from the runner', async () => {
+    const engine = engineIn(tempDir())
+    const { compare, brief } = seedChain(engine)
+    const set = (id: string, to: Parameters<typeof setTaskState>[2], by: Parameters<typeof setTaskState>[3]) => engine.store.write(() => setTaskState(engine.store, id, to, by))
+    expect(() => set(brief.taskId, 'done', 'engine')).toThrow('from waiting to done')
+    expect(() => set(compare.taskId, 'working', 'owner')).toThrow('Only the runner')
+    const events = engine.eventsSince(0).length
+    set(compare.taskId, 'stopped', 'owner')
+    expect(engine.eventsSince(0).slice(events)).toMatchObject([{ type: 'task.state', taskId: compare.taskId, data: { from: 'queued', to: 'stopped' } }])
+    expect(() => set(compare.taskId, 'queued', 'owner')).toThrow('from stopped to queued')
+    await engine.close()
+  })
+
+  it('sends events only for what was saved, and never the text of a message', async () => {
+    const engine = engineIn(tempDir())
+    const seen: number[] = []
+    engine.subscribe(e => seen.push(e.id))
+    expect(() => engine.store.write(() => { engine.store.event('x', {}); throw new Error('no') })).toThrow('no')
+    expect(seen).toEqual([])
+    const { compare, brief } = seedChain(engine)
+    engine.sendOwnerMessage(compare.threadId, 'private words')
+    engine.start()
+    await until('all done', () => stateOf(engine, brief.taskId) === 'done')
+    expect(seen).toEqual(engine.eventsSince(0).map(e => e.id))
+    expect(JSON.stringify(engine.eventsSince(0))).not.toMatch(/private words|Text of|comparison\.md|SCRIPT/)
+    await engine.close()
+  })
+})
+
+describe('files', () => {
+  it.each([
+    ['docs/a.md', 'docs/a.md'], ['./docs//a.md', 'docs/a.md'], ['a/./b/', 'a/b'], ['a\\b.md', 'a/b.md'], ['..a/b', '..a/b'],
+    ['cafe\u0301.md', 'caf\u00e9.md'], ['x'.repeat(300), 'x'.repeat(300)],
+  ])('accepts %s', (input, path) => { expect(projectPath(input)).toEqual({ path }) })
+
+  it.each(['/a', '\\a', 'C:\\a', 'c:a', '..', 'a/..', 'a/../b', 'a\\..\\b', 'a\0b', '', '.', '/', 'x'.repeat(301)])('refuses %j', input => {
+    expect(projectPath(input)).toHaveProperty('refused')
+  })
+
+  it('cleans up unknown content, but nothing younger than an hour', () => {
+    const dir = mkdtempSync(join(tempDir(), 'files-'))
+    let now = Date.now()
+    const files = openFileStore(dir, () => now)
+    const known = files.put(Buffer.from('known'))
+    const old = files.put(Buffer.from('old'))
+    const again = files.put(Buffer.from('saved again'))
+    utimesSync(join(dir, again), 0, 0)
+    now += HOUR - 1000
+    expect(files.cleanUp(sha => sha === known)).toBe(1)
+    files.put(Buffer.from('saved again'))
+    now += 2000
+    expect(files.cleanUp(sha => sha === known)).toBe(1)
+    expect(readdirSync(dir).sort()).toEqual([known, again].sort())
+    expect(files.get(known).toString()).toBe('known')
+    expect(readdirSync(dir)).not.toContain(old)
+    expect(statSync(join(dir, known)).size).toBe(5)
+  })
+})
+
+describe('the minute check', () => {
+  /** Changes the database behind the engine's back, as a bug would. */
+  async function setup() {
+    let time = Date.now()
+    const engine = engineIn(tempDir(), () => time)
+    const tasks = seedChain(engine, undefined, 'write:docs/brief.md hand_in')
+    const events = (type: string) => engine.eventsSince(0).filter(e => e.type === type).length
+    const sql = (text: string, ...args: string[]) => engine.store.write(() => { engine.store.run(text, ...args) })
+    return { engine, ...tasks, events, sql, later: (ms: number) => { time += ms } }
+  }
+
+  it.each([[59_000, 0], [61_000, 1]])('starts a queued run that nobody claimed for %i ms, with %i events', async (age, expected) => {
+    const { engine, brief, events, sql, later } = await setup()
+    sql(`update run set state='stopped'`)
+    engine.start()
+    sql(`update run set state='queued'`)
+    later(age)
+    engine.check()
+    engine.check()
+    await until('done', () => stateOf(engine, brief.taskId) === 'done')
+    expect(events('check.queued_run')).toBe(expected)
+    await engine.close()
+  })
+
+  it('queues a waiting task whose inputs are done', async () => {
+    const { engine, compare, brief, events, sql } = await setup()
+    sql(`delete from run`)
+    sql(`update task set state='done' where id=?`, compare.taskId)
+    engine.start()
+    engine.check()
+    engine.check()
+    await until('done', () => stateOf(engine, brief.taskId) === 'done')
+    engine.check()
+    expect(events('check.waiting_task')).toBe(1)
+    await engine.close()
+  })
+
+  it('puts a run without a process back in the queue', async () => {
+    const { engine, compare, brief, events, sql } = await setup()
+    sql(`update run set state='stopped'`)
+    engine.start()
+    sql(`update run set state='working', boot_id='gone', claims=1`)
+    sql(`update task set state='working' where id=?`, compare.taskId)
+    engine.check()
+    engine.check()
+    await until('done', () => stateOf(engine, brief.taskId) === 'done')
+    expect(events('check.lost_run')).toBe(1)
+    await engine.close()
+  })
+
+  it('reports a question older than a day once', async () => {
+    let time = Date.now()
+    const engine = engineIn(tempDir(), () => time)
+    seedChain(engine, 'ask hand_in')
+    const events = () => engine.eventsSince(0).filter(e => e.type === 'check.old_question').length
+    engine.start()
+    await until('asked', () => engine.openQuestions().length === 1)
+    engine.check()
+    expect(events()).toBe(0)
+    time += 24 * HOUR
+    engine.check()
+    engine.check()
+    expect(events()).toBe(1)
+    await engine.close()
+  })
+})
+
+describe('the upper bound of the input', () => {
+  it('is never below the bytes of the text, for any script', () => {
+    for (const text of ['plain', 'é'.repeat(50), '漢字'.repeat(50), '👩‍👩‍👧'.repeat(20), '\n\t"\\'.repeat(30)]) {
+      expect(inputUpperBound('m', [{ role: 'user', content: text }], [], { max_tokens: 1 })).toBeGreaterThan(Buffer.byteLength(text))
+    }
+  })
+})
