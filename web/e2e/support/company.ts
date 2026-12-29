@@ -1,11 +1,12 @@
 // What a test does with the real program: keys, a project, a message.
 import { expect, type Page } from '@playwright/test'
-import type { KeyName, KeysAnswer, NewProjectAnswer } from '../../../server/src/api-types.ts'
+import type { KeyName, KeysAnswer, ModelsAnswer, NewProjectAnswer, NewProviderAnswer } from '../../../server/src/api-types.ts'
+import { GLM, ZAI } from '../../../server/test/support/models.ts'
 import type { Site } from './site.ts'
 import { api, signIn } from './test.ts'
 
 /** Invented, and unlike anything else on a page, so that a search for them finds only them. */
-export const KEYS: Record<KeyName, string> = { zai: 'planted-zai-3f9d1c77a0', tavily: 'planted-tavily-84be0252' }
+export const KEYS: Record<KeyName | 'zai', string> = { zai: 'planted-zai-3f9d1c77a0', tavily: 'planted-tavily-84be0252' }
 
 /** Sends something over the API, from the page itself, as the app does. */
 export const send = <T>(page: Page, url: string, body: object = {}): Promise<T> => page.evaluate(async ([to, json]) => {
@@ -15,7 +16,18 @@ export const send = <T>(page: Page, url: string, body: object = {}): Promise<T> 
   return res.json()
 }, [url, JSON.stringify(body)]) as Promise<T>
 
-export const saveKeys = async (page: Page): Promise<void> => { for (const [name, key] of Object.entries(KEYS)) await send(page, `/api/keys/${name}`, { key }) }
+export const theModels = (page: Page) => api<ModelsAnswer>(page, '/api/models')
+/** z.ai with GLM-5.4, unless there is a provider already. */
+export async function saveProvider(page: Page): Promise<void> {
+  if ((await theModels(page)).providers.length === 0) await send<NewProviderAnswer>(page, '/api/providers', { provider: ZAI, key: KEYS.zai, model: GLM })
+}
+export async function testModel(page: Page): Promise<void> { await send(page, `/api/models/${(await theModels(page)).models[0]!.id}/test`) }
+/** The key of the first provider. */
+export async function removeModelKey(page: Page): Promise<void> { await send(page, `/api/providers/${(await theModels(page)).providers[0]!.id}/key/remove`) }
+export async function saveKeys(page: Page): Promise<void> {
+  await saveProvider(page)
+  await send(page, '/api/keys/tavily', { key: KEYS.tavily })
+}
 export const makeProject = async (page: Page, name = 'Landing page', goal = 'A landing page that says what Corpo does'): Promise<string> =>
   (await send<NewProjectAnswer>(page, '/api/projects', { name, goal })).projectId
 export const useTavily = (page: Page) => send(page, '/api/plugins/web-search/service', { service: 'tavily' })

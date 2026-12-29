@@ -4,8 +4,10 @@ import type {
 } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
-import { used } from '../engine/limits.ts'
+import { measuredInTask, used } from '../engine/limits.ts'
 import { getTask, type Task } from '../engine/state.ts'
+import { MODEL_OF_AGENT } from '../models/store.ts'
+import { unpricedAgent } from './settings.ts'
 import { lineOf, stepsOf } from './steps.ts'
 
 /** SQLite has no yes and no. */
@@ -25,7 +27,7 @@ export function pages(engine: Engine) {
     if (!row) throw missing('project')
     return row
   }
-  const agentOf = (id: string): AgentInfo => store.get<AgentInfo>('select id, name, model from agent where id=?', id)!
+  const agentOf = (id: string): AgentInfo => store.get<AgentInfo>(`select a.id, a.name, ${MODEL_OF_AGENT} model from agent a where a.id=?`, id)!
   const taskIn = (threadId: string) => store.get<Task & { created_at: number; updated_at: number }>('select * from task where thread_id=?', threadId)
 
   function taskInfo(t: Task & { created_at: number; updated_at: number }): TaskInfo {
@@ -36,7 +38,7 @@ export function pages(engine: Engine) {
       waitsFor: store.all<{ taskId: string; threadId: string; title: string; state: TaskState; arrived: number }>(
         `select f.id taskId, f.thread_id threadId, f.title, f.state, i.arrived_at is not null arrived
          from task_input i join task f on f.id=i.from_task_id where i.task_id=? and i.file_version_id is null order by i.rowid`, t.id).map(w => ({ ...w, arrived: w.arrived === 1 })),
-      used: { ms, tokens, costMicros: micros },
+      used: { ms, tokens, costMicros: micros, measured: measuredInTask(store, t.id, unpricedAgent(store, t.agent_id)) },
       limit: { ms: t.limit_ms, tokens: t.limit_tokens, costMicros: t.limit_micros },
       runningSince: run && engine.isLive(run.id) ? run.marked_at : null,
       createdAt: t.created_at, updatedAt: t.updated_at,

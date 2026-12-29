@@ -146,7 +146,7 @@ test('every number of the spend is the one of the API, with what is held apart',
   await expect(page.locator('[data-name="Web search"]')).toHaveText(/Searches\s*1\s*0 pages read/)
   // SearXNG costs no credits, so there is no line for them.
   await expect(page.locator('[data-name="Credits at Tavily"]')).toHaveCount(0)
-  for (const [name, price] of [['Text in', '$1.40'], ['Text in, from the cache', '$0.26'], ['Text out', '$4.40']]) await expect(page.locator(`[data-price] [data-name="${name}"]`)).toHaveText(new RegExp(`^${name}\\s*\\${price}\\s*for a million tokens$`))
+  await expect(page.locator('[data-price]')).toHaveText('Reads 1M tokens at once. For a million tokens: $1.40 in, $4.40 out.')
   const { today: used } = await api<LimitsAnswer>(page, '/api/limits')
   expect(used.spentMicros).toBe(today.settledMicros + today.reservedMicros)
   await page.goto('/settings/limits')

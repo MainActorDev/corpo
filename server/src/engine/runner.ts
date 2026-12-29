@@ -1,14 +1,14 @@
 import { runLoop, type LoopTool, type Provider, type ProviderMessage, type ProviderResponse, type ProviderTool } from '@mainactordev/steward'
 import { isStorageError, type Store } from '../db/store.ts'
 import type { FileStore } from '../files.ts'
-import type { Effort } from '../models/catalog.ts'
+import type { ModelAnswer } from '../models/connect.ts'
 import { isUnbilled, ModelRefusal, NotReached } from '../models/refusal.ts'
 import { mayUse } from '../plugins/access.ts'
 import type { Plugin } from '../plugins/plugin.ts'
 import { coordinatorTools, isLost, isRouting } from './coordinator.ts'
-import { finishWord, problemOfFailure, problemOfFinish, SETTINGS, type Problem } from './failures.ts'
+import { finishWord, problemOfFailure, problemOfFinish, type Problem } from './failures.ts'
 import { CUT_ANSWER, deliverPosts, prepareHistory, readHistory, saveStep, type NoStart } from './history.ts'
-import { getLimits, inputBound, keepOpenCalls, release, remainingMs, reserve, settle, type LimitName, type Price } from './limits.ts'
+import { getLimits, inputBound, keepOpenCalls, release, remainingMs, reserve, settle, type LimitName } from './limits.ts'
 import { askAboutProblem } from './questions.ts'
 import { claimRun, isOwn, mustOwn, nextQueued, putBack, type Claim } from './queue.ts'
 import { getTask } from './state.ts'
@@ -19,12 +19,10 @@ export interface RunnerOptions {
   files: FileStore
   bootId: string
   /**
-   * The model service for a model name, or undefined when none is set up. Asked before every call, so a new key works at once.
+   * The model that this agent thinks with now, or why there is none. Asked before every call, so a change counts at once.
    * Its own repeats must be off: every repeat needs its own reservation.
    */
-  providerFor(model: string, effort: Effort): Provider | undefined
-  /** Undefined for a model without a known price; it is then not called. */
-  priceOf(model: string): Price | undefined
+  modelFor(agentId: string, routing: boolean): ModelAnswer
   plugins: readonly Plugin[]
   /** The waits before the second and the third try of a failed model call. */
   retryDelaysMs: readonly number[]
@@ -163,16 +161,13 @@ export class Runner {
   async #attempt(claim: Claim, stop: AbortController, start: { history: ProviderMessage[]; userMessage: string }): Promise<Problem | undefined> {
     const { store, files } = this.#o
     const task = getTask(store, claim.taskId)
-    const agent = store.get<{ prompt: string; model: string; max_output_tokens: number | null }>('select * from agent where id=?', task.agent_id)!
-    const maxOutput = agent.max_output_tokens
+    const agent = store.get<{ prompt: string; max_output_tokens: number | null }>('select * from agent where id=?', task.agent_id)!
+    const longest = agent.max_output_tokens
     const routing = isRouting(store, task.id)
-    const effort: Effort = routing ? 'low' : 'high'
-    const service = () => this.#o.providerFor(agent.model, effort)
-    const noModel: Problem = { reason: 'no_model', text: `No model is set up on this server yet, so the agent could not work. Add the key of the model under ${SETTINGS}, then choose "Try again".` }
-    if (!service()) return noModel
-    const price = this.#o.priceOf(agent.model)
-    if (!price) return { reason: 'config', text: `The model ${agent.model} has no known price, so it was not called.` }
-    if (!maxOutput || maxOutput > MAX_OUTPUT_TOKENS) return { reason: 'config', text: 'This agent has no usable maximum answer length, so its model was not called.' }
+    const service = () => this.#o.modelFor(task.agent_id, routing)
+    const first = service()
+    if ('none' in first) return { reason: 'no_model', text: first.none }
+    if (!longest || longest > MAX_OUTPUT_TOKENS) return { reason: 'config', text: 'This agent has no usable maximum answer length, so its model was not called.' }
 
     let problem: Problem | undefined
     let storageError: unknown
@@ -223,10 +218,9 @@ export class Runner {
       return tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
     }
     refreshTools()
-    const params = { max_tokens: maxOutput }
 
     const provider: Provider = {
-      model: agent.model,
+      model: first.model,
       complete: async (messages, _tools, opts) => {
         if (routing && isLost(store, task.id)) {
           problem = { reason: 'routing', text: NO_START.routing }
@@ -238,19 +232,21 @@ export class Runner {
           await new Promise(resolve => setImmediate(resolve))
           opts.signal?.throwIfAborted()
           const model = guard(service)
-          if (!model) {
-            problem = noModel
+          if ('none' in model) {
+            problem = { reason: 'no_model', text: model.none }
             throw new Error('no model')
           }
-          const input = inputBound(store, task.id, agent.model, messages, toolDefs, { ...params, reasoning_effort: effort, thinking: { type: 'enabled', clear_thinking: true } })
-          const reservation = guard(() => store.write(() => reserve(store, claim, { model: agent.model, price, maxOutput, input })))
+          const { price, who } = model
+          const maxOutput = Math.min(longest, model.maxOutputTokens)
+          const input = inputBound(store, task.id, model.model, messages, toolDefs, model.fields(maxOutput), model.id, model.hiddenTokens)
+          const reservation = guard(() => store.write(() => reserve(store, claim, { model: model.model, modelId: model.id, price, maxOutput, input })))
           if (!reservation.ok) {
             problem = { reason: reservation.limit, text: LIMIT_TEXT[reservation.limit], detail: { limit: reservation.limit, day: reservation.day, dayLimit: reservation.dayLimit } }
             throw new Error('limit reached')
           }
           let res: ProviderResponse
           try {
-            res = await until(model.complete(messages, toolDefs, opts), opts.signal)
+            res = await until(model.provider.complete(messages, toolDefs, { ...opts, params: { max_tokens: maxOutput } }), opts.signal)
           } catch (e) {
             const { retryable, status } = e as { retryable?: unknown; status?: unknown }
             guard(() => store.write(() => {
@@ -261,7 +257,7 @@ export class Runner {
             if (opts.signal?.aborted) throw e
             const delay = this.#o.retryDelaysMs[attempt]
             if (retryable !== true || delay === undefined) {
-              problem = problemOfFailure(e, attempt + 1)
+              problem = problemOfFailure(e, attempt + 1, who)
               throw e
             }
             await wait(Math.max(delay, e instanceof ModelRefusal ? e.retryAfterMs : 0), opts.signal)
@@ -272,7 +268,7 @@ export class Runner {
             mustOwn(store, claim)
             settle(store, claim, reservation.spendId, res.usage, price)
             store.run('update spend set finish=? where id=?', finishWord(res.finishReason), reservation.spendId)
-            problem = problemOfFinish(res.finishReason)
+            problem = problemOfFinish(res.finishReason, who)
             if (problem) return res
             // Nothing from an answer that was cut is run: its last call can be half of what the agent meant.
             const message: ProviderMessage = res.finishReason === 'length'
@@ -289,7 +285,7 @@ export class Runner {
 
     try {
       await runLoop(`${agent.prompt}\n\n${GUIDE}`, start.userMessage, {
-        provider, tools, params, history: start.history, signal: stop.signal,
+        provider, tools, history: start.history, signal: stop.signal,
         // The limits are ours, checked before every call. Steward only cuts a call that outlasts the run's time.
         budget: { maxHops: Number.MAX_SAFE_INTEGER, maxTokens: Number.MAX_SAFE_INTEGER, wallMs: Math.max(1, remainingMs(store, claim.taskId)) },
         onTool: e => {

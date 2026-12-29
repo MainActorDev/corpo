@@ -17,14 +17,17 @@ export async function closeFakes(): Promise<void> {
     await new Promise(done => s.close(done))
   }
   servers.clear()
+  led.clear()
 }
 
+/** For stand-ins in other files. */
+export const listenTo = (listener: RequestListener): Promise<number> => listen(createServer(listener))
 async function listen(server: Server): Promise<number> {
   servers.add(server)
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   return (server.address() as AddressInfo).port
 }
-const bodyOf = async (req: IncomingMessage): Promise<string> => {
+export const bodyOf = async (req: IncomingMessage): Promise<string> => {
   let text = ''
   for await (const part of req.setEncoding('utf8')) text += part
   return text
@@ -33,65 +36,111 @@ const json = (res: ServerResponse, status: number, body: unknown, headers: Recor
   res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body))
 }
 
-// z.ai
+/** Where calls to a real address go in a test. Everything else that is not on this machine is refused. */
+const led = new Map<string, string>()
+export const lead = (from: string, to: string): void => { led.set(from, to) }
+const realFetch = globalThis.fetch
+globalThis.fetch = (input, init) => {
+  const url = String(input)
+  for (const [from, to] of led) if (url.startsWith(`${from}/`)) return realFetch(to + url.slice(from.length), init)
+  if (!/^http:\/\/(127\.0\.0\.1|localhost|\[::1\]|no-such-name\.invalid)[:/]/.test(url)) return Promise.reject(new TypeError(`A test tried to reach ${new URL(url).origin}`))
+  return realFetch(input, init)
+}
+
+// AI providers. Each stand-in is as strict as the real service, and gives every request to the script in one shape.
 
 export interface ModelRequest { model: string; messages: ProviderMessage[]; tools?: ProviderTool[]; [field: string]: unknown }
 export interface Say {
   text?: string
   thinking?: string
   calls?: { id?: string; name: string; args: object | string }[]
+  /** In the words of the OpenAI format. The other stand-in translates the known ones. */
   finish?: string | null
-  /** Null leaves the numbers out. */
-  usage?: { in: number; cached?: number; out: number } | null
-  /** Closes the connection in the middle: "clean" without an error, "hard" with one. */
-  cut?: 'clean' | 'hard'
+  /** `in` is all of the input. Null leaves the numbers out. */
+  usage?: { in: number; cached?: number; written?: number; out: number } | null
+  /** Closes the connection in the middle: "clean" without an error, "hard" with one. "error" says that something failed. */
+  cut?: 'clean' | 'hard' | 'error'
 }
-export type Reply = Say | { status: number; code?: string; text?: string; retryAfter?: number; location?: string }
+export interface Refused { status: number; code?: string; type?: string; text?: string; retryAfter?: number; location?: string; html?: string }
+export type Reply = Say | Refused
+export type Script = (request: ModelRequest, n: number) => Reply | Promise<Reply>
+
+export const pieces = (text: string) => text.match(/[\s\S]{1,40}/g) ?? []
+export const jsonOf = (args: object | string) => typeof args === 'string' ? args : JSON.stringify(args)
+export const half = (s: Say, all: string[]) => s.cut ? all.slice(0, Math.ceil(all.length / 2)) : all
 
 /** Sends an answer in small pieces, the arguments of a tool call too. */
-async function stream(res: ServerResponse, s: Say): Promise<void> {
+async function streamOpenAI(res: ServerResponse, s: Say): Promise<void> {
   res.writeHead(200, { 'content-type': 'text/event-stream' })
   const send = async (delta: object, rest: object = {}) => {
     res.write(`data: ${JSON.stringify({ id: 'x', choices: [{ index: 0, delta, ...rest }] })}\n\n`)
     await new Promise(r => setImmediate(r))
   }
-  const pieces = (text: string) => text.match(/[\s\S]{1,40}/g) ?? []
   await send({ role: 'assistant' })
   for (const p of pieces(s.thinking ?? 'I think about it.')) await send({ reasoning_content: p })
   for (const p of pieces(s.text ?? '')) await send({ content: p })
   for (const [index, c] of (s.calls ?? []).entries()) {
     await send({ tool_calls: [{ index, id: c.id ?? `call_${index}`, type: 'function', function: { name: c.name, arguments: '' } }] })
-    const args = typeof c.args === 'string' ? c.args : JSON.stringify(c.args)
-    const all = pieces(args)
-    for (const p of s.cut ? all.slice(0, Math.ceil(all.length / 2)) : all) await send({ tool_calls: [{ index, function: { arguments: p } }] })
+    for (const p of half(s, pieces(jsonOf(c.args)))) await send({ tool_calls: [{ index, function: { arguments: p } }] })
   }
   if (s.cut === 'hard') { res.destroy(); return }
   if (s.cut === 'clean') { res.end(); return }
+  if (s.cut === 'error') { res.end(`data: ${JSON.stringify({ error: { message: 'busy' }, choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`); return }
   await send({}, { finish_reason: s.finish === undefined ? s.calls?.length ? 'tool_calls' : 'stop' : s.finish })
   const u = s.usage === undefined ? { in: 1000, cached: 0, out: 100 } : s.usage
-  if (u) res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: u.in, completion_tokens: u.out, prompt_tokens_details: { cached_tokens: u.cached ?? 0 } } })}\n\n`)
+  if (u) res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: u.in, completion_tokens: u.out, prompt_tokens_details: { cached_tokens: u.cached ?? 0, ...('written' in u ? { cache_write_tokens: u.written } : {}) } } })}\n\n`)
   res.end('data: [DONE]\n\n')
 }
 
-/** `answer` gets the request and its number, from 0. */
-export async function fakeZai(answer: (request: ModelRequest, n: number) => Reply | Promise<Reply>) {
+export const refuse = (req: IncomingMessage, res: ServerResponse, reply: Refused) => {
+  const headers = { ...(reply.retryAfter ? { 'retry-after': String(reply.retryAfter) } : {}), ...(reply.location ? { location: reply.location } : {}) }
+  if (reply.html !== undefined) return void res.writeHead(reply.status, { 'content-type': 'text/html' }).end(reply.html)
+  // A real service may repeat the key in its error, so this one always does.
+  const message = `${reply.text ?? 'no'} ${req.headers.authorization ?? ''}${req.headers['x-api-key'] ?? ''}`
+  json(res, reply.status, { type: 'error', error: { code: reply.code ?? '1', type: reply.type ?? 'some_error', message, ...(reply.type === 'rate_limit_error' && reply.code ? { details: { error_code: reply.code } } : {}) } }, headers)
+}
+
+/** The test of a model. It is answered from `state.ping` and is not part of the script. */
+export const isPing = (r: ModelRequest): boolean => r.messages[1]?.content === 'Call the tool "ping" now.'
+export const pong: Say = { calls: [{ name: 'ping', args: {} }], usage: { in: 80, out: 10 } }
+
+/** The kinds of service that speak the OpenAI format, by what they turn down. */
+export const KINDS = {
+  /** Like z.ai: takes everything. */
+  zai: () => undefined,
+  openai: body => body.max_tokens !== undefined ? { status: 400, text: "Unsupported parameter: 'max_tokens' is not supported. Use 'max_completion_tokens' instead." } : undefined,
+  noStreamOptions: body => body.stream_options !== undefined ? { status: 400, text: 'Unknown field stream_options' } : undefined,
+  noUsage: () => undefined,
+  noTools: body => body.tools !== undefined ? { status: 400, text: 'tools are not supported' } : undefined,
+  local: (_body, headers) => headers.authorization !== undefined || headers['x-api-key'] !== undefined ? { status: 400, text: 'no key is needed here' } : undefined,
+} satisfies Record<string, (body: ModelRequest, headers: IncomingMessage['headers']) => Refused | undefined>
+export type Kind = keyof typeof KINDS
+
+/** `answer` gets the request and its number, from 0. Requests that the kind turns down are only in `all`. */
+export async function fakeOpenAI(answer: Script, kind: Kind = 'zai') {
   const requests: ModelRequest[] = []
+  const all: ModelRequest[] = []
   const headers: IncomingMessage['headers'][] = []
-  const state = { modelsStatus: 200 }
+  const state = { ping: pong as Reply }
+  const pings: ModelRequest[] = []
+  const path = kind === 'zai' ? '/v4' : '/v1'
   const port = await listen(createServer(async (req, res) => {
-    if (req.method === 'GET' && req.url === '/v4/models') { headers.push(req.headers); return json(res, state.modelsStatus, { error: { message: `bad key ${req.headers.authorization}` } }) }
-    if (req.method !== 'POST' || req.url !== '/v4/chat/completions') return json(res, 404, {})
+    if (req.method !== 'POST' || req.url !== `${path}/chat/completions`) return refuse(req, res, { status: 404, html: '404 page not found' })
     const request = JSON.parse(await bodyOf(req)) as ModelRequest
     headers.push(req.headers)
-    requests.push(request)
-    const reply = await answer(request, requests.length - 1)
-    // A real service may repeat the key in its error, so this one always does.
-    if ('status' in reply) return json(res, reply.status, { error: { code: reply.code ?? '1', message: `${reply.text ?? 'no'} ${req.headers.authorization}` } }, { ...(reply.retryAfter ? { 'retry-after': String(reply.retryAfter) } : {}), ...(reply.location ? { location: reply.location } : {}) })
-    await stream(res, reply)
+    all.push(request)
+    const no = KINDS[kind](request, req.headers)
+    if (no) return refuse(req, res, no)
+    const test = isPing(request)
+    ;(test ? pings : requests).push(request)
+    const reply = test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
+    if ('status' in reply) return refuse(req, res, reply)
+    await streamOpenAI(res, kind === 'noUsage' ? { ...reply, usage: null } : reply)
   }))
-  return { baseUrl: `http://127.0.0.1:${port}/v4`, modelsUrl: `http://127.0.0.1:${port}/v4/models`, requests, headers, state }
+  return { baseUrl: `http://127.0.0.1:${port}${path}`, requests, pings, all, headers, state }
 }
-export type FakeZai = Awaited<ReturnType<typeof fakeZai>>
+export const fakeZai = (answer: Script) => fakeOpenAI(answer)
+export type FakeZai = Awaited<ReturnType<typeof fakeOpenAI>>
 
 export type Role = 'coordinator' | 'researcher' | 'manager'
 export const roleOf = (r: ModelRequest): Role => {

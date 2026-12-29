@@ -1,4 +1,4 @@
-export type OwnerErrorCode = 'not_found' | 'already_answered' | 'bad_input' | 'request_id_used'
+export type OwnerErrorCode = 'not_found' | 'already_answered' | 'bad_input' | 'request_id_used' | 'in_use'
 
 /** The owner asked for something that cannot be done. The message is plain English and may be shown. */
 export class OwnerError extends Error {

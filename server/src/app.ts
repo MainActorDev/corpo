@@ -9,8 +9,10 @@ import { guard } from './http/guard.ts'
 import { LiveStreams, type LiveOptions } from './http/live.ts'
 import { answerOf, Problem, toProblem } from './http/problem.ts'
 import { accountRoutes, workRoutes } from './http/routes.ts'
+import { modelRoutes } from './http/models.ts'
 import { settingsRoutes } from './http/settings.ts'
 import { openKeys, type Keys } from './keys.ts'
+import { openModels, type Models } from './models/store.ts'
 import { openSearchChoice, type SearchChoice } from './plugins/web/service.ts'
 import type { Vault } from './secrets.ts'
 
@@ -20,6 +22,7 @@ export interface AppOptions {
   vault: Vault
   /** Left out, the saved keys are used with the real services. */
   keys?: Keys
+  models?: Models
   search?: SearchChoice
   /** The built web app. Without it only the API answers. */
   webDir?: string
@@ -47,7 +50,7 @@ const whereFrom = (e: unknown) => e instanceof Error
   ? { name: e.name, code: (e as { code?: unknown }).code, at: (e.stack ?? '').split('\n').filter(l => /^\s+at /.test(l)).slice(0, 5).map(l => l.trim()) }
   : { name: typeof e }
 
-export async function buildApp({ config, engine, vault, keys = openKeys(engine.store, vault), search = openSearchChoice(engine.store, config.searxng), webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, engine, vault, keys = openKeys(engine.store, vault), models = openModels(engine.store, vault), search = openSearchChoice(engine.store, config.searxng), webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger,
     // Fastify's own lines hold the whole address and error text. Ours, below, hold the pattern of the route.
@@ -85,7 +88,8 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   const parts = { config, engine, vault, live, headers: HEADERS }
   accountRoutes(app, parts)
   workRoutes(app, parts)
-  settingsRoutes(app, engine, keys, search)
+  settingsRoutes(app, engine, keys, search, models)
+  modelRoutes(app, engine, models)
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })

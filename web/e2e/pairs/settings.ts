@@ -2,7 +2,7 @@
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { makeProject, saveKeys, say, send } from '../support/company.ts'
+import { makeProject, saveKeys, say, send, testModel } from '../support/company.ts'
 import { SECOND } from '../support/outside.ts'
 import { LAPTOP, PHONE, expect, signIn, test, untilState } from '../support/test.ts'
 
@@ -32,9 +32,9 @@ for (const [size, viewport] of [['1440', LAPTOP], ['390', PHONE]] as const) {
     await signIn(page, site)
     await page.locator('[data-add-key]').waitFor()
     await all('first-step')
-    await page.goto('/settings/secrets')
-    await page.locator('[data-key-form]').waitFor()
-    await all('secrets-empty')
+    await page.goto('/settings/models')
+    await page.locator('[data-form=new]').waitFor()
+    await all('models-empty')
     await saveKeys(page)
     const project = await makeProject(page)
     await page.goto(`/projects/${project}`)
@@ -44,7 +44,7 @@ for (const [size, viewport] of [['1440', LAPTOP], ['390', PHONE]] as const) {
     await untilState(page, SECOND, 'needs_you')
     await page.waitForTimeout(500)
     await all('chat')
-    await send(page, '/api/keys/zai/test')
+    await testModel(page)
     await send(page, '/api/keys/tavily/test')
     const other = await browser.newPage({ baseURL: site.origin, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 Version/19.0 Mobile/15E148 Safari/604.1' })
     await signIn(other, site)

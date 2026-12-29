@@ -2,11 +2,13 @@
 // a text too long to be sent whole, and a question that the engine asks.
 import { join } from 'node:path'
 import { readConfig } from '../../../server/src/config.ts'
-import { saveDemoKey } from '../../../server/demo/key.ts'
+import { saveDemoModel } from '../../../server/demo/model.ts'
+import { connect, type ModelInUse } from '../../../server/src/models/connect.ts'
 import type { Engine } from '../../../server/src/engine/engine.ts'
-import { serve, type ServerParts } from '../../../server/src/server.ts'
+import type { Models } from '../../../server/src/models/store.ts'
+import { serve } from '../../../server/src/server.ts'
 
-type Provider = NonNullable<ReturnType<NonNullable<ServerParts['providerFor']>>>
+type Provider = ModelInUse['provider']
 type ProviderMessage = Awaited<ReturnType<Provider['complete']>>['message']
 
 const EVIL = `<!doctype html>
@@ -51,21 +53,34 @@ const model: Provider = {
 function seed(engine: Engine): void {
   if (engine.store.get('select 1 from project')) return
   const project = engine.createProject('Odd <b>cases</b>')
-  const agent = (name: string, on: string) => engine.createAgent({ name, prompt: 'Write.', model: on, maxOutputTokens: 4000 })
+  const agent = (name: string) => engine.createAgent({ name, prompt: 'Write.', model: '', maxOutputTokens: 4000 })
   engine.createTasks(project, [
-    { key: 'files', agentId: agent('Release Helper', 'odd-script'), title: 'Write strange files', instructions: 'Write files with <script>alert(1)</script> in them.' },
-    { key: 'none', agentId: agent('Night Watch', 'no-such-model'), title: 'Work without a model', instructions: 'There is no model for this one.' },
+    { key: 'files', agentId: agent('Release Helper'), title: 'Write strange files', instructions: 'Write files with <script>alert(1)</script> in them.' },
+    { key: 'none', agentId: agent('Night Watch'), title: 'Work without a model', instructions: 'There is no model for this one.' },
   ])
+}
+
+/** The provider of one agent has no key any more, so that one cannot work. */
+function withoutModel(engine: Engine, models: Models): void {
+  if (models.providers().length > 1) return
+  const watch = engine.store.get<{ id: string }>(`select id from agent where name='Night Watch'`)!.id
+  engine.store.write(() => {
+    const { providerId, modelId } = models.addProvider({ name: 'Far away', format: 'anthropic', address: 'http://localhost:9', keyHeader: 'x-api-key' }, 'odd-key-1', {
+      model: 'far-1', name: 'Far 1', contextTokens: 100_000, maxOutputTokens: 8000, price: null, effort: null, extra: '{}', promptCache: false,
+    })
+    models.choose(watch, modelId)
+    models.removeKey(providerId)
+  })
 }
 
 const dataDir = process.env.CORPO_DEMO_DIR!
 const keyFile = join(dataDir, 'master.key')
 await serve({
   config: { ...readConfig(process.env), dataDir, keyFile },
-  providerFor: name => name === 'odd-script' ? model : undefined,
-  priceOf: name => name === 'odd-script' ? { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 } : undefined,
-  prepare: engine => {
+  connect: (p, m, key, effort) => ({ ...connect(p, m, key, effort), provider: model }),
+  prepare: (engine, models) => {
     seed(engine)
-    saveDemoKey(engine, keyFile)
+    saveDemoModel(engine, models, 'odd-script', { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 })
+    withoutModel(engine, models)
   },
 })

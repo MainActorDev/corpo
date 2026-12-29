@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { PostsAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openCompany, type Company } from './support/company.ts'
 import type { CompanyPlan } from './support/company-worker.ts'
-import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, page, plays, roleOf, type ModelRequest, type Reply } from './support/fakes.ts'
+import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, page, plays, roleOf, type ModelRequest, type Reply, type Script } from './support/fakes.ts'
+import { fakeAnthropic } from './support/anthropic.ts'
+import { anthropicAt, CLAUDE } from './support/models.ts'
 import { checkHistory } from './support/model.ts'
 import { peek, tempDir, until } from './support/setup.ts'
 
@@ -219,20 +221,44 @@ describe('an invalid decision', () => {
   })
 })
 
-describe('the whole story', () => {
+/** Who thinks with what. The last one changes the format from one agent to the next, in the same project. */
+const MIXES = ['the OpenAI format', 'the Anthropic format', 'one agent on each'] as const
+async function services(mix: typeof MIXES[number], script: Script) {
+  const answer: Script = (r, n) => { checkHistory(r.messages); return script(r, n) }
+  const zai = await fakeZai(answer)
+  const claude = await fakeAnthropic(answer)
+  const provider = { provider: anthropicAt(claude.baseUrl), key: 'planted-claude-key', model: CLAUDE }
+  return {
+    zai, claude,
+    options: mix === 'the Anthropic format' ? { zai, brain: provider } : { zai },
+    choose(c: Company) {
+      if (mix !== 'one agent on each') return
+      c.store.write(() => c.models.choose(c.researcher, c.models.addProvider(provider.provider, provider.key, provider.model).modelId))
+    },
+    /** Each service got only what was meant for it, and never a request that it would turn down. */
+    check() {
+      const roles = (f: { requests: ModelRequest[] }) => [...new Set(f.requests.map(roleOf))].sort()
+      expect([roles(zai), roles(claude), claude.wrong]).toEqual(mix === 'the OpenAI format' ? [['coordinator', 'manager', 'researcher'], [], []]
+        : mix === 'the Anthropic format' ? [[], ['coordinator', 'manager', 'researcher'], []] : [['coordinator', 'manager'], ['researcher'], []])
+    },
+  }
+}
+
+describe.each(MIXES)('the whole story with %s', mix => {
   const STORY = plays({
     coordinator: [opens(thread('Researcher', 'Compare tools'), thread('Product Manager', 'Write the brief', ['Compare tools']))],
-    researcher: [call('web_search', { query: 'landing page tools' }), call('web_read', { url: 'https://tools.example/list' }), call('write_file', { path: 'docs/comparison.md', content: 'See https://tools.example/list' }), call('hand_in')],
+    researcher: [{ calls: [{ name: 'web_search', args: { query: 'landing page tools' } }, { name: 'list_files', args: {} }] }, call('web_read', { url: 'https://tools.example/list' }), call('write_file', { path: 'docs/comparison.md', content: 'See https://tools.example/list' }), call('hand_in')],
     manager: [call('read_file', { path: 'docs/comparison.md' }), call('ask_owner', { question: 'For whom?', choices: ['Everyone', 'Developers'] }), r => call('write_file', { path: 'docs/brief.md', content: r.messages.at(-1)!.content! }), call('hand_in')],
   })
   const found = [{ title: 'Tools', url: 'https://tools.example/list', content: 'A list of tools.' }]
 
   it('goes from a question to a brief', async () => {
-    const zai = await fakeZai(STORY)
+    const s = await services(mix, STORY)
     const tavily = await fakeTavily(() => found)
     const web = await fakeWeb({ 'tools.example': page('<h1>Tools</h1><p>One and two.</p>') })
-    const c = await openCompany({ zai, tavily, web })
+    const c = await openCompany({ ...s.options, tavily, web })
     open.add(c)
+    s.choose(c)
     const b = await c.owner()
     const { projectId } = (await b.post('/api/projects', { requestId: 'request-1', name: 'Landing page', goal: 'More users' })).json()
     c.engine.start()
@@ -245,6 +271,7 @@ describe('the whole story', () => {
     expect(web.requests.map(r => r.host + r.url)).toEqual(['tools.example/list'])
     const brief = (await b.get(`/api/files/${posts[3]!.finished!.files[0]!.versionId}`)).body
     expect(brief).toBe('The owner answered your question: Developers')
+    s.check()
   })
 
   // In every run at another place: before and after the decision, in a search, after a page, between hand-in and the next run.
@@ -257,17 +284,18 @@ describe('the whole story', () => {
     ['the researcher hands in', { event: 'task.state', agent: 'researcher', data: { to: 'done' } }],
     ['the manager writes', { event: 'file.saved', agent: 'product-manager' }],
   ] as [string, NonNullable<CompanyPlan['kill']>][])('ends the same when the server is killed while %s', async (_name, kill) => {
-    const zai = await fakeZai(r => { checkHistory(r.messages); return STORY(r) })
+    const s = await services(mix, STORY)
     const tavily = await fakeTavily(() => found)
     const dir = tempDir()
     const run = async (plan: Partial<CompanyPlan>) => {
-      const child = spawn(process.execPath, [fileURLToPath(new URL('./support/company-worker.ts', import.meta.url)), dir, JSON.stringify({ zai: zai.baseUrl, tavily: tavily.url, ...plan })], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, [fileURLToPath(new URL('./support/company-worker.ts', import.meta.url)), dir, JSON.stringify({ zai: s.zai.baseUrl, tavily: tavily.url, ...plan })], { stdio: ['ignore', 'pipe', 'pipe'] })
       let output = ''
       for (const s of [child.stdout, child.stderr]) s.on('data', d => { output += d })
       const [code, signal] = await once(child, 'close') as [number | null, string | null]
       return { code, signal, output }
     }
-    const seed = await openCompany({ dir, zai, tavily, account: false })
+    const seed = await openCompany({ ...s.options, dir, tavily, account: false })
+    s.choose(seed)
     const project = seed.engine.createProject('Landing page')
     await seed.close()
 
@@ -289,6 +317,7 @@ describe('the whole story', () => {
       expect(db.all(`select text from post where author='agent' order by rowid`)).toHaveLength(3)
       expect(db.one(`select count(*) from event where type like 'check.%'`)).toBe(0)
       expect(db.one(`select count(*) from spend where state='open'`)).toBe(0)
+      s.check()
     } finally { db.close() }
   })
 })

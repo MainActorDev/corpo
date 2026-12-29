@@ -3,27 +3,46 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { ModelFields } from '../src/api-types.ts'
+import { openDatabase } from '../src/db/open.ts'
+import { Store } from '../src/db/store.ts'
 import { dayOf } from '../src/engine/limits.ts'
-import { savedSettings } from '../trial/keys.ts'
-import { linksOf, MAX_MICROS, runTrial, zoneAtStartOfDay, type TrialOptions } from '../trial/run.ts'
+import { chosenModel, openModels } from '../src/models/store.ts'
+import { openVault } from '../src/secrets.ts'
+import { savedSettings, type ChosenModel } from '../trial/keys.ts'
+import { linksOf, MAX_MICROS, MAX_TOKENS, runTrial, zoneAtStartOfDay, type TrialOptions } from '../trial/run.ts'
 import { TASKS, type TrialTask } from '../trial/tasks.ts'
 import { openSearchChoice } from '../src/plugins/web/service.ts'
 import { openCompany, TAVILY_KEY, ZAI_KEY } from './support/company.ts'
-import { call, closeFakes, fakeSearxng, fakeTavily, fakeZai, plays, roleOf, type ModelRequest, type Reply } from './support/fakes.ts'
+import { call, closeFakes, fakeSearxng, fakeTavily, fakeZai, lead, plays, roleOf, type ModelRequest, type Reply } from './support/fakes.ts'
+import { GLM, PLAIN, ZAI, ZAI_ADDRESS } from './support/models.ts'
+import { oldFolder, OLD_ZAI_KEY } from './support/old.ts'
 import { tempDir } from './support/setup.ts'
 
 afterEach(closeFakes)
 const SERVER = fileURLToPath(new URL('../', import.meta.url))
 const FOUND = 'https://found.example/page'
 
+/** What the owner chose, as the trial reads it from his folder. */
+function chosen(model: ModelFields = GLM): ChosenModel {
+  const db = openDatabase(join(tempDir(), 'x.db'))
+  try {
+    const store = new Store(db, Date.now)
+    const vault = openVault(join(tempDir(), 'master.key'), true)
+    store.write(() => openModels(store, vault).addProvider(ZAI, ZAI_KEY, model))
+    return chosenModel(store, vault)!
+  } finally { db.close() }
+}
 async function trial(answer: (r: ModelRequest) => Reply | Promise<Reply>, options: Partial<TrialOptions> = {}) {
   const zai = await fakeZai(answer)
   const tavily = await fakeTavily(() => [{ title: 'Found', url: FOUND, content: 'x' }])
   const lines: string[] = []
   const dir = tempDir()
+  lead(ZAI_ADDRESS, zai.baseUrl)
   const results = await runTrial({
-    dir, keys: { zai: ZAI_KEY, tavily: TAVILY_KEY }, search: { service: 'tavily', address: 'http://127.0.0.1:9', engines: ['google cse'] }, print: l => lines.push(l), zaiUrl: zai.baseUrl, tavilyUrl: tavily.url,
+    dir, model: chosen(), tavily: TAVILY_KEY, search: { service: 'tavily', address: 'http://127.0.0.1:9', engines: ['google cse'] }, print: l => lines.push(l), tavilyUrl: tavily.url,
     fetchPage: async url => ({ url, kind: 'text', body: 'Text.', cut: false }), ...options,
   })
   return { results, lines, zai, tavily, dir }
@@ -103,6 +122,20 @@ describe('the trial', () => {
     expect(lines.at(-1)).toContain('of at most $2.0000')
   })
 
+  it('stops at its token limit when the model has no price, and shows no amount', async () => {
+    let real = 0
+    const { results, lines } = await trial(r => {
+      real += 1000 + Number(r.max_tokens)
+      return { ...call('list_files'), usage: { in: 1000, out: Number(r.max_tokens) } }
+    }, { model: chosen({ ...PLAIN, price: null }) })
+    expect(results.every(r => !r.done && r.micros === 0)).toBe(true)
+    expect(real).toBeLessThanOrEqual(MAX_TOKENS)
+    expect(real).toBeGreaterThan(MAX_TOKENS * 0.9)
+    expect(results.at(-1)!.note).toBe('the token limit of the trial is reached')
+    expect(lines.join('\n')).not.toContain('$')
+    expect(lines.at(-1)).toContain('of at most 2,000,000 tokens. The cost is not measured, because the model has no price')
+  })
+
   it('counts its day from a zone where the day has just begun', () => {
     for (let hour = 0; hour < 24; hour++) {
       const now = Date.UTC(2026, 11, 29, hour, 59)
@@ -123,32 +156,36 @@ describe('the keys for the trial', () => {
     // Also while the server runs and the newest changes are not in the main file yet.
     const state = () => readdirSync(c.dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => join(f.parentPath, f.name)).sort().map(f => [f, statSync(f).mtimeMs, f.endsWith('.lock') ? '' : readFileSync(f).toString('base64')])
     const before = state()
-    expect(savedSettings(c.config)).toEqual({ keys: { zai: ZAI_KEY, tavily: TAVILY_KEY }, search: { service: 'tavily', address: null } })
+    expect(savedSettings(c.config)).toMatchObject({ model: { key: ZAI_KEY, p: { address: ZAI_ADDRESS }, m: { model: 'glm-5.4' } }, tavily: TAVILY_KEY, search: { service: 'tavily', address: null } })
     expect(state()).toEqual(before)
     await c.close()
     const closed = state()
-    expect(savedSettings(c.config)).toEqual({ keys: { zai: ZAI_KEY, tavily: TAVILY_KEY }, search: { service: 'tavily', address: null } })
+    expect(savedSettings(c.config)).toMatchObject({ model: { key: ZAI_KEY }, tavily: TAVILY_KEY, search: { service: 'tavily', address: null } })
     expect(state()).toEqual(closed)
   })
 
-  it('come with the chosen search service, also from a folder that the new version never opened', async () => {
+  it('come with the chosen search service', async () => {
     const c = await openCompany({ zai: await fakeZai(() => ({ status: 500 })), searxng: await fakeSearxng() })
     const address = 'http://searxng:8080'
     c.store.write(() => openSearchChoice(c.store, c.config.searxng).save('searxng', address))
     expect(savedSettings(c.config).search).toEqual({ service: 'searxng', address })
-    c.store.db.exec('drop table search_service')
-    expect(savedSettings(c.config).search).toEqual({ service: 'tavily', address: null })
-    c.store.write(() => c.keys.remove('tavily'))
-    expect(savedSettings(c.config).search).toEqual({ service: 'searxng', address: null })
     await c.close()
-    expect(savedSettings({ dataDir: tempDir(), keyFile: 'none' })).toEqual({ keys: {}, search: { service: 'searxng', address: null } })
+    expect(savedSettings({ dataDir: tempDir(), keyFile: 'none' })).toEqual({ search: { service: 'searxng', address: null } })
+  })
+
+  it('come from a folder that the new version never opened, and that folder stays old', () => {
+    const { dataDir, keyFile } = oldFolder()
+    expect(savedSettings({ dataDir, keyFile })).toMatchObject({ model: { key: OLD_ZAI_KEY, p: { address: ZAI_ADDRESS, name: 'z.ai' }, m: { model: 'glm-5.4', price_in: 1_400_000 } }, search: { service: 'searxng', address: null } })
+    const db = new Database(join(dataDir, 'corpo.db'), { readonly: true })
+    expect([db.pragma('user_version', { simple: true }), db.prepare('select name from secret').pluck().all()]).toEqual([3, ['zai']])
+    db.close()
   })
 
   it('that are missing end the command with a plain sentence, and nothing is made', () => {
     const dir = tempDir()
     const p = spawnSync(process.execPath, ['trial/main.ts'], { cwd: SERVER, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, CORPO_DATA_DIR: dir } })
     expect([p.status, p.stdout]).toEqual([1, ''])
-    expect(p.stderr).toMatch(/^There is no z\.ai key yet, so nothing was called\. .*Settings, Secrets\.\n$/)
+    expect(p.stderr).toMatch(/^There is no AI model yet, so nothing was called\. .*Settings, AI models\.\n$/)
     expect(readdirSync(dir)).toEqual([])
     expect(existsSync(join(SERVER, '../data-trial'))).toBe(false)
     expect(execFileSync('git', ['check-ignore', 'data-trial/x'], { cwd: join(SERVER, '..'), encoding: 'utf8' })).toBe('data-trial/x\n')

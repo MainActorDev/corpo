@@ -2,8 +2,7 @@
 import type { ProviderMessage, ProviderTool } from '@mainactordev/steward'
 import { afterEach, describe, expect, it } from 'vitest'
 import { inputBound } from '../src/engine/limits.ts'
-import { MODELS } from '../src/models/catalog.ts'
-import { zaiProvider } from '../src/models/zai.ts'
+import { openaiProvider } from '../src/models/openai.ts'
 import { openCompany, ZAI_KEY, type Company } from './support/company.ts'
 import { closeFakes, fakeZai, type ModelRequest, type Reply } from './support/fakes.ts'
 import { checkHistory } from './support/model.ts'
@@ -16,6 +15,7 @@ afterEach(async () => {
   await closeFakes()
 })
 const WRITE: Reply = { calls: [{ name: 'write_file', args: { path: 'docs/a.md', content: 'Text of the file, long enough to come in more than one piece. '.repeat(3) } }] }
+const CALL = { model: 'm', key: 'k', keyHeader: 'bearer', effort: null, extra: {}, answerLimit: 'max_tokens', usageAsked: true } as const
 const HAND_IN: Reply = { calls: [{ name: 'hand_in', args: {} }] }
 
 async function company(answer: Reply[] | ((r: ModelRequest, n: number) => Reply | Promise<Reply>), options: Partial<Parameters<typeof openCompany>[0]> = {}) {
@@ -55,11 +55,6 @@ describe('a call to z.ai', () => {
     expect(JSON.stringify(c.zai.requests)).not.toContain('I think about it')
   })
 
-  it('goes only to the pay-as-you-go address', () => {
-    expect(MODELS.map(m => [m.id, m.baseUrl])).toEqual([['glm-5.4', 'https://api.z.ai/api/paas/v4']])
-    expect(JSON.stringify(MODELS)).not.toContain('coding')
-  })
-
   it('costs what the price list says, to the micro-dollar', async () => {
     const c = await company([{ ...WRITE, usage: { in: 12_345, cached: 10_001, out: 777 } }, { ...HAND_IN, usage: { in: 1, out: 1 } }])
     c.start()
@@ -77,10 +72,10 @@ describe('a call to z.ai', () => {
   })
 
   it.each([
-    ['a wrong key', { status: 401 }, 'key', 'Settings, Secrets', 1],
-    ['a forbidden key', { status: 403 }, 'key', 'Settings, Secrets', 1],
-    ['no credit', { status: 402 }, 'credit', 'Settings, Secrets', 1],
-    ['no credit, as z.ai says it', { status: 429, code: '1113' }, 'credit', 'Settings, Secrets', 1],
+    ['a wrong key', { status: 401 }, 'key', 'Settings, AI models', 1],
+    ['a forbidden key', { status: 403 }, 'key', 'Settings, AI models', 1],
+    ['no credit', { status: 402 }, 'credit', 'Settings, AI models', 1],
+    ['no credit, as z.ai says it', { status: 429, code: '1113' }, 'credit', 'Settings, AI models', 1],
     ['too many requests', { status: 429, code: '1302' }, 'busy', 'too many requests', 3],
     ['a bad request', { status: 400 }, 'provider', 'code 400', 1],
     ['content it will not take', { status: 400, code: '1301' }, 'sensitive', 'sensitive', 1],
@@ -139,14 +134,14 @@ describe('a call to z.ai', () => {
 
   it('ends a call that takes too long', async () => {
     const zai = await fakeZai(() => new Promise(() => {}))
-    const slow = zaiProvider({ model: 'glm-5.4', baseUrl: zai.baseUrl, key: 'k', effort: 'high', timeoutMs: 50 })
+    const slow = openaiProvider({ ...CALL, address: zai.baseUrl, timeoutMs: 50 })
     await expect(slow.complete([{ role: 'user', content: 'x' }], [], { remainingMs: 60_000 })).rejects.toMatchObject({ code: 'PROVIDER_TIMEOUT', retryable: true, status: undefined })
   })
 
   it('does not follow a redirect, which would take the key along', async () => {
     const zai = await fakeZai(() => ({ text: 'never' }))
     const real = await fakeZai(() => ({ status: 307, location: `${zai.baseUrl}/chat/completions` }))
-    const p = zaiProvider({ model: 'm', baseUrl: real.baseUrl, key: 'k', effort: 'low' })
+    const p = openaiProvider({ ...CALL, address: real.baseUrl })
     await expect(p.complete([{ role: 'user', content: 'x' }], [], { remainingMs: 5000 })).rejects.toThrow()
     expect([real.requests.length, zai.requests.length]).toEqual([1, 0])
   })
@@ -203,9 +198,9 @@ describe('the key', () => {
     c.start()
     await c.reaches('needs_you')
     const [q] = c.engine.openQuestions()
-    expect(q).toMatchObject({ reason: 'no_model', text: expect.stringContaining('Settings, Secrets') })
+    expect(q).toMatchObject({ reason: 'no_model', text: expect.stringContaining('Settings, AI models') })
     expect(c.zai.requests).toHaveLength(0)
-    c.store.write(() => c.keys.save('zai', 'first-key-1'))
+    c.saveKey('first-key-1')
     c.engine.answerQuestion(q!.id, 'more')
     await c.reaches('done')
     expect(c.zai.headers[0]!.authorization).toBe('Bearer first-key-1')
@@ -213,8 +208,8 @@ describe('the key', () => {
 
   it('that changes during a run is used from the next call on', async () => {
     const c = await company((_r, n) => {
-      if (n === 0) c.store.write(() => c.keys.save('zai', 'second-key'))
-      if (n === 1) c.store.write(() => c.keys.remove('zai'))
+      if (n === 0) c.saveKey('second-key')
+      if (n === 1) c.store.write(() => c.models.removeKey(c.first().provider))
       return n === 0 ? WRITE : { calls: [{ name: 'list_files', args: {} }] }
     })
     c.start()

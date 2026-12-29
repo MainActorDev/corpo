@@ -8,13 +8,13 @@ import { codeAt, timeStep } from '../../../server/src/accounts/codes.ts'
 
 const SERVER = fileURLToPath(new URL('../../../server/', import.meta.url))
 const HERE = fileURLToPath(new URL('./', import.meta.url))
-/** "demo" is the scripted demo. "odd" has the cases that the demo does not show. "real" is the program the owner starts, with stand-ins for z.ai, Tavily and SearXNG. */
+/** "demo" is the scripted demo. "odd" has the cases that the demo does not show. "real" is the program the owner starts, with stand-ins for z.ai, OpenAI, Anthropic, Tavily and SearXNG. */
 const PROGRAMS = { demo: 'demo/main.ts', odd: join(HERE, 'odd.ts'), real: 'src/main.ts' }
 export type Program = keyof typeof PROGRAMS
 
 export interface Account { name: string; password: string; key: string; backup: string[] }
 /** Where the stand-ins listen, for the program "real". */
-export interface Services { zai: string; tavily: string; searxng: string }
+export interface Services { zai: string; openai: string; anthropic: string; tavily: string; searxng: string }
 
 export class Site {
   readonly dir = mkdtempSync(join(tmpdir(), 'corpo-e2e-'))
@@ -45,7 +45,7 @@ export class Site {
       cwd: SERVER, stdio: ['pipe', 'pipe', 'pipe'],
       env: {
         PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PORT: String(this.#port), CORPO_ORIGIN: this.origin, CORPO_DEMO_PACE: String(this.#pace),
-        CORPO_DEMO_DIR: this.dir, CORPO_DATA_DIR: this.dir, CORPO_E2E_DIR: this.dir, CORPO_E2E_ZAI: this.#services?.zai, CORPO_E2E_TAVILY: this.#services?.tavily, CORPO_E2E_SEARXNG: this.#services?.searxng,
+        CORPO_DEMO_DIR: this.dir, CORPO_DATA_DIR: this.dir, CORPO_E2E_DIR: this.dir, CORPO_E2E_ZAI: this.#services?.zai, CORPO_E2E_OPENAI: this.#services?.openai, CORPO_E2E_ANTHROPIC: this.#services?.anthropic, CORPO_E2E_TAVILY: this.#services?.tavily, CORPO_E2E_SEARXNG: this.#services?.searxng,
       },
     })
     this.#child = child

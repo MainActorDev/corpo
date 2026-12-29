@@ -3,6 +3,7 @@ import { newId, type Store } from '../db/store.ts'
 export interface NewAgent {
   name: string
   prompt: string
+  /** Only a name to show while no saved model is chosen. */
   model: string
   maxOutputTokens: number
   /** One line for the coordinator, about what this agent does. */

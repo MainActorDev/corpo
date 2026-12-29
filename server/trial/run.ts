@@ -5,32 +5,37 @@ import { openEngine, type Engine } from '../src/engine/engine.ts'
 import { saveVersion } from '../src/engine/tools.ts'
 import type { SearchServiceName } from '../src/api-types.ts'
 import { openFileStore } from '../src/files.ts'
-import { MODELS, priceOf } from '../src/models/catalog.ts'
-import { zaiProvider } from '../src/models/zai.ts'
+import { connect, effortFor, type ModelInUse, type ModelRow } from '../src/models/connect.ts'
+import { ModelRefusal } from '../src/models/refusal.ts'
 import { cleanAddress } from '../src/plugins/web/addresses.ts'
 import { webPlugin, type WebParts } from '../src/plugins/web/plugin.ts'
 import { searxngSearch } from '../src/plugins/web/searxng.ts'
 import { openSearchChoice } from '../src/plugins/web/service.ts'
 import { tavilySearch } from '../src/plugins/web/tavily.ts'
+import type { ChosenModel } from './keys.ts'
 import { TASKS, type TrialTask } from './tasks.ts'
 
 /** For everything together. The engine checks it before every call, with the highest price the call can have. */
 export const MAX_MICROS = 2_000_000
+/** The limit for everything together when the model has no price. */
+export const MAX_TOKENS = 2_000_000
 const TASK_MICROS = 400_000
 const TASK_MS = 10 * 60_000
 
 export interface TrialOptions {
   dir: string
-  keys: { zai: string; tavily?: string | undefined }
+  /** With its provider and key. */
+  model: ChosenModel
+  tavily?: string | undefined
   /** What the owner chose. */
   search: { service: SearchServiceName; address: string; engines: readonly string[] }
   print(line: string): void
   /** For tests: other addresses, tasks and limits. */
-  zaiUrl?: string
   tavilyUrl?: string
   fetchPage?: WebParts['fetchPage']
   tasks?: readonly TrialTask[]
   maxMicros?: number
+  maxTokens?: number
 }
 
 export interface TrialResult {
@@ -53,6 +58,8 @@ export function zoneAtStartOfDay(now: number): string {
 }
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
+/** What the trial may use at most: money, or tokens for a model without a price. */
+export const atMost = (m: ModelRow, micros: number, tokens: number): string => m.price_in === null ? `at most ${tokens.toLocaleString('en-US')} tokens` : `at most $${micros / 1_000_000}`
 const seconds = (ms: number) => `${Math.round(ms / 1000)} s`
 
 /** Puts the files of a task into its project, as if another agent had handed them in. */
@@ -71,22 +78,33 @@ function putFiles(engine: Engine, dir: string, projectId: string, agentId: strin
   })
 }
 
-export async function runTrial({ dir, keys, search, print, zaiUrl, tavilyUrl, fetchPage, tasks = TASKS, maxMicros = MAX_MICROS }: TrialOptions): Promise<TrialResult[]> {
+export async function runTrial({ dir, model: { p, m, key }, tavily, search, print, tavilyUrl, fetchPage, tasks = TASKS, maxMicros = MAX_MICROS, maxTokens = MAX_TOKENS }: TrialOptions): Promise<TrialResult[]> {
   let halted = false
   const engine = openEngine({
-    dataDir: dir, priceOf,
-    providerFor: (id, effort) => {
-      const model = MODELS.find(m => m.id === id)
-      return model && zaiProvider({ model: id, baseUrl: zaiUrl ?? model.baseUrl, key: keys.zai, effort })
-    },
-    plugins: [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address, engines: search.engines }), tavily: tavilySearch(() => keys.tavily, tavilyUrl) }, ...(fetchPage ? { fetchPage } : {}) })],
+    dataDir: dir,
+    modelFor: (_agentId, routing) => withLimit(connect(p, m, key, effortFor(m, routing))),
+    plugins: [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address, engines: search.engines }), tavily: tavilySearch(() => tavily, tavilyUrl) }, ...(fetchPage ? { fetchPage } : {}) })],
     onHalt: () => { halted = true },
   })
   const { store } = engine
+  const hasPrice = m.price_in !== null
+  let full = false
+  /** Without a price nothing but tokens can stop it. The call itself is already counted here, at its highest number. */
+  function withLimit(model: ModelInUse): ModelInUse {
+    if (hasPrice) return model
+    return { ...model, provider: { ...model.provider, complete: async (...call) => {
+      if (store.get<{ n: number }>('select coalesce(sum(tokens),0) n from spend')!.n > maxTokens) {
+        full = true
+        throw new ModelRefusal('request', 400)
+      }
+      return model.provider.complete(...call)
+    } } }
+  }
   const results: TrialResult[] = []
+  const tokens = () => store.get<{ n: number }>('select coalesce(sum(tokens),0) n from spend')!.n
   const spent = () => store.get<{ n: number }>('select coalesce(sum(micros),0) n from spend')!.n
   try {
-    makeFirstAgents(store)
+    makeFirstAgents(store, m.model)
     store.write(() => openSearchChoice(store, search).save(search.service))
     const agent = (builtin: string) => store.get<{ id: string }>('select id from agent where builtin=?', builtin)!.id
     engine.setLimits({ runMs: TASK_MS, runMicros: Math.min(TASK_MICROS, maxMicros), dayMicros: maxMicros, atOnce: 1, timeZone: zoneAtStartOfDay(Date.now()) })
@@ -129,6 +147,7 @@ export async function runTrial({ dir, keys, search, print, zaiUrl, tavilyUrl, fe
         links: { all: links.length, opened: links.filter(l => opened.has(l)).length }, done: false, note: '',
       }
       result.note = halted ? 'the disk or the database failed'
+        : full && mine().some(x => x.state !== 'done') ? 'the token limit of the trial is reached'
         : problem || (mine().some(x => x.state !== 'done') ? 'it was not finished'
           : t.expect === 'answer' && threads > 0 ? 'it opened a thread instead of an answer'
           : t.expect === 'threads' && threads === 0 ? 'it opened no thread'
@@ -137,13 +156,13 @@ export async function runTrial({ dir, keys, search, print, zaiUrl, tavilyUrl, fe
       if (t.to === 'chat' && result.done) result.note = threads ? `${threads} thread${threads > 1 ? 's' : ''}` : 'answered in the chat'
       results.push(result)
       print(`${String(i + 1).padStart(2)}. ${t.name}: ${result.done ? 'done' : 'NOT DONE'}${result.note ? ` (${result.note})` : ''}`)
-      print(`    failed tool calls ${result.failedCalls}, ${seconds(result.ms)}, ${result.tokens} tokens, ${dollars(result.micros)}, links opened ${result.links.opened} of ${result.links.all}`)
+      print(`    failed tool calls ${result.failedCalls}, ${seconds(result.ms)}, ${result.tokens} tokens, ${hasPrice ? dollars(result.micros) : 'cost not measured'}, links opened ${result.links.opened} of ${result.links.all}`)
       if (halted) break
     }
     const reserved = store.get<{ n: number }>(`select coalesce(sum(micros),0) n from spend where state<>'settled'`)!.n
     const web = store.get<{ searches: number; credits: number }>(`select coalesce(sum(kind='search'),0) searches, coalesce(sum(credits),0) credits from web_call`)!
     print('')
-    print(`${results.filter(r => r.done).length} of ${tasks.length} done. ${dollars(spent())} of at most ${dollars(maxMicros)}, of which ${dollars(reserved)} is reserved for calls without numbers. ${web.searches} searches${search.service === 'tavily' ? `, ${web.credits} credits` : ''}.`)
+    print(`${results.filter(r => r.done).length} of ${tasks.length} done. ${hasPrice ? `${dollars(spent())} of at most ${dollars(maxMicros)}, of which ${dollars(reserved)} is reserved for calls without numbers` : `${tokens().toLocaleString('en-US')} of ${atMost(m, maxMicros, maxTokens)}. The cost is not measured, because the model has no price`}. ${web.searches} searches${search.service === 'tavily' ? `, ${web.credits} credits` : ''}.`)
     return results
   } finally { await engine.close() }
 }

@@ -9,7 +9,9 @@ import type { Store } from '../../src/db/store.ts'
 import type { Keys } from '../../src/keys.ts'
 import type { Vault } from '../../src/secrets.ts'
 import { openEngine, type Engine, type EngineOptions } from '../../src/engine/engine.ts'
-import { PRICE, standIn } from './model.ts'
+import type { Models } from '../../src/models/store.ts'
+import { standIn } from './model.ts'
+import { fixed } from './models.ts'
 import { tempDir } from './setup.ts'
 
 export const ORIGIN = 'http://127.0.0.1:4180'
@@ -30,15 +32,16 @@ export interface SiteOptions extends Partial<Omit<AppOptions, 'config' | 'engine
   /** Where SearXNG is until the owner saves an address. */
   searxng?: string
   keysOf?(store: Store, vault: Vault): Keys
+  modelsOf?(store: Store, vault: Vault): Models
 }
 
 /** The whole server on a folder of its own. close() stops it like a shutdown does. */
-export async function openSite({ dir = tempDir(), origin = ORIGIN, trustProxy = false, now = Date.now, account = true, engine: engineOptions, searxng, keysOf, ...rest }: SiteOptions = {}) {
+export async function openSite({ dir = tempDir(), origin = ORIGIN, trustProxy = false, now = Date.now, account = true, engine: engineOptions, searxng, keysOf, modelsOf, ...rest }: SiteOptions = {}) {
   const config = testConfig(dir, origin, trustProxy)
   if (searxng) config.searxng = { ...config.searxng, address: searxng }
-  const engine: Engine = openEngine({ dataDir: dir, providerFor: () => standIn(), priceOf: () => PRICE, retryDelaysMs: [1, 1], now, ...engineOptions })
+  const engine: Engine = openEngine({ dataDir: dir, modelFor: () => fixed(standIn()), retryDelaysMs: [1, 1], now, ...engineOptions })
   const vault = openAccountVault(engine.store, config.keyFile)
-  const app = await buildApp({ config, engine, vault, ...(keysOf ? { keys: keysOf(engine.store, vault) } : {}), ...rest })
+  const app = await buildApp({ config, engine, vault, ...(keysOf ? { keys: keysOf(engine.store, vault) } : {}), ...(modelsOf ? { models: modelsOf(engine.store, vault) } : {}), ...rest })
   const key = newAuthenticatorKey()
   // Two steps back, so that the code of this moment is still unused.
   const backupCodes = account ? await saveAccount(engine.store, vault, { name: NAME, password: PASSWORD, key, usedStep: timeStep(now()) - 2 }) : []

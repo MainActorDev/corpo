@@ -1,16 +1,21 @@
 import { ProviderError } from '@mainactordev/steward'
 
 /** What the model service said no to. Only these words and the status leave this module, never the text of the service. */
-export type RefusalKind = 'key' | 'credit' | 'busy' | 'sensitive' | 'context' | 'request'
+export type RefusalKind = 'key' | 'credit' | 'busy' | 'sensitive' | 'context' | 'missing' | 'moved' | 'request'
+
+/** What the text of the service was about, for the test of a model. The text itself is not kept. */
+export interface About { model: boolean; thinking: boolean }
 
 export class ModelRefusal extends ProviderError {
   readonly kind: RefusalKind
   readonly retryAfterMs: number
-  constructor(kind: RefusalKind, status: number, retryAfterMs = 0) {
+  readonly about: About
+  constructor(kind: RefusalKind, status: number, retryAfterMs = 0, about: About = { model: false, thinking: false }) {
     super(`the model service refused (${kind})`, kind === 'busy' ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_BAD_REQUEST', status, kind === 'busy')
     this.name = 'ModelRefusal'
     this.kind = kind
     this.retryAfterMs = retryAfterMs
+    this.about = about
   }
 }
 
@@ -37,9 +42,8 @@ export function neverConnected(e: unknown): boolean {
   return cause !== undefined && neverConnected(cause)
 }
 
-export function kindOfStatus(status: number): RefusalKind {
-  return status === 401 || status === 403 ? 'key' : status === 402 ? 'credit' : status === 429 ? 'busy' : 'request'
-}
+const KINDS: Record<number, RefusalKind> = { 401: 'key', 403: 'key', 402: 'credit', 404: 'missing', 413: 'context', 429: 'busy', 529: 'busy' }
+export const kindOfStatus = (status: number): RefusalKind => KINDS[status] ?? (status >= 300 && status < 400 ? 'moved' : 'request')
 
 /**
  * True when the service turned the call down before it did any work, so nothing was billed. 408 is a timeout, and nobody

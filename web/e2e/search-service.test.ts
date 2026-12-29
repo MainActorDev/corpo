@@ -1,7 +1,7 @@
 // The search service on the page of Web search: choose it, save it, test it, and what the other pages say then.
 import type { PluginsAnswer } from '../../server/src/api-types.ts'
 import type { SearxReply } from '../../server/test/support/fakes.ts'
-import { KEYS, ready, saveKeys, send } from './support/company.ts'
+import { ready, saveKeys, saveProvider, send } from './support/company.ts'
 import { FIRST } from './support/outside.ts'
 import { LAPTOP, PHONE, api, expect, onNextPost, signIn, test, untilState } from './support/test.ts'
 
@@ -57,7 +57,7 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
 
 test('Tavily is chosen and left again, and every page tells what is true for the choice', async ({ page, site, outside, context }) => {
   await signIn(page, site)
-  await send(page, '/api/keys/zai', { key: KEYS.zai })
+  await saveProvider(page)
   const other = await context.newPage()
   await other.goto('/plugins/web-search')
   await page.goto('/plugins/web-search')

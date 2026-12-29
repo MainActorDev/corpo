@@ -2,7 +2,6 @@
 import { readFileSync } from 'node:fs'
 import type { Store } from '../db/store.ts'
 import { makeAgent } from '../engine/make.ts'
-import { DEFAULT_MODEL } from '../models/catalog.ts'
 import { setAccess } from '../plugins/access.ts'
 import { WEB_SEARCH } from '../plugins/web/plugin.ts'
 
@@ -15,7 +14,7 @@ const FIRST = [
   { builtin: 'product-manager', name: 'Product Manager', file: './product-manager.md', maxOutputTokens: 32_000, about: 'Turns findings and wishes into a short brief that somebody can work from.' },
 ] as const
 
-export function makeFirstAgents(store: Store, model = DEFAULT_MODEL): void {
+export function makeFirstAgents(store: Store, model = ''): void {
   store.write(() => {
     for (const { file, ...a } of FIRST) {
       if (store.get('select 1 from agent where builtin=?', a.builtin)) continue

@@ -1,6 +1,6 @@
 // The new pages and the coordinator: after each cut a page shows what a fresh load shows.
 import type { Browser, Page } from '@playwright/test'
-import { ready, send, useTavily } from './support/company.ts'
+import { ready, removeModelKey, send, testModel, useTavily } from './support/company.ts'
 import { SECOND, call, door, plays, roleOf, story } from './support/outside.ts'
 import { LAPTOP, PHONE, expect, test, untilState, tryNow } from './support/test.ts'
 import type { Site } from './support/site.ts'
@@ -45,10 +45,10 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       const agents = (await (await other.request.get('/api/plugins')).json() as { plugins: { agents: { id: string }[] }[] }).plugins[0]!.agents
       let n = 0
       for (const [path, change] of [
-        ['/settings/secrets', () => send(other, '/api/keys/zai/test')],
+        ['/settings/models', () => testModel(other)],
         ['/settings/secrets', () => send(other, '/api/keys/tavily/remove')],
         ['/settings/limits', () => send(other, '/api/limits', { limits: { dayMicros: 4_000_000 + ++n, taskMs: 600_000, timeZone: 'Asia/Jakarta' } })],
-        ['/settings/models', () => send(other, '/api/keys/zai/remove')],
+        ['/settings/models', () => removeModelKey(other)],
         ['/plugins/web-search', () => send(other, '/api/plugins/web-search/access', { agentId: agents[1]!.id, allowed: true })],
         ['/plugins/web-search', () => send(other, '/api/plugins/web-search/service', { service: 'searxng', address: 'http://searxng:8080' })],
         ['/plugins/web-search', () => send(other, '/api/plugins/web-search/service/test')],

@@ -4,7 +4,7 @@
 export type ErrorCode =
   | 'not_signed_in' | 'wrong_sign_in' | 'no_account' | 'too_many_tries'
   | 'cross_origin' | 'not_json' | 'wrong_host' | 'bad_input' | 'too_large' | 'not_found'
-  | 'already_answered' | 'request_id_used' | 'too_many_streams' | 'internal'
+  | 'already_answered' | 'request_id_used' | 'in_use' | 'too_many_streams' | 'internal'
 
 /** Every answer with a status of 400 or more. The message is plain English and may be shown. */
 export interface ApiError { error: ErrorCode; message: string }
@@ -27,8 +27,14 @@ export interface EndedAnswer { /** How many sessions ended. */ ended: number }
 // Work
 
 export type TaskState = 'waiting' | 'queued' | 'working' | 'needs_you' | 'stopped' | 'done'
+/** `model` is the one its next call goes to, empty while none is chosen. */
 export interface AgentInfo { id: string; name: string; model: string }
 export interface Amounts { ms: number; tokens: number; costMicros: number }
+/**
+ * Whether the money next to it is the whole truth. "none": every call was made with a model without a price, so there is
+ * no amount to show. "some": the amount leaves such calls out.
+ */
+export type Measured = 'all' | 'some' | 'none'
 
 export interface TaskInfo {
   id: string
@@ -39,7 +45,7 @@ export interface TaskInfo {
   /** The tasks whose files this one needs. `arrived` once their files were handed over. */
   waitsFor: { taskId: string; threadId: string; title: string; state: TaskState; arrived: boolean }[]
   /** Saved so far. While `runningSince` is set, add the time since then to `ms`. A model call counts its highest possible cost until its answer is in. */
-  used: Amounts
+  used: Amounts & { measured: Measured }
   limit: Amounts
   /** Set only while this server really works on the task. */
   runningSince: number | null
@@ -63,7 +69,7 @@ export interface StepLine {
   /** Null while it runs, for an open question, and when a cut step has no known end. */
   endedAt: number | null
   /** For kind "model". */
-  usage: { tokens: number; tokensIn: number | null; tokensCached: number | null; tokensOut: number | null; costMicros: number; /** The real numbers are not known, so these are the highest possible ones. */ reserved: boolean } | null
+  usage: { tokens: number; tokensIn: number | null; tokensCached: number | null; tokensOut: number | null; costMicros: number; measured: Measured; /** The real numbers are not known, so these are the highest possible ones. */ reserved: boolean } | null
 }
 
 export interface Step extends StepLine {
@@ -90,7 +96,7 @@ export interface QuestionInfo {
   kind: 'agent' | 'engine'
   /**
    * agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal;
-   * key and credit (these two and no_model are solved under Settings, Secrets), busy, too_long, sensitive, context;
+   * key and credit (these two and no_model are solved under Settings, AI models), busy, too_long, sensitive, context;
    * routing: the coordinator could not decide, the choices are the agents.
    */
   reason: string
@@ -180,7 +186,8 @@ export interface NewProjectAnswer extends Read { projectId: string }
 
 // Settings: keys. No answer ever holds a key or a part of one.
 
-export type KeyName = 'zai' | 'tavily'
+/** Only what is not an AI provider. Those have their keys under Settings, AI models. */
+export type KeyName = 'tavily'
 /** "unclear": the service answered something else. "unreachable": no answer came. */
 export type KeyTestResult = 'works' | 'refused' | 'unclear' | 'unreachable'
 export interface KeyInfo {
@@ -203,23 +210,76 @@ export interface RemoveKeyRequest { requestId: string }
 /** `removed` is false when there was none. */
 export interface RemoveKeyAnswer extends Read { removed: boolean }
 
-// Settings: models. They are fixed in the program.
+// Settings: AI providers and models. No answer ever holds a key or a part of one.
 
-export interface ModelInfo {
+export type ProviderFormat = 'openai' | 'anthropic'
+/** The header that carries the key: "Authorization: Bearer" or "x-api-key". */
+export type KeyHeader = 'bearer' | 'x-api-key'
+export interface ProviderInfo {
   id: string
   name: string
-  provider: string
-  /** The address of its API. */
+  format: ProviderFormat
   address: string
-  key: { name: KeyName; saved: boolean }
-  /** For a million tokens. */
-  price: { inputMicros: number; cachedInputMicros: number; outputMicros: number }
+  keyHeader: KeyHeader
+  /** "none": it was saved without one, such as a service on this machine. "removed": the owner took it away, so nothing works until there is one. */
+  key: 'saved' | 'none' | 'removed'
+  keyAddedAt: number | null
+  /** Read when the page loads. No live event comes for it. */
+  keyUsedAt: number | null
+}
+
+/** In micro-dollars for a million tokens. `cacheWrite` is only for a service that takes money for writing its cache. */
+export interface ModelPrice { input: number; cachedInput: number; cacheWrite: number | null; output: number }
+export type Effort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+/**
+ * Of one tiny real call with one tool. "works": the tool was used. no_tools and always_thinks: it answers, but cannot be an agent.
+ * address: nothing is there. other: something answers, but not in this format, or it refuses the request.
+ */
+export type ModelTestResult = 'works' | 'no_tools' | 'always_thinks' | 'too_long' | 'key' | 'credit' | 'model' | 'address' | 'busy' | 'failing' | 'unreachable' | 'other'
+export interface ModelInfo {
+  id: string
+  providerId: string
+  /** The id that the service knows. */
+  model: string
+  name: string
   contextTokens: number
   maxOutputTokens: number
-  /** Without the coordinator, which uses the same model as the first agents. */
-  agents: { id: string; name: string }[]
+  /** Null: no price for each call, such as a plan or a model on this machine. */
+  price: ModelPrice | null
+  effort: Effort | null
+  /** More fields for each request, as JSON. "{}" when there are none. */
+  extra: string
+  /** Only for the Anthropic format. */
+  promptCache: boolean
+  /** What the test found out about the service. Null until a test worked. */
+  found: { answerLimit: 'max_tokens' | 'max_completion_tokens'; usageAsked: boolean; reportsUsage: boolean } | null
+  /** `status` is the number that the service answered with, when it refused. */
+  lastTest: { at: number; result: ModelTestResult; status: number | null } | null
 }
-export interface ModelsAnswer extends Read { models: ModelInfo[] }
+/** Who thinks with what. `choice` is null for the default model. The coordinator is the first one. */
+export interface ModelUse { agent: { id: string; name: string }; choice: string | null }
+export interface ModelsAnswer extends Read { providers: ProviderInfo[]; models: ModelInfo[]; defaultModel: string | null; uses: ModelUse[] }
+
+export interface ProviderFields { name: string; format: ProviderFormat; address: string; keyHeader: KeyHeader }
+export interface ModelFields {
+  model: string; name: string; contextTokens: number; maxOutputTokens: number
+  /** Must be given: null says that there is no price for each call. */
+  price: ModelPrice | null
+  effort: Effort | null; extra: string; promptCache: boolean
+}
+/** `key` may be empty. With `model` both are saved in one step. The first model becomes the default for all. */
+export interface NewProviderRequest { requestId: string; provider: ProviderFields; key: string; model?: ModelFields }
+export interface NewProviderAnswer extends Read { providerId: string; modelId: string | null }
+/** Without `key` the saved one stays. A new address or format needs it again. */
+export interface ChangeProviderRequest { requestId: string; provider: ProviderFields; key?: string }
+export interface NewModelRequest { requestId: string; providerId: string; model: ModelFields }
+export interface NewModelAnswer extends Read { modelId: string }
+export interface ChangeModelRequest { requestId: string; model: ModelFields }
+/** `agentId` null is the default for all. `modelId` null gives an agent the default again. Counts from the next model call. */
+export interface ChooseModelRequest { requestId: string; agentId: string | null; modelId: string | null }
+export interface SavedAnswer extends Read { saved: true }
+export interface RemovedAnswer extends Read { removed: true }
+export interface TestModelAnswer extends Read { result: ModelTestResult; status: number | null }
 
 // Settings: limits
 
@@ -240,7 +300,7 @@ export interface LimitsAnswer extends Read {
   /** The smallest and the largest value that is accepted. */
   bounds: Record<Exclude<keyof LimitValues, 'timeZone'>, { min: number; max: number }>
   /** `limitMicros` is the day limit with what the owner added for today. */
-  today: { day: string; spentMicros: number; limitMicros: number }
+  today: { day: string; spentMicros: number; limitMicros: number; measured: Measured }
 }
 /** Only the values to change. */
 export interface ChangeLimitsRequest { requestId: string; limits: Partial<LimitValues> }
@@ -255,6 +315,7 @@ export interface SpendSum {
   settledMicros: number
   /** The highest possible cost of calls that run now, or whose numbers never came. */
   reservedMicros: number
+  measured: Measured
   tokensIn: number
   /** A part of `tokensIn`. */
   tokensCached: number

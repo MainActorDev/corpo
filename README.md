@@ -2,7 +2,7 @@
 
 A company staffed by AI agents. You talk to it in one chat per project; agents pick up the work, hand it to each other and ask you when they need a decision.
 
-**State:** early. You write in the project chat, a coordinator gives the work to the Researcher or the Product Manager, and they work with GLM-5.4 and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, and settings for keys, limits, spend and web search. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
+**State:** early. You write in the project chat, a coordinator gives the work to the Researcher or the Product Manager, and they work with the AI model that you choose and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, and settings for AI providers, keys, limits, spend and web search. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
 
 ## Run it
 
@@ -16,7 +16,7 @@ pnpm start            # builds the web app and serves everything on http://127.0
 
 Open that address and sign in with your password and a code of the app. The name is only shown; you never type it. Then:
 
-1. **Add your AI key** on the start page leads to Settings, Secrets. Paste a z.ai key there. It is tested at once.
+1. **Add an AI provider** on the start page leads to Settings, AI models. Choose the format, the service and a model, and paste your key. One tiny real call tests it at once. See [AI providers](#ai-providers).
 2. For web search, run a SearXNG, see [Web search](#web-search). It needs no key.
 3. **Projects, New project.** Write the goal and create it.
 4. Write in the project chat what should happen first.
@@ -31,16 +31,35 @@ docker compose run --rm app node server/src/accounts/cli.ts create
 docker compose up       # Corpo and a SearXNG for web search; "docker compose up app" starts only Corpo
 ```
 
+## AI providers
+
+Corpo works with every service that speaks one of two formats, and you enter address, key and model yourself under Settings, AI models:
+
+- **OpenAI format** (chat completions): OpenAI, z.ai, OpenRouter, DeepSeek, Ollama and most others. Corpo calls `<address>/chat/completions`.
+- **Anthropic format** (messages): Anthropic, and services that copy it. Corpo calls `<address>/v1/messages`.
+
+The form has ready-made choices for the services named here. Check the prices in it against the price list of the provider: they were read on 2026-12-30.
+
+- **Address:** `https://`, or `http://` for this machine, a private address or a name without a dot. In a container `localhost` is the container itself, so use the private address of your machine for an Ollama there.
+- **Key:** encrypted in the database, never shown again, and bound to its address and format. After a change of one of them you type it again. Leave it empty for a service that needs none.
+- **Price:** either the price for a million tokens, or "No price for each call" for a plan or a local model. Without a price the cost shows as "not measured" and the money limits cannot stop the work. The time and token limits still do.
+- **Test:** one tiny real call with one tool. It costs a little. It also finds out how the service wants to be asked. A model that cannot use tools cannot be an agent.
+- **Thinking in the Anthropic format** is switched off, because Corpo does not keep the thoughts that would have to be sent back. The newest Claude models cannot work without it, and the test says so. Claude Sonnet 5 and Claude Haiku 5.5 can.
+- **By agent:** one default model for all, and another one for each agent if you like. A change counts from the next model call. Corpo never changes to another model by itself.
+
+Which account or plan you use is your choice, and so are its terms. z.ai does not allow its Coding Plan for this kind of use.
+
 ## Keys and cost
 
-The agents need one key, `zai`. You save keys under Settings, Secrets. Corpo encrypts them in its database and never shows them again.
+The keys of AI providers are under Settings, AI models. Settings, Secrets has the one other key:
 
 | Name | From | Used for |
 |---|---|---|
-| `zai` | z.ai, pay as you go. A Coding Plan key is not allowed for this | The model GLM-5.4 |
 | `tavily` | Tavily. A search costs one credit | Web search, only when you choose Tavily as its search service |
 
-At first a task may cost at most $1, and all work of a day at most $5. At a limit the work stops and asks you. Change the limits under Settings, Limits; see what was spent, and what is held for calls whose cost is not known, under Settings, AI models. A call that never reached the service costs nothing; one that was cut or timed out counts at its highest possible cost. Without the key `zai` every task ends with a question that says so.
+Whoever saved a z.ai key before there were providers goes on with it: it is now the provider z.ai with the model GLM-5.4.
+
+At first a task may cost at most $1, and all work of a day at most $5. At a limit the work stops and asks you. Change the limits under Settings, Limits; see what was spent, and what is held for calls whose cost is not known, under Settings, AI models. A call that never reached the service costs nothing; one that was cut or timed out counts at its highest possible cost. Without an AI provider every task ends with a question that says so.
 
 ## Web search
 
@@ -66,11 +85,11 @@ The address can be `https://`, or `http://` for this machine, a private address 
 
 ## Try it with the real model
 
-`pnpm trial` gives ten fixed small tasks to the real model and tells for each whether it was done, what it cost and whether its links were opened. It costs at most $2, searches through the service that you chose, reads the keys from your data folder without changing it, and works in a new folder in `data-trial/`.
+`pnpm trial` gives ten fixed small tasks to your default model and tells for each whether it was done, what it cost and whether its links were opened. It costs at most $2, or 2,000,000 tokens when the model has no price. It searches through the service that you chose, reads the model and the keys from your data folder without changing it, and works in a new folder in `data-trial/`.
 
 ## Watch the demo
 
-Two scripted agents write a comparison and a brief, and one asks you a question. A scripted coordinator answers in the project chat. No model is called, nothing is searched, nothing is paid and no request leaves your machine. Its key is an invented one, so do not type a real one there. It has its own data and its own account.
+Two scripted agents write a comparison and a brief, and one asks you a question. A scripted coordinator answers in the project chat. No model is called, nothing is searched, nothing is paid and no request leaves your machine. Its provider is an invented one, so do not type a real key there. It has its own data and its own account.
 
 ```sh
 pnpm demo:account   # once
@@ -96,8 +115,8 @@ pnpm demo:reset     # removes the demo data, its account included
 |---|---|
 | `pnpm dev:server`, `pnpm dev:web` | Server and web app with reload, in two terminals |
 | `pnpm check` | Types, tests, web build and the leak scan |
-| `pnpm e2e` | The web app in your installed Chrome, against real servers with their own data on free ports, and stand-ins for z.ai, Tavily and SearXNG. A run that is stopped leaves no server behind |
-| `pnpm trial` | Ten tasks with the real model. Costs up to $2, see above |
+| `pnpm e2e` | The web app in your installed Chrome, against real servers with their own data on free ports, and stand-ins for the AI providers, Tavily and SearXNG. A run that is stopped leaves no server behind |
+| `pnpm trial` | Ten tasks with your default model. Costs up to $2, see above |
 | `pnpm check:leaks` | Looks for keys and personal paths in tracked files. Put private words, one per line, in `.leak-words` (never committed) to look for those too |
 
-`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`, the instructions of the first agents in `server/src/agents/`, the models with their prices in `server/src/models/catalog.ts`, the web search in `server/src/plugins/web/`. `web/` is the Vue app: `src/state/` talks to the server and keeps the pages up to date, `src/views/` are the pages, `src/shadcn-vue/` and `src/elements/` are copied library parts. `web/e2e/pairs/` takes pictures of the app next to the design.
+`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`, the instructions of the first agents in `server/src/agents/`, the two formats and the saved providers in `server/src/models/`, the ready-made choices in `web/src/state/models.ts`, the web search in `server/src/plugins/web/`. `web/` is the Vue app: `src/state/` talks to the server and keeps the pages up to date, `src/views/` are the pages, `src/shadcn-vue/` and `src/elements/` are copied library parts. `web/e2e/pairs/` takes pictures of the app next to the design.

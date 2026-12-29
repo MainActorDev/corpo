@@ -10,12 +10,13 @@ import { inputUpperBound } from '../src/engine/limits.ts'
 import { claimRun } from '../src/engine/queue.ts'
 import { setTaskState } from '../src/engine/state.ts'
 import { openFileStore, projectPath } from '../src/files.ts'
+import { fixed } from './support/models.ts'
 import { PRICE, standIn } from './support/model.ts'
 import { seedChain, stateOf, tempDir, until } from './support/setup.ts'
 
 const HOUR = 3600_000
 const engineIn = (dir: string, now?: () => number): Engine =>
-  openEngine({ dataDir: dir, providerFor: () => standIn(), priceOf: () => PRICE, ...(now ? { now } : {}) })
+  openEngine({ dataDir: dir, modelFor: () => fixed(standIn()), ...(now ? { now } : {}) })
 
 describe('database', () => {
   it('uses the safe settings and refuses a database from a newer version', () => {

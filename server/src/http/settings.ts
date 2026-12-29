@@ -11,17 +11,17 @@ import { getLimits, saveLimits, type Limits } from '../engine/limits.ts'
 import { makeProject } from '../engine/make.ts'
 import { once, seenRequest } from '../engine/owner.ts'
 import { KEY_NAMES, type Keys } from '../keys.ts'
+import type { Models } from '../models/store.ts'
 import { setAccess } from '../plugins/access.ts'
 import { WEB_SEARCH } from '../plugins/web/plugin.ts'
 import { SERVICES, type SearchChoice } from '../plugins/web/service.ts'
 import { BOUNDS, limitValues, settingsPages } from '../views/settings.ts'
-import { id, requestId } from './input.ts'
+import { apiKey, id, requestId } from './input.ts'
 
 const Name = z.object({ name: z.enum(KEY_NAMES) })
 const Only = z.object({ requestId })
 const NewProject = z.object({ requestId, name: z.string().trim().min(1).max(100), goal: z.string().trim().max(4000) })
-// It goes into a header, so it can hold only plain visible characters. The message never repeats what was typed.
-const SaveKey = z.object({ requestId, key: z.string().trim().regex(/^[\x21-\x7e]{8,500}$/, 'must be 8 to 500 plain characters without spaces') })
+const SaveKey = z.object({ requestId, key: apiKey })
 const Access = z.object({ requestId, agentId: id, allowed: z.boolean() })
 
 const Service = z.object({ requestId, service: z.enum(SERVICES), address: z.string().max(1000).optional() })
@@ -37,9 +37,9 @@ const ChangeLimits = z.object({
   }).refine(l => Object.values(l).some(v => v !== undefined), 'must hold at least one value to change'),
 })
 
-export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys, search: SearchChoice): void {
+export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys, search: SearchChoice, models: Models): void {
   const { store } = engine
-  const show = settingsPages(engine, keys, search)
+  const show = settingsPages(engine, keys, models, search)
 
   app.post('/api/projects', async (req): Promise<NewProjectAnswer> => {
     const { requestId, name, goal } = NewProject.parse(req.body)

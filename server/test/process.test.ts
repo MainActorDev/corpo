@@ -11,6 +11,7 @@ import { newAuthenticatorKey, openAccountVault, saveAccount } from '../src/accou
 import { codeAt, timeStep } from '../src/accounts/codes.ts'
 import type { PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openEngine } from '../src/engine/engine.ts'
+import { NO_MODEL } from './support/models.ts'
 import { seedChain, tempDir, until } from './support/setup.ts'
 import { NAME, PASSWORD } from './support/web.ts'
 
@@ -55,7 +56,7 @@ const startDemo = (dir: string, pace = 0.05) => serve('demo/main.ts', { CORPO_DE
 
 /** An account in this folder, made without the command. Returns its backup codes. */
 async function withAccount(dir: string): Promise<string[]> {
-  const engine = openEngine({ dataDir: dir, providerFor: () => undefined, priceOf: () => undefined })
+  const engine = openEngine({ dataDir: dir, modelFor: () => NO_MODEL })
   const codes = await saveAccount(engine.store, openAccountVault(engine.store, join(dir, 'master.key')), { name: NAME, password: PASSWORD, key: newAuthenticatorKey(), usedStep: 0 })
   await engine.close()
   return codes
@@ -151,7 +152,7 @@ describe('the server', () => {
   it('without a key asks the owner, for the thread and for a post in the chat', async () => {
     const dir = tempDir()
     const codes = await withAccount(dir)
-    const engine = openEngine({ dataDir: dir, providerFor: () => undefined, priceOf: () => undefined })
+    const engine = openEngine({ dataDir: dir, modelFor: () => NO_MODEL })
     seedChain(engine)
     await engine.close()
     const p = await serve('src/main.ts', { CORPO_DATA_DIR: dir })
@@ -163,7 +164,7 @@ describe('the server', () => {
     await until('the coordinator asks too', () => peek(dir).open === 2)
     expect(peek(dir)).toMatchObject({ reasons: ['no_model', 'no_model'], calls: 0 })
     const { questions } = await owner.get<QuestionsAnswer>('/api/questions')
-    for (const q of questions) expect(q.text).toContain('Settings, Secrets')
+    for (const q of questions) expect(q.text).toContain('Settings, AI models')
     // The question of the coordinator belongs to the chat, not to a thread that nobody can see.
     expect(questions[1]).toMatchObject({ agent: { name: 'Coordinator' }, threadId: projects[0]!.chatThreadId })
     p.child.kill('SIGTERM')

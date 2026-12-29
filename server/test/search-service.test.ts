@@ -50,7 +50,7 @@ const plugin = async (b: Browser): Promise<PluginInfo> => (await b.get('/api/plu
 describe('the chosen service', () => {
   it('is SearXNG: a task searches without a key and without credits, and opens only what was found', async () => {
     const c = await research([SEARCH, call('web_read', { url: 'https://tools.example/list' }), call('web_read', { url: 'https://evil.example/' }), ...HAND], { saveKeys: false, find: () => [...GOOD, { url: 'https://evil.example/', engine: 'bing' }] })
-    c.store.write(() => c.keys.save('zai', 'some-zai-key'))
+    c.saveKey('some-zai-key')
     await c.done()
     const [found, read, refused] = c.results()
     expect(found).toMatch(/^\[outside text [0-9a-f]{16} begins: results of a web search\. .*\]\n1\. Tools\nhttps:\/\/tools\.example\/list\nA list\.\n\[outside text [0-9a-f]{16} ends\]$/)

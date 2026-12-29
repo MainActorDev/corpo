@@ -20,8 +20,8 @@ const given = ref('')
 const trying = ref('')
 const label = (id: string) => props.question.choices.find(c => c.id === id)?.label ?? id
 const freely = computed(() => props.question.kind === 'agent')
-/** These are solved by a key, not by an answer. */
-const needsKey = computed(() => props.question.kind === 'engine' && ['no_model', 'key', 'credit'].includes(props.question.reason))
+/** These are solved at the provider, not by an answer. */
+const needsModel = computed(() => props.question.kind === 'engine' && ['no_model', 'key', 'credit'].includes(props.question.reason))
 /** A question of the coordinator belongs to the project chat, which is not a thread of its own. */
 const projects = useAnswer<ProjectsAnswer>(() => props.plain ? null : '/api/projects')
 const place = computed(() => {
@@ -64,7 +64,7 @@ async function answer(value: string) {
     <template v-else>
       <div v-if="question.choices.length" class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Choices">
         <Button v-for="(c, i) in question.choices" :key="c.id" class="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left" :variant="!freely && i ? 'ghost' : plain && !freely ? 'default' : 'outline'" :disabled="busy" @click="answer(c.id)">{{ c.label }}</Button>
-        <Button v-if="needsKey" variant="outline" as-child><RouterLink to="/settings/secrets" data-to-secrets>Open Secrets</RouterLink></Button>
+        <Button v-if="needsModel" variant="outline" as-child><RouterLink to="/settings/models" data-to-models>Open AI models</RouterLink></Button>
       </div>
       <form v-if="freely" class="mt-3 flex items-end gap-2 max-md:flex-col max-md:items-stretch" @submit.prevent="answer(own)">
         <Textarea v-model="own" maxlength="20000" class="min-h-8 flex-1 py-1.5 max-md:flex-none text-[13px] shadow-none max-md:min-h-11 max-md:text-base" :placeholder="question.choices.length ? 'Or answer in your own words' : 'Your answer'" :aria-label="question.choices.length ? 'Answer in your own words' : 'Your answer'" />

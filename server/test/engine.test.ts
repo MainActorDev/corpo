@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openEngine, type Engine, type EngineOptions } from '../src/engine/engine.ts'
 import type { Limits } from '../src/engine/limits.ts'
 import { openFileStore } from '../src/files.ts'
+import { fixed } from './support/models.ts'
 import { CALL_COST, PRICE, nextAnswer, standIn, taskTitle, type Hook } from './support/model.ts'
 import { addAgent, seedChain, stateOf, tempDir, until } from './support/setup.ts'
 
@@ -16,7 +17,7 @@ afterEach(async () => {
 function setup(before?: Hook, options: Partial<EngineOptions> & { dir?: string } = {}) {
   const { dir = tempDir(), ...rest } = options
   const model = standIn(before)
-  const engine = openEngine({ dataDir: dir, providerFor: () => model, priceOf: () => PRICE, retryDelaysMs: [1, 1], ...rest })
+  const engine = openEngine({ dataDir: dir, modelFor: () => fixed(model), retryDelaysMs: [1, 1], ...rest })
   open.add(engine)
   const close = async () => { open.delete(engine); await engine.close() }
   const count = (sql: string, ...args: string[]) => engine.store.get<{ n: number }>(`select count(*) n from ${sql}`, ...args)!.n
@@ -277,11 +278,10 @@ describe('provider errors', () => {
 
 describe('limits', () => {
   it.each([
-    ['a model without a price', { priceOf: () => undefined }, 1000],
-    ['an agent without a maximum answer length', {}, null],
-    ['an agent with a maximum that Steward would drop', {}, 1_000_001],
-  ])('never calls %s', async (_name, options, max) => {
-    const { engine, model, count } = setup(undefined, options)
+    ['an agent without a maximum answer length', null],
+    ['an agent with a maximum that Steward would drop', 1_000_001],
+  ])('never calls %s', async (_name, max) => {
+    const { engine, model, count } = setup()
     const { taskId } = one(engine, 'write:a.md hand_in')
     engine.store.write(() => engine.store.run('update agent set max_output_tokens=?', max))
     engine.start()

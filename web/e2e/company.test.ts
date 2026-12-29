@@ -1,15 +1,36 @@
-// The program the owner starts, from the first sign-in to the brief, against stand-ins for z.ai and Tavily.
+// The program the owner starts, from the first sign-in to the brief, against stand-ins for the AI providers and Tavily.
 import type { ProjectAnswer } from '../../server/src/api-types.ts'
+import type { Outside } from './support/outside.ts'
 import { KEYS, makeProject, ready, saveKeys, say, send, useTavily } from './support/company.ts'
 import { FIRST, QUESTION, SECOND, call, door, plays, roleOf, story } from './support/outside.ts'
+import type { Page } from '@playwright/test'
 import { LAPTOP, PHONE, api, entry, expect, signIn, test, theProject, threadOf, untilState } from './support/test.ts'
 
 test.use({ program: 'real', strict: true })
 
-for (const [name, viewport, service] of [['laptop', LAPTOP, 'searxng'], ['phone', PHONE, 'searxng'], ['laptop', LAPTOP, 'tavily']] as const) {
-  test(`from the first sign-in to the brief on a ${name}, with ${service}`, async ({ page, site, outside }) => {
+/** What the owner picks in the form. Everything that is not typed here comes from the ready-made choice. */
+const BRAINS = {
+  anthropic: { format: 'Anthropic format', service: 'Anthropic', model: 'Claude Sonnet 5', id: 'claude-sonnet-5', at: (o: Outside) => o.anthropic, type: async () => {} },
+  openai: {
+    format: 'OpenAI format', service: 'OpenAI', model: 'Test Model', id: 'gpt-test', at: (o: Outside) => o.openai,
+    type: async (page: Page) => {
+      for (const [label, text] of [['Model ID', 'gpt-test'], ['Shown name', 'Test Model'], ['Can read at once, in tokens', '400,000'], ['Longest answer, in tokens', '128,000']] as const) await page.getByLabel(label).fill(text)
+      await page.getByRole('button', { name: 'Known price' }).click()
+      for (const [label, text] of [['Text in', '2.00'], ['Text in, from the cache', '0.10'], ['Text out', '10.00']] as const) await page.getByLabel(label, { exact: true }).fill(text)
+    },
+  },
+  zai: { format: 'OpenAI format', service: 'z.ai', model: 'GLM-5.4', id: 'glm-5.4', at: (o: Outside) => o.zai, type: async () => {} },
+} as const
+const WAYS = [
+  ['laptop', LAPTOP, 'searxng', 'anthropic', 'dark'], ['phone', PHONE, 'searxng', 'anthropic', 'light'], ['laptop', LAPTOP, 'searxng', 'openai', 'light'],
+  ['phone', PHONE, 'searxng', 'openai', 'dark'], ['laptop', LAPTOP, 'tavily', 'zai', 'dark'],
+] as const
+
+for (const [name, viewport, service, brain, theme] of WAYS) {
+  test(`from the first sign-in to the brief on a ${name} (${theme}), with ${brain} and ${service}`, async ({ page, site, outside }) => {
     const phone = name === 'phone'
     await page.setViewportSize(viewport)
+    await page.addInitScript(t => localStorage.setItem('corpo.theme', t), theme)
     // The coordinator and the Researcher wait at a door, so that each state can be seen.
     const [reads, researches] = [door(), door()]
     outside!.answer = async r => {
@@ -27,18 +48,26 @@ for (const [name, viewport, service] of [['laptop', LAPTOP, 'searxng'], ['phone'
     await page.getByLabel('Digit 1').click()
     await page.keyboard.type(site.code())
 
-    // One card leads to the keys.
+    // One card leads to the providers.
     const card = page.locator('[data-add-key]')
     await expect(card).toHaveCount(1)
-    await expect(card).toContainText('Add your AI key')
-    await card.getByRole('link', { name: 'Open Secrets' }).click()
-    await expect(page).toHaveURL(/\/settings\/secrets$/)
-    await expect(page.locator('[data-secret=zai]')).toContainText('No agent can work without it')
-    await page.getByLabel('Key of z.ai').fill(KEYS.zai)
+    await expect(card).toContainText('Add an AI provider')
+    await card.getByRole('link', { name: 'Open AI models' }).click()
+    await expect(page).toHaveURL(/\/settings\/models$/)
+    expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(theme === 'dark')
+    const { format, service: preset, model, id: modelId, at, type } = BRAINS[brain]
+    await page.getByRole('button', { name: format }).click()
+    await page.getByLabel('Service', { exact: true }).selectOption(preset)
+    await page.getByLabel('Key', { exact: true }).fill(KEYS.zai)
+    await type(page)
     await page.getByRole('button', { name: 'Save and test' }).click()
-    await expect(page.locator('[data-secret=zai] [data-test-says]')).toContainText('z.ai accepted the key. This does not show whether the account has credit.')
+    const line = page.locator(`[data-model="${modelId}"]`)
+    await expect(line.locator('[data-test-says]')).toContainText(`${preset} answered a real call, and ${model} used a tool.`)
+    expect(at(outside!).pings).toHaveLength(1)
+    await expect(page.locator('[data-form]')).toHaveCount(0)
     if (service === 'tavily') {
       await useTavily(page)
+      await page.goto('/settings/secrets')
       await expect(page.locator('[data-secret=tavily] [data-test-says]')).toHaveText('Not saved. Agents work without web search.')
       await page.getByRole('button', { name: 'Add the key of Tavily' }).click()
       await page.getByLabel('Key of Tavily').fill(KEYS.tavily)
@@ -46,6 +75,7 @@ for (const [name, viewport, service] of [['laptop', LAPTOP, 'searxng'], ['phone'
       await expect(page.locator('[data-secret=tavily] [data-test-says]')).toContainText('Tavily accepted the key.')
     } else {
       // SearXNG runs at its usual address, so the owner has nothing more to do.
+      await page.goto('/settings/secrets')
       await expect(page.locator('[data-secret=tavily] [data-test-says]')).toHaveText('Not needed. Web search uses your SearXNG, and this key is only for Tavily.')
     }
 
@@ -76,9 +106,9 @@ for (const [name, viewport, service] of [['laptop', LAPTOP, 'searxng'], ['phone'
     researches.open()
 
     // The line of the finished thread has its file, and the file says where it comes from.
-    const line = page.locator('[data-finished-line]').filter({ hasText: FIRST })
-    await expect(line).toContainText('From the web')
-    await line.locator('[data-finished-file="docs/comparison.md"]').click()
+    const finished = page.locator('[data-finished-line]').filter({ hasText: FIRST })
+    await expect(finished).toContainText('From the web')
+    await finished.locator('[data-finished-file="docs/comparison.md"]').click()
     const file = page.locator('[data-open-file]')
     await expect(file).toContainText('Take the static site')
     await expect(file.locator('[data-web]')).toContainText('An agent wrote this after reading pages from the web. Check what matters.')
@@ -93,6 +123,12 @@ for (const [name, viewport, service] of [['laptop', LAPTOP, 'searxng'], ['phone'
     await entry(page, SECOND).locator('[data-file="docs/brief.md"]').click()
     await expect(file.locator('[data-markdown]')).toContainText('Who it is for: Developers')
     expect([outside!.searxng.requests.length, outside!.tavily.requests.length]).toEqual(service === 'searxng' ? [1, 0] : [0, 1])
+    // Every agent thought with the chosen one, and nobody asked another.
+    const roles = (b: keyof typeof BRAINS) => [...new Set(BRAINS[b].at(outside!).requests.map(roleOf))].sort()
+    for (const b of ['anthropic', 'openai', 'zai'] as const) expect(roles(b), b).toEqual(b === brain ? ['coordinator', 'manager', 'researcher'] : [])
+    expect(outside!.anthropic.wrong).toEqual([])
+    await page.goto('/settings/models')
+    await expect(page.locator('[data-fact="Spent today"]')).toHaveText(/^\$0\.\d*[1-9]\d*$/)
   })
 }
 
@@ -133,19 +169,19 @@ for (const place of ['the chat', 'Needs you'] as const) {
   })
 }
 
-test('without a key the project page has the card, and the question leads to Secrets', async ({ page, site }) => {
+test('without a provider the project page has the card, and the question leads to AI models', async ({ page, site }) => {
   await signIn(page, site)
   const id = await makeProject(page)
   await page.goto(`/projects/${id}`)
   await expect(page.locator('[data-add-key]')).toBeVisible()
   await say(page, 'Compare the tools')
   const card = page.locator('[data-coordinator] [data-need]')
-  await expect(card).toContainText('No model is set up on this server yet')
+  await expect(card).toContainText('No AI model is set up on this server yet')
   await expect(card.getByRole('button')).toHaveText(['Try again', 'Stop'])
-  await expect(card.locator('[data-to-secrets]')).toHaveText('Open Secrets')
+  await expect(card.locator('[data-to-models]')).toHaveText('Open AI models')
   await page.goto('/needs')
-  await page.locator('[data-need] [data-to-secrets]').click()
-  await expect(page).toHaveURL(/\/settings\/secrets$/)
+  await page.locator('[data-need] [data-to-models]').click()
+  await expect(page).toHaveURL(/\/settings\/models$/)
   // The key comes from elsewhere, and the card goes away without a reload.
   await page.goto(`/projects/${id}`)
   await expect(page.locator('[data-add-key]')).toBeVisible()
@@ -156,7 +192,7 @@ test('without a key the project page has the card, and the question leads to Sec
 })
 
 for (const [reason, refusal] of [['key', { status: 401 }], ['credit', { status: 402 }], ['busy', { status: 400, code: '1301' }]] as const) {
-  test(`a refused call (${reason}): ${reason === 'busy' ? 'no link, because a key does not help' : 'the thread has a link to Secrets'}`, async ({ page, site, outside }) => {
+  test(`a refused call (${reason}): ${reason === 'busy' ? 'no link, because a key does not help' : 'the thread has a link to AI models'}`, async ({ page, site, outside }) => {
     outside!.answer = r => roleOf(r) === 'researcher' ? refusal : story(r)
     const id = await ready(page, site)
     await page.goto(`/projects/${id}`)
@@ -164,7 +200,7 @@ for (const [reason, refusal] of [['key', { status: 401 }], ['credit', { status: 
     await untilState(page, FIRST, 'needs_you')
     await page.goto((await threadOf(page, FIRST)).path)
     await expect(page.locator('[data-panel] [data-need]')).toBeVisible()
-    await expect(page.locator('[data-panel] [data-to-secrets]')).toHaveCount(reason === 'busy' ? 0 : 1)
+    await expect(page.locator('[data-panel] [data-to-models]')).toHaveCount(reason === 'busy' ? 0 : 1)
   })
 }
 

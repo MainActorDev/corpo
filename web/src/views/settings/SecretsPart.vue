@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { KeyInfo, KeyName, KeysAnswer, ModelsAnswer, PluginsAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer } from '../../../../server/src/api-types.ts'
+import type { KeyInfo, KeyName, KeysAnswer, PluginsAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer } from '../../../../server/src/api-types.ts'
 import { AlertCircleIcon, ExternalLinkIcon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@repo/shadcn-vue/components/ui/dialog'
@@ -18,7 +18,6 @@ import StatusLabel from '../../parts/StatusLabel.vue'
 import Page from './Page.vue'
 
 const answer = useAnswer<KeysAnswer>('/api/keys')
-const models = useAnswer<ModelsAnswer>('/api/models')
 const plugins = useAnswer<PluginsAnswer>('/api/plugins')
 // No event tells when a key was used.
 onMounted(answer.reload)
@@ -26,16 +25,14 @@ const keys = computed(() => answer.data?.keys ?? [])
 const key = (name: KeyName) => keys.value.find(k => k.name === name)
 /** Tavily is one of two search services. While the other one is chosen, nobody misses its key. */
 const unused = (name: KeyName) => name === 'tavily' && plugins.data?.plugins.some(p => p.service?.chosen === 'searxng')
-const TOUCHED = ['/api/keys', '/api/models', '/api/plugins']
+const TOUCHED = ['/api/keys', '/api/plugins']
 
 const service: Record<KeyName, { name: string, page: string, what: string }> = {
-  zai: { name: 'z.ai', page: 'https://z.ai/manage-apikey/apikey-list', what: 'It must be a pay-as-you-go key, with credit on the account. Do not use a key of the Coding Plan: its terms do not allow this use.' },
   tavily: { name: 'Tavily', page: 'https://app.tavily.com', what: 'Only needed when Tavily is the search service of Web search. A search costs one credit of your Tavily account.' },
 }
 // The field. What is typed lives only here: never in the storage, an address or a message, and it is gone once it is sent.
 const picked = ref<KeyName | 'none' | null>(null)
-/** Opens by itself while the first key is missing. */
-const editing = computed<KeyName | null>(() => picked.value === 'none' ? null : picked.value ?? (key('zai')?.saved === false ? 'zai' : null))
+const editing = computed<KeyName | null>(() => picked.value === 'none' ? null : picked.value)
 const typed = ref('')
 const wrong = ref('')
 const saving = ref(false)
@@ -75,7 +72,7 @@ async function save() {
   finally { saving.value = false }
 }
 
-const testing = reactive<Record<KeyName, ReturnType<typeof useSending>>>({ zai: useSending('test:zai'), tavily: useSending('test:tavily') })
+const testing = reactive<Record<KeyName, ReturnType<typeof useSending>>>({ tavily: useSending('test:tavily') })
 async function test(name: KeyName) {
   const done = await testing[name].send<TestKeyAnswer>(`/api/keys/${name}/test`)
   if (!done)
@@ -84,14 +81,12 @@ async function test(name: KeyName) {
   announce(results[done.result].says(service[name].name))
 }
 
-const removing = ref<KeyName>('zai')
+const removing = ref<KeyName>('tavily')
 const asking = ref(false)
 const { busy, problem, send } = useSending(() => `remove:${removing.value}`)
 const list = (names: string[]) => names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 /** Who feels it when this key is gone. */
 const stops = computed(() => {
-  if (removing.value === 'zai')
-    return `${list([...models.data?.models.flatMap(m => m.agents.map(a => a.name)) ?? [], 'Coordinator'])} stop before their next step and ask you for a key.`
   if (unused('tavily'))
     return 'Web search uses your SearXNG, so nothing stops.'
   const who = plugins.data?.plugins.flatMap(p => p.agents.filter(a => a.allowed).map(a => a.name)) ?? []
@@ -141,12 +136,13 @@ const last = (k: KeyInfo) => k.saved ? k.lastUsedAt === null ? 'never' : when(k.
           <p v-if="testing[k.name].busy" data-test-says>Asking {{ service[k.name].name }} whether the key works.</p>
           <p v-else-if="k.lastTest" data-test-says :data-result="k.lastTest.result">{{ results[k.lastTest.result].says(service[k.name].name) }} <span class="data block">Tested {{ when(k.lastTest.at) }}</span></p>
           <p v-else-if="k.saved" data-test-says>Saved, and not tested yet.</p>
-          <p v-else data-test-says>{{ k.name === 'zai' ? 'Not saved. No agent can work without it.' : unused(k.name) ? 'Not needed. Web search uses your SearXNG, and this key is only for Tavily.' : 'Not saved. Agents work without web search.' }}</p>
+          <p v-else data-test-says>{{ unused(k.name) ? 'Not needed. Web search uses your SearXNG, and this key is only for Tavily.' : 'Not saved. Agents work without web search.' }}</p>
           <p v-if="k.saved && unused(k.name)" data-unused>Not used now, because Web search uses your SearXNG.</p>
           <Failed :problem="testing[k.name].problem" :busy="testing[k.name].busy" what="The key is saved, but the test did not run." class="mt-1" @again="test(k.name)" />
         </td></tr>
       </tbody>
     </table>
+    <p class="px-4 pt-3 text-[13px] text-muted-foreground" data-models-elsewhere>The keys of AI providers are under <RouterLink to="/settings/models" class="open tap inline-flex items-center text-foreground">AI models</RouterLink>.</p>
     <p class="max-w-3xl px-4 py-3 text-muted-foreground text-xs leading-5">Values are encrypted on the server. A test asks only whether the service knows the key: it costs nothing, and it does not show how much credit is left. A test that does not work never removes a key.</p>
     <Dialog v-model:open="asking">
       <DialogContent class="sm:max-w-md">

@@ -1,8 +1,9 @@
 // The new pages: measured like the others, and every button and link pressed.
 import type { SearxReply } from '../../server/test/support/fakes.ts'
-import { ready, saveKeys, say, send, makeProject, useTavily } from './support/company.ts'
+import { CLAUDE, PLAIN, anthropicAt } from '../../server/test/support/models.ts'
+import { ready, saveKeys, say, send, makeProject, testModel, useTavily } from './support/company.ts'
 import { look } from './support/look.ts'
-import { SECOND, call, door, plays, roleOf, story } from './support/outside.ts'
+import { SECOND, call, door, plays, roleOf, story, type Reply } from './support/outside.ts'
 import { LAPTOP, PHONE, expect, onNextPost, signIn, test, untilState } from './support/test.ts'
 import { pressAll, type Screen } from './support/walk.ts'
 
@@ -52,20 +53,50 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['tablet', { width: 768, hei
       await look(page, 'empty project without a key')
 
       await open('/settings/secrets')
+      await page.getByRole('button', { name: 'Add the key of Tavily' }).click()
       await page.locator('#key-value').fill('short')
       await page.locator('#key-value').press('Enter')
       await expect(page.locator('[data-key-form] [role=alert]')).toBeVisible()
       await look(page, 'a wrong key')
       await saveKeys(page)
       for (const [status, name] of [[200, 'works'], [401, 'refused'], [500, 'unclear']] as const) {
-        outside!.zai.state.modelsStatus = status
-        await send(page, '/api/keys/zai/test')
-        await expect(page.locator(`[data-secret=zai] [data-result=${name}]`)).toBeVisible()
+        outside!.tavily.state.usageStatus = status
+        await send(page, '/api/keys/tavily/test')
+        await expect(page.locator(`[data-secret=tavily] [data-result=${name}]`)).toBeVisible()
         await look(page, `key ${name}`)
       }
-      await page.getByRole('button', { name: 'Remove the key of z.ai' }).click()
+      await page.getByRole('button', { name: 'Remove the key of Tavily' }).click()
       await expect(page.getByRole('dialog')).toBeVisible()
       await look(page, 'remove a key')
+
+      await open('/settings/models', '[data-provider]')
+      for (const [ping, name] of [[{ text: 'x' }, 'no_tools'], [{ status: 401 }, 'key'], [{ status: 500 }, 'failing'], [{ calls: [{ name: 'ping', args: {} }] }, 'works']] as const) {
+        outside!.zai.state.ping = ping as Reply
+        await testModel(page)
+        await expect(page.locator(`[data-result=${name}]`)).toBeVisible()
+        await look(page, `model ${name}`)
+      }
+      await page.getByRole('button', { name: 'Add a provider' }).click()
+      await page.getByRole('button', { name: 'Anthropic format' }).click()
+      await page.getByLabel('Service', { exact: true }).selectOption('Anthropic')
+      await page.getByLabel('Longest answer, in tokens').fill('many')
+      await page.locator('[data-form] [type=submit]').click()
+      await expect(page.locator('[data-form] [role=alert]')).toBeVisible()
+      await look(page, 'a new provider, with something wrong')
+      await page.getByRole('button', { name: 'Change z.ai' }).click()
+      await look(page, 'change a provider')
+      await page.getByRole('button', { name: 'Change GLM-5.4' }).click()
+      await look(page, 'change a model')
+      await page.getByRole('button', { name: 'Cancel' }).click()
+      await page.getByRole('button', { name: 'Remove GLM-5.4' }).click()
+      await page.getByRole('button', { name: 'Yes, remove it' }).click()
+      await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+      await look(page, 'a model in use is not removed')
+      const { providerId } = await send<{ providerId: string }>(page, '/api/providers', { provider: { ...anthropicAt('https://api.anthropic.com'), name: 'A provider with a name that is really quite long' }, key: 'planted-second', model: { ...PLAIN, price: null } })
+      await send(page, '/api/models', { providerId, model: CLAUDE })
+      await send(page, `/api/providers/${providerId}/key/remove`)
+      await open('/settings/models', '[data-key=removed]')
+      await look(page, 'two providers, one without its key')
 
       const reads = door()
       let turn = 0
@@ -158,8 +189,11 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
             ...SETTINGS.map((s): Screen => [s, `/settings/${s}`, 'main h2']),
             ...size === 'phone' ? [['list', '/settings', '[data-sections]'] as Screen] : [],
             ['a limit that was typed', '/settings/limits', '[data-limit=dayMicros]', () => page.locator('[data-limit=dayMicros] input').fill('3')],
-            ['a new key', '/settings/secrets', '[data-secret=zai]', async () => { await press('Replace the key of z.ai')(); await page.locator('#key-value').fill('something') }],
-            ['remove a key', '/settings/secrets', '[data-secret=zai]', press('Remove the key of z.ai')],
+            ['a new key', '/settings/secrets', '[data-secret=tavily]', async () => { await press('Replace the key of Tavily')(); await page.locator('#key-value').fill('something') }],
+            ['remove a key', '/settings/secrets', '[data-secret=tavily]', press('Remove the key of Tavily')],
+            ['a new provider', '/settings/models', '[data-provider]', async () => { await press('Add a provider')(); await page.getByLabel('Service', { exact: true }).selectOption('OpenAI') }],
+            ['change a provider', '/settings/models', '[data-provider]', press('Change z.ai')],
+            ['remove a provider', '/settings/models', '[data-provider]', press('Remove z.ai')],
             ['sign out all others', '/settings/profile', '[data-device]', press('Sign out all others')],
             ['no such part', '/settings/none', '[data-not-found]'],
           ],
@@ -173,7 +207,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
         const { dead, pressed } = await pressAll(page, all[part], true)
         expect(dead).toEqual([])
         expect(pressed).toBeGreaterThan(20)
-        expect(trouble.elsewhere.splice(0).filter(u => !/^https:\/\/(z\.ai|app\.tavily\.com)\//.test(u))).toEqual([])
+        expect(trouble.elsewhere.splice(0).filter(u => !/^https:\/\/(z\.ai|app\.tavily\.com|platform\.openai\.com)\//.test(u))).toEqual([])
         await other.close()
       })
     }
@@ -185,10 +219,10 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       await useTavily(page)
       await page.locator('[data-add-key]').waitFor()
       const { dead } = await pressAll(page, [
-        ['first step', '/', '[data-add-key]'], ['no projects', '/projects', '[data-no-projects]'], ['secrets', '/settings/secrets', '[data-key-form]'], ['models', '/settings/models', '[data-model-off]'], ['plugin', '/plugins/web-search', '[data-no-key]'],
+        ['first step', '/', '[data-add-key]'], ['no projects', '/projects', '[data-no-projects]'], ['secrets', '/settings/secrets', '[data-secret]'], ['models', '/settings/models', '[data-form=new]'], ['plugin', '/plugins/web-search', '[data-no-key]'],
       ], true)
       expect(dead).toEqual([])
-      expect(trouble.elsewhere.splice(0).filter(u => !/^https:\/\/z\.ai\//.test(u))).toEqual([])
+      expect(trouble.elsewhere).toEqual([])
     })
 
     test('the new pages work with the keyboard alone, and focus can be seen', async ({ page, site }) => {
@@ -205,12 +239,19 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
         }
         throw new Error(`Tab never came to ${name}`)
       }
-      await page.goto('/settings/secrets')
-      await page.locator('#key-value').waitFor()
-      await tabTo('Key of z.ai')
-      await page.keyboard.type('planted-zai-keyboard')
+      await page.goto('/settings/models')
+      await page.locator('[data-form=new]').waitFor()
+      await tabTo('Anthropic format')
       await page.keyboard.press('Enter')
-      await expect(page.locator('[data-secret=zai] [data-test-says]')).toContainText('accepted')
+      await tabTo('Service')
+      // The first letters pick from the list.
+      await page.keyboard.type('Anth')
+      await expect(page.getByLabel('Address')).toHaveValue('https://api.anthropic.com')
+      await tabTo('Key')
+      await page.keyboard.type('planted-claude-keyboard')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('[data-model] [data-test-says]')).toContainText('answered a real call')
+      await tabTo('Model of Researcher')
       await page.goto('/plugins/web-search')
       await page.locator('[data-access]').first().waitFor()
       await tabTo('Address of SearXNG')

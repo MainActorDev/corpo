@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { KeysAnswer, LimitsAnswer } from '../../../server/src/api-types.ts'
+import type { KeysAnswer, LimitsAnswer, ModelsAnswer } from '../../../server/src/api-types.ts'
 import { BrainCircuitIcon, ChevronRightIcon, GaugeIcon, KeyRoundIcon, PaletteIcon, ServerIcon, UserRoundIcon } from '@lucide/vue'
 import { useTitle } from '@vueuse/core'
 import { computed } from 'vue'
 import { dollars } from '../state/format'
 import { useAnswer } from '../state/live'
+import { noModel } from '../state/models'
 import { dark } from '../state/theme'
 import NotFound from '../parts/NotFound.vue'
 import BackBar from '../shell/BackBar.vue'
@@ -20,12 +21,13 @@ interface Part { id: string, name: string, icon: object, view: object, note: str
 const keys = useAnswer<KeysAnswer>('/api/keys')
 const limits = useAnswer<LimitsAnswer>('/api/limits')
 const saved = computed(() => keys.data?.keys.filter(k => k.saved).length ?? 0)
-const noModel = computed(() => keys.data?.keys.some(k => k.name === 'zai' && !k.saved) ?? false)
+const models = useAnswer<ModelsAnswer>('/api/models')
+const nobodyThinks = computed(() => !!models.data && noModel(models.data))
 const parts = computed<Part[]>(() => [
   { id: 'profile', name: 'Profile and sign-in', icon: UserRoundIcon, view: ProfilePart, note: '2-step on' },
-  { id: 'models', name: 'AI models', icon: BrainCircuitIcon, view: ModelsPart, note: !keys.data ? '' : noModel.value ? 'No key' : '1 connected', warn: noModel.value },
+  { id: 'models', name: 'AI models', icon: BrainCircuitIcon, view: ModelsPart, note: !models.data ? '' : nobodyThinks.value ? 'None yet' : `${models.data.models.length} connected`, warn: nobodyThinks.value },
   { id: 'limits', name: 'Limits', icon: GaugeIcon, view: LimitsPart, note: limits.data ? `$${dollars(limits.data.limits.dayMicros)} a day` : '' },
-  { id: 'secrets', name: 'Secrets', icon: KeyRoundIcon, view: SecretsPart, note: keys.data ? `${saved.value} saved` : '', warn: noModel.value },
+  { id: 'secrets', name: 'Secrets', icon: KeyRoundIcon, view: SecretsPart, note: keys.data ? `${saved.value} saved` : '' },
   { id: 'appearance', name: 'Appearance', icon: PaletteIcon, view: LookPart, note: dark.value ? 'Dark' : 'Light' },
 ])
 const open = computed(() => parts.value.find(p => p.id === props.section) ?? (phone.value || props.section ? undefined : parts.value[0]))

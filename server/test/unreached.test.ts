@@ -1,13 +1,12 @@
 // A service that was never reached did not bill anything. One that was reached and then fell silent may have.
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { zaiProvider } from '../src/models/zai.ts'
 import { neverConnected } from '../src/models/refusal.ts'
-import { priceOf } from '../src/models/catalog.ts'
 import type { SearchError } from '../src/plugins/web/search.ts'
 import { tavilySearch } from '../src/plugins/web/tavily.ts'
 import { openCompany, type Company } from './support/company.ts'
-import { call, closeFakes, fakeZai, plays } from './support/fakes.ts'
+import { call, closeFakes, fakeZai, lead, plays } from './support/fakes.ts'
+import { ZAI_ADDRESS } from './support/models.ts'
 import { stateOf, until } from './support/setup.ts'
 
 const companies = new Set<Company>()
@@ -49,8 +48,7 @@ const each = Object.entries(PLACES).map(([name, place]) => [name, FREE.has(name)
 describe('a model service that cannot be reached', () => {
   it.each(each)('after %s the reservation goes back: %s', async (name, free, place) => {
     const zai = await fakeZai(plays({ manager: [call('hand_in')] }))
-    let baseUrl = await place()
-    const c = await openCompany({ zai, engine: { priceOf, providerFor: model => zaiProvider({ model, baseUrl, key: 'k', effort: 'high', timeoutMs: patience(name) }) } })
+    const c = await openCompany({ zai: { baseUrl: await place() }, callMs: patience(name) })
     companies.add(c)
     const t = c.give(c.manager, 'Write', 'Write it.')
     c.engine.start()
@@ -66,7 +64,7 @@ describe('a model service that cannot be reached', () => {
     const { steps } = (await b.get(`/api/threads/${t.threadId}`)).json()
     expect(steps[0].detail.error).toContain(free ? 'could not be reached. It cost nothing' : 'No answer came')
     // The service is there again.
-    baseUrl = zai.baseUrl
+    lead(ZAI_ADDRESS, zai.baseUrl)
     c.engine.answerQuestion(q!.id, 'more')
     await until('the call goes through', () => zai.requests.length > 0)
   })

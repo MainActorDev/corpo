@@ -8,6 +8,7 @@ import { openAccountVault } from '../src/accounts/account.ts'
 import { hasKeys } from '../src/keys.ts'
 import { openCompany, TAVILY_KEY, ZAI_KEY, type Company, type CompanyOptions } from './support/company.ts'
 import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, page, plays, type ModelRequest, type Reply } from './support/fakes.ts'
+import { GLM, ZAI } from './support/models.ts'
 import { stateOf, until } from './support/setup.ts'
 import type { Browser } from './support/web.ts'
 
@@ -34,55 +35,50 @@ const keysOf = async (b: Browser) => ((await b.get('/api/keys')).json() as KeysA
 describe('keys', () => {
   it('are saved, tested, replaced and removed, and never shown', async () => {
     const c = await company(undefined, { saveKeys: false })
-    const [zai, tavily] = await keysOf(c.b)
-    expect(zai).toEqual({ name: 'zai', usedFor: expect.any(String), testNote: expect.stringContaining('costs nothing'), saved: false, addedAt: null, lastUsedAt: null, lastTest: null })
-    expect(tavily).toMatchObject({ name: 'tavily', testNote: expect.stringContaining('no credit'), saved: false })
-    expect((await post(c.b, '/api/keys/zai/test')).statusCode).toBe(404)
+    expect(await keysOf(c.b)).toEqual([{ name: 'tavily', usedFor: expect.any(String), testNote: expect.stringContaining('no credit'), saved: false, addedAt: null, lastUsedAt: null, lastTest: null }])
+    expect((await post(c.b, '/api/keys/tavily/test')).statusCode).toBe(404)
+    // The keys of AI providers are not here any more.
+    expect((await post(c.b, '/api/keys/zai', { key: ZAI_KEY })).statusCode).toBe(400)
 
-    const saved = await post(c.b, '/api/keys/zai', { key: `  ${ZAI_KEY}\n` })
+    const saved = await post(c.b, '/api/keys/tavily', { key: `  ${TAVILY_KEY}\n` })
     expect(saved.json()).toEqual({ saved: true, asOf: expect.any(String) })
     for (const [status, result] of [[200, 'works'], [401, 'refused'], [403, 'refused'], [500, 'unclear'], [200, 'works']] as const) {
-      c.zai.state.modelsStatus = status
-      expect((await post(c.b, '/api/keys/zai/test')).json()).toMatchObject({ result })
+      c.tavily.state.usageStatus = status
+      expect((await post(c.b, '/api/keys/tavily/test')).json()).toMatchObject({ result })
       expect((await keysOf(c.b))[0]).toMatchObject({ saved: true, addedAt: expect.any(Number), lastTest: { at: expect.any(Number), result } })
     }
-    // The test asked for the list of models only. No model was called.
-    expect([c.zai.requests.length, c.zai.headers.length, c.zai.headers[0]!.authorization]).toEqual([0, 5, `Bearer ${ZAI_KEY}`])
-    await post(c.b, '/api/keys/tavily', { key: TAVILY_KEY })
-    expect((await post(c.b, '/api/keys/tavily/test')).json()).toMatchObject({ result: 'works' })
     expect(c.tavily.requests).toEqual([])
 
-    await post(c.b, '/api/keys/zai', { key: 'another-key-1' })
+    await post(c.b, '/api/keys/tavily', { key: 'another-key-1' })
     expect((await keysOf(c.b))[0]).toMatchObject({ saved: true, lastTest: null })
-    expect(c.keys.use('zai')).toBe('another-key-1')
+    expect(c.keys.use('tavily')).toBe('another-key-1')
     expect((await keysOf(c.b))[0]!.lastUsedAt).toEqual(expect.any(Number))
-    expect((await post(c.b, '/api/keys/zai/remove')).json()).toMatchObject({ removed: true })
-    expect((await post(c.b, '/api/keys/zai/remove')).json()).toMatchObject({ removed: false })
-    expect((await keysOf(c.b)).map(k => k.saved)).toEqual([false, true])
+    expect((await post(c.b, '/api/keys/tavily/remove')).json()).toMatchObject({ removed: true })
+    expect((await post(c.b, '/api/keys/tavily/remove')).json()).toMatchObject({ removed: false })
+    expect((await keysOf(c.b)).map(k => k.saved)).toEqual([false])
   })
 
   it('do each thing once for one request, also a test, and refuse the id for another key', async () => {
     const c = await company()
     const b = c.b
-    const first = await b.post('/api/keys/zai/test', { requestId: 'request-t' })
-    expect((await b.post('/api/keys/zai/test', { requestId: 'request-t' })).json()).toEqual(first.json())
-    expect(c.zai.headers).toHaveLength(1)
-    await b.post('/api/keys/zai', { requestId: 'request-s', key: 'first-key-1' })
-    expect((await b.post('/api/keys/zai', { requestId: 'request-s', key: 'other-key-2' })).json().error).toBe('request_id_used')
-    expect(c.keys.use('zai')).toBe('first-key-1')
+    const first = await b.post('/api/keys/tavily/test', { requestId: 'request-t' })
+    expect((await b.post('/api/keys/tavily/test', { requestId: 'request-t' })).json()).toEqual(first.json())
+    await b.post('/api/keys/tavily', { requestId: 'request-s', key: 'first-key-1' })
+    expect((await b.post('/api/keys/tavily', { requestId: 'request-s', key: 'other-key-2' })).json().error).toBe('request_id_used')
+    expect(c.keys.use('tavily')).toBe('first-key-1')
   })
 
   it('do not get the result of a test that belongs to an older key', async () => {
     const c = await company()
-    const finish = await c.keys.test('zai')
-    c.store.write(() => c.keys.save('zai', 'newer-key-1'))
+    const finish = await c.keys.test('tavily')
+    c.store.write(() => c.keys.save('tavily', 'newer-key-1'))
     c.store.write(finish)
     expect(c.keys.list()[0]).toMatchObject({ lastTest: null })
   })
 
   it.each(['short', 'with a space inside', 'ключ-ключ-ключ', 'x'.repeat(501), 'line\nbreak-key', '', 5])('refuse %j without repeating it', async key => {
     const c = await company(undefined, { saveKeys: false })
-    const res = await post(c.b, '/api/keys/zai', { key })
+    const res = await post(c.b, '/api/keys/tavily', { key })
     expect([res.statusCode, res.json().error]).toEqual([400, 'bad_input'])
     if (typeof key === 'string' && key.length > 5) expect(res.body).not.toContain(key)
     expect((await post(c.b, '/api/keys/other', { key: 'long-enough-key' })).statusCode).toBe(400)
@@ -92,7 +88,7 @@ describe('keys', () => {
   it('say when the service cannot be reached', async () => {
     const c = await company()
     await closeFakes()
-    expect((await post(c.b, '/api/keys/zai/test')).json()).toMatchObject({ result: 'unreachable' })
+    expect((await post(c.b, '/api/keys/tavily/test')).json()).toMatchObject({ result: 'unreachable' })
   })
 
   it('do not open with another master key or for another name', async () => {
@@ -100,7 +96,7 @@ describe('keys', () => {
     c.store.write(() => c.store.run('delete from account'))
     writeFileSync(c.config.keyFile, Buffer.alloc(32, 7))
     expect(() => openAccountVault(c.store, c.config.keyFile)).toThrow('does not belong to the saved keys')
-    c.store.write(() => c.store.run(`update secret set sealed=(select sealed from secret where name='zai') where name='tavily'`))
+    c.store.write(() => c.store.run(`update secret set sealed=(select sealed from provider)`))
     expect(() => c.keys.use('tavily')).toThrow()
   })
 })
@@ -120,11 +116,11 @@ describe('a planted key', () => {
     const tavily = await fakeTavily((_q, i) => ({ status: i ? 500 : 401 }))
     tavily.state.usageStatus = 401
     const c = await company((r, i) => i < 3 && failing !== FAILURES[0]![1] ? failing : steps({ ...r, messages: r.messages.filter(m => m.role !== 'assistant' || m.tool_calls?.some(x => x.function.name !== 'list_files')) }), { tavily, saveKeys: false, logger: { stream: { write: line => { log += line } } } })
-    await post(c.b, '/api/keys/zai', { key: ZAI_KEY })
+    const made = (await post(c.b, '/api/providers', { provider: ZAI, key: ZAI_KEY, model: GLM })).json() as { providerId: string; modelId: string }
     await post(c.b, '/api/keys/tavily', { key: TAVILY_KEY })
-    c.zai.state.modelsStatus = 401
     const t = c.give(c.researcher, 'Look', 'Look.')
-    const answers = [(await post(c.b, '/api/keys/zai/test')).body, (await post(c.b, '/api/keys/tavily/test')).body, (await post(c.b, '/api/keys/zai', { key: `${ZAI_KEY} broken` })).body]
+    const answers = [(await post(c.b, `/api/models/${made.modelId}/test`)).body, (await post(c.b, '/api/keys/tavily/test')).body, (await post(c.b, `/api/providers/${made.providerId}`, { provider: ZAI, key: `${ZAI_KEY} broken` })).body,
+      (await post(c.b, `/api/providers/${made.providerId}`, { provider: { ...ZAI, address: 'https://other.example' } })).body]
     c.engine.start()
     for (let i = 0; stateOf(c.engine, t.taskId) !== 'done' && i < 5; i++) {
       await until('it asks or ends', () => ['needs_you', 'done'].includes(stateOf(c.engine, t.taskId)))
@@ -153,7 +149,7 @@ describe('limits', () => {
     const c = await company()
     const before = (await c.b.get('/api/limits')).json() as LimitsAnswer
     expect(before.limits).toEqual({ taskMs: 1_800_000, taskTokens: 1_000_000, taskMicros: 1_000_000, dayMicros: 5_000_000, atOnce: 4, timeZone: 'UTC' })
-    expect(before.today).toEqual({ day: new Date().toISOString().slice(0, 10), spentMicros: 0, limitMicros: 5_000_000 })
+    expect(before.today).toEqual({ day: new Date().toISOString().slice(0, 10), spentMicros: 0, limitMicros: 5_000_000, measured: 'all' })
     expect((await post(c.b, '/api/limits', { limits: { taskMs: 600_000, atOnce: 2, timeZone: 'Asia/Jakarta' } })).json()).toMatchObject({ limits: { taskMs: 600_000, atOnce: 2, timeZone: 'Asia/Jakarta', dayMicros: 5_000_000 } })
     for (const [limits, told] of [
       [{ atOnce: 0 }, 'at least 1'], [{ atOnce: 6 }, 'at most 5'], [{ atOnce: 1.5 }, 'whole number'], [{ taskMs: 1000 }, 'at least 60000'], [{ taskTokens: 1e9 }, 'at most 20000000'], [{ dayMicros: -1 }, 'at least 100000'],
@@ -233,11 +229,11 @@ describe('spend', () => {
     expect([s.days[0]!.day, s.days[28]!.day, s.days[29]!.day, s.timeZone]).toEqual(['2026-12-02', '2026-12-30', '2026-12-31', 'Asia/Jakarta'])
     const reserved = c.store.get<{ n: number }>(`select micros n from spend where state='kept'`)!.n
     // 600 at 1.40, 400 at 0.26 and 100 at 4.40. The refused call is not counted.
-    expect(s.days[28]).toEqual({ day: '2026-12-30', calls: 2, settledMicros: 1384, reservedMicros: reserved, tokensIn: 1000, tokensCached: 400, tokensOut: 100 })
+    expect(s.days[28]).toEqual({ day: '2026-12-30', calls: 2, settledMicros: 1384, reservedMicros: reserved, measured: 'all', tokensIn: 1000, tokensCached: 400, tokensOut: 100 })
     expect(s.days[29]).toMatchObject({ calls: 2, settledMicros: 3680, reservedMicros: 0 })
-    expect(s.days[0]).toEqual({ day: '2026-12-02', calls: 0, settledMicros: 0, reservedMicros: 0, tokensIn: 0, tokensCached: 0, tokensOut: 0 })
+    expect(s.days[0]).toEqual({ day: '2026-12-02', calls: 0, settledMicros: 0, reservedMicros: 0, measured: 'all', tokensIn: 0, tokensCached: 0, tokensOut: 0 })
     expect(s.agents.map(a => [a.agent.name, a.settledMicros, a.reservedMicros])).toEqual([['Product Manager', 1384, reserved], ['Researcher', 3680, 0]])
-    expect(s.models).toEqual([{ model: 'glm-5.4', calls: 4, settledMicros: 5064, reservedMicros: reserved, tokensIn: 3000, tokensCached: 400, tokensOut: 300 }])
+    expect(s.models).toEqual([{ model: 'glm-5.4', calls: 4, settledMicros: 5064, reservedMicros: reserved, measured: 'all', tokensIn: 3000, tokensCached: 400, tokensOut: 300 }])
     // The sums are what the database holds.
     expect(s.days.reduce((sum, d) => sum + d.settledMicros + d.reservedMicros, 0)).toBe(c.store.get<{ n: number }>('select sum(micros) n from spend')!.n)
   })
@@ -254,14 +250,15 @@ describe('projects, models and the first agents', () => {
     for (const body of [{ name: '', goal: '' }, { name: 'x'.repeat(101), goal: '' }, { name: 'x', goal: 'x'.repeat(4001) }, { name: 'x' }]) expect((await post(c.b, '/api/projects', body)).statusCode).toBe(400)
   })
 
-  it('the model page shows the model, its price and whether its key is saved', async () => {
+  it('the model page shows providers, models with their prices, and who uses them', async () => {
     const c = await company()
-    const { models } = (await c.b.get('/api/models')).json() as ModelsAnswer
-    expect(models).toEqual([{
-      id: 'glm-5.4', name: 'GLM-5.4', provider: 'z.ai', address: 'https://api.z.ai/api/paas/v4', key: { name: 'zai', saved: true },
-      price: { inputMicros: 1_400_000, cachedInputMicros: 260_000, outputMicros: 4_400_000 }, contextTokens: 1_000_000, maxOutputTokens: 131_072,
-      agents: [{ id: c.researcher, name: 'Researcher' }, { id: c.manager, name: 'Product Manager' }],
-    }])
+    const { providers, models, defaultModel, uses } = (await c.b.get('/api/models')).json() as ModelsAnswer
+    const { provider, model } = c.first()
+    expect(providers).toEqual([{ id: provider, ...ZAI, key: 'saved', keyAddedAt: expect.any(Number), keyUsedAt: null }])
+    expect(models).toEqual([{ id: model, providerId: provider, ...GLM, found: null, lastTest: null }])
+    expect(defaultModel).toBe(model)
+    const use = (id: string, name: string) => ({ agent: { id, name }, choice: null })
+    expect(uses).toEqual([use(c.coordinator, 'Coordinator'), use(c.researcher, 'Researcher'), use(c.manager, 'Product Manager')])
   })
 
   it('the first agents are made once and never overwritten, and access that was taken away stays away', async () => {
