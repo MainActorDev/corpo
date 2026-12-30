@@ -28,6 +28,8 @@ export async function pressAll(page: Page, screens: readonly Screen[], menusOnce
   page.context().on('page', p => { opened++; void p.close() })
   for (const [name, path, there, open] of screens) {
     const enter = async () => {
+      // Before the page is loaded, because an open form comes back as soon as it is.
+      await page.evaluate(() => sessionStorage.clear()).catch(() => {})
       await page.goto('about:blank')
       await page.goto(path)
       await page.evaluate(() => { document.documentElement.className = 'dark'; localStorage.clear(); sessionStorage.clear() })

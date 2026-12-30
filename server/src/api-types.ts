@@ -343,6 +343,7 @@ export interface AgentLine {
   /** Of runs that started today, in the time zone of the owner. Work that runs now is counted up to this answer. */
   usedTodayMs: number
   /** This week starts on Monday. A run counts where it started. */
+  weekMs: number
   runsWeek: number
   /** A call that runs now counts its highest possible number, as in TaskInfo. */
   tokensWeek: number

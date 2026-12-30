@@ -557,13 +557,18 @@ describe('the numbers of the company', () => {
     const manager = () => jakarta.agents.find(a => a.id === c.manager)!
     expect(jakarta.day).toEqual({ start: at('2027-01-03T17:00:00Z'), now: time.at, timeZone: 'Asia/Jakarta' })
     expect(jakarta.summary).toEqual({ agents: 4, working: 0, atOnce: 4, weekMs: 2000, weekTokens: 1100 })
-    expect(manager()).toMatchObject({ usedTodayMs: 2000, runsWeek: 1, tokensWeek: 1100, now: { taskId: monday.taskId, title: 'Monday', state: 'needs_you', runId: null, runningSince: null, usedMs: 2000 } })
+    expect(manager()).toMatchObject({ usedTodayMs: 2000, weekMs: 2000, runsWeek: 1, tokensWeek: 1100, now: { taskId: monday.taskId, title: 'Monday', state: 'needs_you', runId: null, runningSince: null, usedMs: 2000 } })
     expect(jakarta.runsToday).toEqual([{ agentId: c.manager, runId: expect.any(String), taskId: monday.taskId, threadId: monday.threadId, projectId: monday.projectId, title: 'Monday', state: 'asked', startedAt: at('2027-01-03T17:00:00Z'), endedAt: at('2027-01-03T17:00:02Z') }])
     expect((await c.agent(c.manager)).runs.map(r => [r.title, r.state, r.ms, r.tokensIn, r.tokensOut, r.calls, r.version])).toEqual([['Monday', 'asked', 2000, 1000, 100, 1, null], ['Sunday', 'done', 1000, 1000, 100, 1, null]])
 
     c.engine.setLimits({ timeZone: 'UTC' })
     const utc = await c.all()
     expect([utc.day.start, utc.summary.weekMs, utc.runsToday.length]).toEqual([at('2027-01-03T00:00:00Z'), 3000, 2])
+    // The week is more than the day: on Tuesday in Jakarta, Monday still counts.
+    c.engine.setLimits({ timeZone: 'Asia/Jakarta' })
+    time.at = at('2027-01-04T18:00:00Z')
+    expect((await c.all()).agents.find(a => a.id === c.manager)).toMatchObject({ usedTodayMs: 0, weekMs: 2000, runsWeek: 1 })
+    c.engine.setLimits({ timeZone: 'UTC' })
     time.at = at('2027-01-04T00:00:00Z')
     const later = await c.all()
     expect([later.day.start, later.summary.weekMs, later.runsToday.length, later.agents.find(a => a.id === c.manager)!.runsWeek]).toEqual([time.at, 0, 0, 0])
@@ -581,13 +586,13 @@ describe('the numbers of the company', () => {
     time.at += 5000
     const { agents: [coordinator], summary, runsToday } = await c.all()
     const chat = c.store.get<{ id: string }>('select chat_thread_id id from project')!.id
-    expect(coordinator).toMatchObject({ usedTodayMs: 5000, runsWeek: 1, now: { threadId: chat, projectId, state: 'working', runId: expect.any(String), runningSince: time.at - 5000, usedMs: 0 } })
+    expect(coordinator).toMatchObject({ usedTodayMs: 5000, weekMs: 5000, runsWeek: 1, now: { threadId: chat, projectId, state: 'working', runId: expect.any(String), runningSince: time.at - 5000, usedMs: 0 } })
     expect(summary).toMatchObject({ working: 1, weekMs: 5000 })
     expect(runsToday).toMatchObject([{ state: 'working', threadId: chat, endedAt: null }])
     expect((await c.agent(c.coordinator)).runs[0]).toMatchObject({ ms: 5000, state: 'working', version: 1 })
     // The record still says "working", but its process is gone.
     c.store.write(() => c.store.run(`update run set boot_id='gone'`))
-    expect(await c.all()).toMatchObject({ summary: { working: 0, weekMs: 0 }, agents: [{ usedTodayMs: 0, now: { runningSince: null } }, {}, {}, {}] })
+    expect(await c.all()).toMatchObject({ summary: { working: 0, weekMs: 0 }, agents: [{ usedTodayMs: 0, weekMs: 0, now: { runningSince: null } }, {}, {}, {}] })
     go()
   })
 

@@ -84,6 +84,7 @@ watch(() => [task.value?.state, a.value?.question?.id], () => setTimeout(() => {
     <NotFound v-else-if="file && a" class="flex-1" what="This thread has no such file." :to="path" back="Back to the thread" />
     <Loading v-else-if="!a" class="flex-1" :problem="answer.problem" @retry="answer.reload" />
     <template v-else>
+      <p v-if="task && task.agentVersion !== null && task.agentVersion < task.agentVersionNow && !ended(task.state)" class="shrink-0 border-b px-4 py-1.5 text-muted-foreground text-xs max-md:px-3" data-old-instructions>Works with version {{ task.agentVersion }} of the instructions. The newest is {{ task.agentVersionNow }}. <RouterLink :to="`/company/${task.agent.id}`" class="open tap inline-flex items-center text-foreground">Open the {{ name }}</RouterLink></p>
       <NotStarted v-if="task?.state === 'waiting' && !task.waitsForCamera" :answer="withTask" class="min-h-0 flex-1" />
       <RunView v-else-if="task" :key="thread" :answer="withTask" :project="about" :path="path" :late="late" class="min-h-0 flex-1" @late="onLate" />
       <Conversation v-else :aria-label="a.thread.title"><div class="space-y-4 px-4 py-4"><YouMessage v-for="p in a.posts" :key="p.id" :post="p" /></div></Conversation>

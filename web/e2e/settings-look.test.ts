@@ -1,10 +1,11 @@
 // The new pages: measured like the others, and every button and link pressed.
+import type { AgentsAnswer } from '../../server/src/api-types.ts'
 import type { SearxReply } from '../../server/test/support/fakes.ts'
 import { CLAUDE, PLAIN, anthropicAt } from '../../server/test/support/models.ts'
 import { ready, saveKeys, say, send, makeProject, testModel, useTavily } from './support/company.ts'
 import { look } from './support/look.ts'
 import { SECOND, call, door, plays, roleOf, story, type Reply } from './support/outside.ts'
-import { LAPTOP, PHONE, expect, onNextPost, signIn, test, untilState } from './support/test.ts'
+import { LAPTOP, PHONE, api, expect, onNextPost, signIn, test, untilState } from './support/test.ts'
 import { pressAll, type Screen } from './support/walk.ts'
 
 test.use({ program: 'real' })
@@ -179,6 +180,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
         await say(page, 'Compare the tools, then write a brief')
         await untilState(page, SECOND, 'needs_you')
         const empty = await makeProject(page, 'Empty', 'Nothing yet')
+        const agent = `/company/${(await api<AgentsAnswer>(page, '/api/agents')).agents.find(a => a.name === 'Researcher')!.id}`
         const other = await browser.newPage({ baseURL: site.origin })
         await signIn(other, site)
         // What changes something is looked at elsewhere. Here it is refused, so that every screen stays as it is.
@@ -200,6 +202,10 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
           'the rest': [
             ['plugin', '/plugins/web-search', '[data-access]'], ['plugin with Tavily picked', '/plugins/web-search', '[data-access]', () => page.getByRole('button', { name: 'Tavily', exact: true }).click()], ['no such plugin', '/plugins/none', '[data-not-found]'],
             ['new project', '/projects/new', '[data-new-project] li'], ['new project with a goal', '/projects/new', '[data-new-project] li', () => page.getByLabel('Goal').fill('A goal')],
+            ['company', '/company', '[data-company]'], ['an agent', agent, '[data-profile]'], ['an old version', agent, '[data-profile]', press('Show version 1')],
+            ['menu of an agent', agent, '[data-profile]', () => page.locator('[data-more]').click()],
+            ['an agent being changed', agent, '[data-profile]', async () => { await press('Edit')(); await page.getByRole('combobox', { name: 'Time for one task' }).selectOption('own') }],
+            ['hire', '/company/hire', '[data-hire]'], ['no such agent', '/company/none', '[data-not-found]'],
             ['empty project', `/projects/${empty}`, '[data-goal]'], ['chat', `/projects/${id}`, '[data-finished-line]'],
             ['account menu', '/needs', '[data-need]', () => page.locator('[data-account]').click()],
           ],

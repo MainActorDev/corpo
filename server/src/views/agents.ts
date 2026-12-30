@@ -73,7 +73,7 @@ export function agentPages(engine: Engine, models: Models) {
       id: a.id, name: a.name, about: a.about, builtin: a.builtin, department: a.department, paused: a.paused_at !== null, version: a.version,
       model: modelOf(a), now: nowOf(a),
       tools: [...OWN_TOOLS[a.builtin ?? ''] ?? TOOLS, ...pluginsOf(a).filter(p => p.allowed).flatMap(p => p.manifest.tools.map(t => t.name))],
-      usedTodayMs: sum(mine.filter(r => r.startedAt >= day.start), msOf), runsWeek: mine.length, tokensWeek: sum(mine, r => r.tokens),
+      usedTodayMs: sum(mine.filter(r => r.startedAt >= day.start), msOf), weekMs: sum(mine, msOf), runsWeek: mine.length, tokensWeek: sum(mine, r => r.tokens),
     }
   }
 
