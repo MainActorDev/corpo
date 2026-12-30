@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { DecisionAnswer, FilesAnswer, ModelsAnswer, PostsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { folderCamera } from '../src/camera.ts'
 import { inputBound, PICTURE_TOKENS } from '../src/engine/limits.ts'
+import { shortLine } from '../src/engine/designer.ts'
 import { ModelRefusal, shownWords } from '../src/models/refusal.ts'
 import type { AnthropicBody } from './support/anthropic.ts'
 import { fakeAnthropic } from './support/anthropic.ts'
@@ -245,6 +246,27 @@ describe('a second pair of pages', () => {
     await until('it was read', () => s.service.requests.some(r => roleOf(r) === 'coordinator'))
     expect(s.service.requests.find(r => roleOf(r) === 'coordinator')!.messages[0]!.content).toContain('never give it other letters or file names')
   })
+})
+
+it('a page is saved also when the words about it are too long', async () => {
+  const long = 'A calm page that explains the product, '.repeat(9)
+  const s = await studio(designer([call('save_direction', { direction: 'A', name: `The\nname ${'x'.repeat(80)}`, line: long, html: html('a') }), save('B'), LOOK, SHOW]))
+  s.engine.start()
+  const [a] = (await s.asked()).decision!.directions
+  expect(a).toMatchObject({ letter: 'A', version: 1, name: 'The name…' })
+  expect(a!.line.length).toBeLessThanOrEqual(200)
+  expect(a!.line).toMatch(/^A calm page that explains the product, .*\w…$/)
+})
+
+it('shortens to one line, after a whole word', () => {
+  expect(shortLine(' two\n\tlines\u2028here ', 60)).toBe('two lines here')
+  expect(shortLine('exactly ten', 11)).toBe('exactly ten')
+  expect(shortLine('one two three', 9)).toBe('one two…')
+  expect(shortLine('one two three', 8)).toBe('one two…')
+  expect(shortLine('one, two', 6)).toBe('one…')
+  expect(shortLine('x'.repeat(20), 10)).toBe(`${'x'.repeat(9)}…`)
+  expect(shortLine('😀'.repeat(10), 9)).not.toMatch(/\p{Cs}/u)
+  expect(shortLine('😀'.repeat(10), 10)).not.toMatch(/\p{Cs}/u)
 })
 
 describe('the same page again and again', () => {
