@@ -62,7 +62,7 @@ export async function ask(url: string, init: RequestInit, kindOf: (error: ErrorB
     throw new ModelRefusal(kindOf(error, status) ?? kindOfStatus(status), status, after > 0 ? Math.min(after, MAX_RETRY_AFTER_MS) : 0, {
       model: /model/.test(said) && /not[ _]found|n[o']t exist|unknown|no such|invalid[ _]model|not a valid model/.test(said),
       thinking: /thinking\.type\.|turn thinking off/.test(said),
-    })
+    }, [error.code, error.message].filter(x => typeof x === 'string' || typeof x === 'number').join(': '))
   }
   throw new ProviderError('the model service failed', 'PROVIDER_UNAVAILABLE', status, true)
 }

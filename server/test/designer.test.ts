@@ -5,10 +5,12 @@ import { once } from 'node:events'
 import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inspect } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DecisionAnswer, FilesAnswer, ModelsAnswer, PostsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { folderCamera } from '../src/camera.ts'
 import { inputBound, PICTURE_TOKENS } from '../src/engine/limits.ts'
+import { ModelRefusal, shownWords } from '../src/models/refusal.ts'
 import type { AnthropicBody } from './support/anthropic.ts'
 import { fakeAnthropic } from './support/anthropic.ts'
 import { fakeCamera, shot, type FakeCamera, type Work } from './support/camera.ts'
@@ -353,15 +355,32 @@ describe.each(FORMATS)('pictures for the model (%s)', format => {
   })
 
   it.each([
-    ['yes', { text: 'It is green.' }], ['no', { text: 'I cannot see a picture.' }], ['no', { status: 400 }], ['unknown', { status: 500 }], ['unknown', { text: '', finish: 'length' }],
-  ] as const)('the test of a model finds out: %s', async (found, reply) => {
+    ['yes', { text: 'From left to right: **Yellow**, blue and red.' }, 'answered', null, 'From left to right: **Yellow**, blue and red.'],
+    ['no', { text: 'I cannot see a picture.' }, 'answered', null, 'I cannot see a picture.'],
+    ['no', { text: 'I don\u2019t see one.' }, 'answered', null, 'I don\u2019t see one.'],
+    ['no', { status: 400, text: 'bad image' }, 'refused', 400, 'bad image'],
+    // It saw something, or guessed. One odd answer proves nothing.
+    ['unknown', { text: 'Gold, navy and crimson.' }, 'answered', null, 'Gold, navy and crimson.'],
+    ['unknown', { text: 'Red, blue, yellow.' }, 'answered', null, 'Red, blue, yellow.'],
+    ['unknown', { status: 429, text: 'slow down' }, 'no_answer', 429, 'slow down'],
+    ['unknown', { status: 500 }, 'no_answer', 500, null],
+    ['unknown', { text: '', finish: 'length' }, 'no_answer', null, null],
+  ] as const)('the test of a model finds out: %s, from %o', async (found, reply, kind, status, said) => {
     const { service, options } = await brain(format, designer([save('A'), save('B'), LOOK, SHOW]))
     service.state.colour = reply as Reply
     const c = await openCompany(options)
     open.add(c)
     const b = await c.owner()
     expect((await b.post(`/api/models/${c.first().model}/test`, { requestId: 'request-test' })).json()).toMatchObject({ result: 'works' })
-    expect(((await b.get('/api/models')).json() as ModelsAnswer).models[0]!.readsPictures).toBe(found)
+    const text = (await b.get('/api/models')).body
+    const m = (JSON.parse(text) as ModelsAnswer).models[0]!
+    expect([m.readsPictures, m.pictureTest!.kind, m.pictureTest!.status]).toEqual([found, kind, status])
+    if (said === null) expect(m.pictureTest!.said).toBeNull()
+    else expect(m.pictureTest!.said).toContain(said)
+    // The stand-in repeats the key in every refusal.
+    const keys = service.headers.flatMap(h => [h.authorization?.slice(7), h['x-api-key'] as string | undefined]).filter(k => k !== undefined)
+    expect(keys.length).toBeGreaterThan(0)
+    for (const key of keys) expect(text).not.toContain(key)
     if (found !== 'no') return
     // A model that cannot see is never sent a picture, and no camera is needed.
     c.give(c.designer, 'Design', 'x')
@@ -371,6 +390,39 @@ describe.each(FORMATS)('pictures for the model (%s)', format => {
     expect(c.store.get('select looked from decision')).toEqual({ looked: 0 })
     expect(service.requests.some(hasParts)).toBe(false)
   })
+})
+
+it('a refusal is not blamed on the picture when the same question is refused without it, and a later test can take back a "no"', async () => {
+  const { service, options } = await brain('openai', designer(ROUND()))
+  const c = await openCompany(options)
+  open.add(c)
+  const b = await c.owner()
+  let n = 0
+  const test = async () => {
+    await b.post(`/api/models/${c.first().model}/test`, { requestId: `request-${++n}` })
+    return ((await b.get('/api/models')).json() as ModelsAnswer).models[0]!
+  }
+  service.state.colour = { status: 400 }
+  expect((await test()).readsPictures).toBe('no')
+  // Without any answer the last thing that was known holds.
+  service.state.colour = { status: 500 }
+  expect(await test()).toMatchObject({ readsPictures: 'no', pictureTest: { kind: 'no_answer', status: 500 } })
+  service.state.colour = service.state.colourless = { status: 400, text: 'reasoning_effort is wrong' }
+  const refused = await test()
+  expect(refused).toMatchObject({ readsPictures: 'unknown', pictureTest: { kind: 'refused', status: 400 } })
+  expect(refused.pictureTest!.said).toContain('reasoning_effort is wrong')
+  service.state.colour = { text: 'yellow, blue, red' }
+  expect((await test()).readsPictures).toBe('yes')
+})
+
+it('words from outside are short, in one line, and have no key in them, whole or half hidden', () => {
+  expect(shownWords('1210:\n bad\u0000 key my-key!', 'my-key')).toBe('1210: bad key [hidden]!')
+  expect(shownWords('Incorrect API key provided: sk-ab****yz. And 0123456789abcdef.0123456789ABCDEF', null)).toBe('Incorrect API key provided: [hidden] And [hidden]')
+  expect(shownWords('word '.repeat(100), null)).toHaveLength(201)
+  expect(shownWords(' \n', null)).toBeNull()
+  const e = new ModelRefusal('request', 400, 0, undefined, 'the text of the service')
+  expect(e.said(null)).toBe('the text of the service')
+  expect(JSON.stringify(e) + inspect(e, { showHidden: true }) + String(e)).not.toContain('the text of the service')
 })
 
 it('counts a new picture on top of the numbers of the last call', () => {
@@ -396,7 +448,7 @@ it('comes once to a folder of layout 5, where the work in progress goes on', asy
   for (const start of [1, 2]) {
     const c = await openCompany({ dir: dataDir, zai, saveKeys: false })
     open.add(c)
-    expect(c.store.db.pragma('user_version', { simple: true })).toBe(7)
+    expect(c.store.db.pragma('user_version', { simple: true })).toBe(8)
     expect(c.store.db.pragma('foreign_key_check')).toEqual([])
     expect(c.store.all(`select builtin, prompt=? old from agent where builtin in ('designer','product-manager') order by rowid`, 'You are the Product Manager of before.')).toEqual([{ builtin: 'product-manager', old: 1 }, { builtin: 'designer', old: 0 }])
     if (start === 1) {

@@ -255,7 +255,7 @@ describe('projects, models and the first agents', () => {
     const { providers, models, defaultModel, uses } = (await c.b.get('/api/models')).json() as ModelsAnswer
     const { provider, model } = c.first()
     expect(providers).toEqual([{ id: provider, ...ZAI, key: 'saved', keyAddedAt: expect.any(Number), keyUsedAt: null }])
-    expect(models).toEqual([{ id: model, providerId: provider, ...GLM, readsPictures: 'unknown', found: null, lastTest: null }])
+    expect(models).toEqual([{ id: model, providerId: provider, ...GLM, readsPictures: 'unknown', pictureTest: null, found: null, lastTest: null }])
     expect(defaultModel).toBe(model)
     const use = (id: string, name: string) => ({ agent: { id, name }, choice: null })
     expect(uses).toEqual([use(c.coordinator, 'Coordinator'), use(c.researcher, 'Researcher'), use(c.manager, 'Product Manager'), use(c.designer, 'Designer')])

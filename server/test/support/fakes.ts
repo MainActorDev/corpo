@@ -105,7 +105,7 @@ export const isPing = (r: ModelRequest): boolean => r.messages[1]?.content === '
 export const pong: Say = { calls: [{ name: 'ping', args: {} }], usage: { in: 80, out: 10 } }
 
 /** The second call of the test, with one small picture. It is answered from `state.colour`. */
-export const isColour = (r: ModelRequest): boolean => r.messages[1]?.content?.startsWith('Which colour has this picture') === true
+export const isColour = (r: ModelRequest): boolean => r.messages[1]?.content?.startsWith('The picture has three stripes') === true
 export const hasParts = (r: ModelRequest): boolean => r.messages.some(m => m.parts?.length)
 
 interface Sent { type: string; text?: string; image_url?: { url: string } }
@@ -136,7 +136,7 @@ export async function fakeOpenAI(answer: Script, kind: Kind = 'zai') {
   const requests: ModelRequest[] = []
   const all: ModelRequest[] = []
   const headers: IncomingMessage['headers'][] = []
-  const state = { ping: pong as Reply, colour: { text: 'Green.' } as Reply, /** Given, every request with a picture is refused with it. */ noPictures: 0 }
+  const state = { ping: pong as Reply, colour: { text: 'Yellow, blue, red.' } as Reply, /** The same question without the picture. */ colourless: { text: 'I see no picture.' } as Reply, /** Given, every request with a picture is refused with it. */ noPictures: 0 }
   const pings: ModelRequest[] = []
   const path = kind === 'zai' ? '/v4' : '/v1'
   const port = await listen(createServer(async (req, res) => {
@@ -150,7 +150,7 @@ export async function fakeOpenAI(answer: Script, kind: Kind = 'zai') {
     const test = isPing(request)
     const colour = isColour(request)
     if (!colour) (test ? pings : requests).push(request)
-    const reply = colour ? state.colour : test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
+    const reply = colour ? hasParts(request) ? state.colour : state.colourless : test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
     if ('status' in reply) return refuse(req, res, reply)
     await streamOpenAI(res, kind === 'noUsage' ? { ...reply, usage: null } : reply)
   }))

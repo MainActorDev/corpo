@@ -41,6 +41,31 @@ test('every result of the test is said in plain words, and "works" needs a real 
   await expect(says(page)).toContainText('z.ai could not be reached.')
 })
 
+test('says why it is not known, or not true, that a model reads pictures', async ({ page, site, outside }) => {
+  await signIn(page, site)
+  await saveProvider(page)
+  await page.goto('/settings/models')
+  const reads = page.locator('[data-reads-pictures]')
+  const why = page.locator('[data-picture-says]')
+  await expect(reads).toHaveText('Reads pictures: not known yet')
+  await expect(why).toHaveCount(0)
+  const { state } = outside!.zai
+  for (const [colour, answer, words] of [
+    [{ status: 400, code: '1210', text: 'Invalid <b>picture</b>' }, 'no', /^z\.ai refused a picture \(code 400\): "1210: Invalid <b>picture<\/b> /],
+    [{ text: 'Gold, navy and crimson.' }, 'not known yet', /^It was shown yellow, blue and red stripes, and answered: "Gold, navy and crimson\."$/],
+    [{ text: 'I cannot see a picture.' }, 'no', /answered: "I cannot see a picture\."$/],
+    [{ text: 'Yellow, blue, red.' }, 'yes', null],
+  ] as [Reply, string, RegExp | null][]) {
+    state.colour = colour
+    await page.getByRole('button', { name: 'Test GLM-5.4' }).click()
+    await expect(reads).toHaveText(`Reads pictures: ${answer}`)
+    if (words) await expect(why).toHaveText(words)
+    else await expect(why).toHaveCount(0)
+    await expect(page.locator('main')).not.toContainText(KEYS.zai)
+    if (process.env.SHOT && answer === 'no') await page.screenshot({ path: `${process.env.SHOT}/picture-says.png` })
+  }
+})
+
 test('a new address needs the key again, and a field that is missing is named', async ({ page, site, outside }) => {
   await signIn(page, site)
   await saveProvider(page)

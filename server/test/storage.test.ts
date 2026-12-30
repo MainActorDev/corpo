@@ -245,3 +245,14 @@ describe('the upper bound of the input', () => {
     }
   })
 })
+
+it('asks again whether a model reads pictures when the old test said no, and keeps a yes', () => {
+  const path = join(tempDir(), 'corpo.db')
+  const old = openDatabase(path, MIGRATIONS.slice(0, 7))
+  old.exec(`insert into provider(id,name,format,address,key_header,created_at) values('p','x','openai','https://x.test/v1','bearer',1);
+    insert into model(id,provider_id,model,name,context_tokens,max_output_tokens,created_at,images) values('no','p','a','a',1000,1000,1,0),('yes','p','b','b',1000,1000,1,1)`)
+  old.close()
+  const db = openDatabase(path)
+  expect(db.prepare('select id, images, images_test from model order by id').all()).toEqual([{ id: 'no', images: null, images_test: null }, { id: 'yes', images: 1, images_test: null }])
+  db.close()
+})

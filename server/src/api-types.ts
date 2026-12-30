@@ -373,6 +373,11 @@ export type Effort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
  * address: nothing is there. other: something answers, but not in this format, or it refuses the request.
  */
 export type ModelTestResult = 'works' | 'no_tools' | 'always_thinks' | 'too_long' | 'key' | 'credit' | 'model' | 'address' | 'busy' | 'failing' | 'unreachable' | 'other'
+/**
+ * What came back when the model was shown a picture. answered: `said` is its answer. refused: the service turned the picture
+ * down. no_answer: neither, such as a broken connection. `said` is short, from outside, and never has the key in it.
+ */
+export interface PictureTest { kind: 'answered' | 'refused' | 'no_answer'; status: number | null; said: string | null }
 export interface ModelInfo {
   id: string
   providerId: string
@@ -390,6 +395,8 @@ export interface ModelInfo {
   promptCache: boolean
   /** The test finds it out, or the first picture of the Designer. */
   readsPictures: 'yes' | 'no' | 'unknown'
+  /** Null until it was tried. */
+  pictureTest: PictureTest | null
   /** What the test found out about the service. Null until a test worked. */
   found: { answerLimit: 'max_tokens' | 'max_completion_tokens'; usageAsked: boolean; reportsUsage: boolean } | null
   /** `status` is the number that the service answered with, when it refused. */

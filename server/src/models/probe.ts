@@ -1,10 +1,10 @@
 // The test of a model: one tiny real call with one tool. A list of models proves nothing, because an account without
 // credit can read that too. Requests that a service turns down cost nothing, so the ways it may differ are tried one by one.
 import type { ProviderResponse } from '@mainactordev/steward'
-import type { ModelTestResult } from '../api-types.ts'
+import type { ModelTestResult, PictureTest } from '../api-types.ts'
 import { connect, type ModelRow, type ProviderRow } from './connect.ts'
-import { plainPng } from '../png.ts'
-import { ModelRefusal } from './refusal.ts'
+import { stripedPng } from '../png.ts'
+import { ModelRefusal, shownWords } from './refusal.ts'
 
 /** For all tries together. A model on the owner's own machine may have to be loaded first. */
 export const TEST_MS = 60_000
@@ -14,12 +14,16 @@ const MAX_ANSWER = 2000
 const TOOL = { type: 'function' as const, function: { name: 'ping', description: 'Says that the connection works. Call it once.', parameters: { type: 'object', properties: {}, additionalProperties: false } } }
 const MESSAGES = [{ role: 'system' as const, content: 'This is a test of the connection. Answer only by calling the tool.' }, { role: 'user' as const, content: 'Call the tool "ping" now.' }]
 
-/** Large enough for services that refuse very small pictures. */
-const PICTURE = { type: 'image' as const, data: plainPng(64, 64, [0, 150, 0]).toString('base64'), mimeType: 'image/png' }
-const LOOK = [{ role: 'system' as const, content: 'This is a test of the connection. Answer with one word.' }, { role: 'user' as const, content: 'Which colour has this picture? Answer with one English word.', parts: [PICTURE] }]
+/** Three stripes in an order that nobody guesses. Large enough for services that refuse very small pictures. */
+const PICTURE = { type: 'image' as const, data: stripedPng(384, 256, [[255, 220, 0], [0, 60, 220], [220, 0, 0]]).toString('base64'), mimeType: 'image/png' }
+const SEEN = /\byellow\b.*\bblue\b.*\bred\b/is
+/** Words of a model that got no picture. */
+const NOTHING_SEEN = /(?:\b(?:no|not|cannot|unable|without)\b|n['\u2019]t\b).{0,60}\b(?:see|view|pictures?|images?|attach\w*|visual\w*)\b/is
+const SYSTEM = { role: 'system' as const, content: 'This is a test of the connection. Answer in a few words.' }
+const QUESTION = { role: 'user' as const, content: 'The picture has three stripes. Name their colours from left to right, in English. If you cannot see a picture, say so.' }
 
 type Ways = Pick<ModelRow, 'answer_limit' | 'usage_asked' | 'thinking_field'>
-export interface Tested { result: ModelTestResult; status: number | null; found?: Ways & { reports_usage: number }; /** Whether it reads pictures, when that is certain. */ images?: boolean | null }
+export interface Tested { result: ModelTestResult; status: number | null; found?: Ways & { reports_usage: number }; /** Only when it works. */ pictures?: PictureTested }
 
 const waysOf = (p: ProviderRow): Ways[] => p.format === 'anthropic'
   ? [{ answer_limit: 'max_tokens', usage_asked: 1, thinking_field: 1 }, { answer_limit: 'max_tokens', usage_asked: 1, thinking_field: 0 }]
@@ -38,18 +42,36 @@ function resultOf(e: unknown): Tested {
   return { status: null, result: message === 'the answer was cut' ? 'other' : String(message).includes('in the middle') ? 'failing' : kind === 'PROVIDER_TIMEOUT' || kind === 'PROVIDER_UNAVAILABLE' ? 'unreachable' : 'other' }
 }
 
-/** One small picture and a question about its colour. Null when nothing is certain, such as after a broken connection. */
-async function readsPictures(p: ProviderRow, m: ModelRow, key: string | null, until: number): Promise<boolean | null> {
-  const left = until - Date.now()
-  if (left <= 0) return null
-  const { provider, maxOutputTokens } = connect(p, m, key, m.effort, { timeoutMs: left })
+/** `reads` is null when nothing is certain. `why` says what came back. */
+export interface PictureTested { reads: boolean | null; why: PictureTest }
+
+/**
+ * One small picture and a question about its colours. Only two things prove that a model cannot read it: it says so, or the
+ * service refuses the picture and takes the same question without it. Everything else is "not known", and the first real
+ * picture finds it out.
+ */
+async function readsPictures(p: ProviderRow, m: ModelRow, key: string | null, until: number): Promise<PictureTested> {
+  const ask = (parts?: (typeof PICTURE)[]) => {
+    const left = Math.max(1, until - Date.now())
+    const { provider, maxOutputTokens } = connect(p, m, key, m.effort, { timeoutMs: left })
+    return provider.complete([SYSTEM, parts ? { ...QUESTION, parts } : QUESTION], [], { remainingMs: left, params: { max_tokens: Math.min(MAX_ANSWER, maxOutputTokens) } })
+  }
   try {
-    const { message, finishReason } = await provider.complete(LOOK, [], { remainingMs: left, params: { max_tokens: Math.min(MAX_ANSWER, maxOutputTokens) } })
-    if (/\bgreen\b/i.test(message.content ?? '')) return true
-    // An answer without the colour comes from a model that never got the picture.
-    return finishReason === 'stop' && message.content?.trim() ? false : null
+    const { message, finishReason } = await ask([PICTURE])
+    const text = message.content ?? ''
+    const why = { status: null, said: shownWords(text, key) }
+    if (SEEN.test(text)) return { reads: true, why: { kind: 'answered', ...why } }
+    if (finishReason !== 'stop' || !why.said) return { reads: null, why: { kind: 'no_answer', ...why } }
+    return { reads: NOTHING_SEEN.test(text) ? false : null, why: { kind: 'answered', ...why } }
   } catch (e) {
-    return e instanceof ModelRefusal && e.kind === 'request' && !e.about.model && [400, 415, 422].includes(e.status ?? 0) ? false : null
+    if (!(e instanceof ModelRefusal)) {
+      const { status } = e as { status?: unknown }
+      return { reads: null, why: { kind: 'no_answer', status: typeof status === 'number' ? status : null, said: null } }
+    }
+    const why = { status: e.status ?? null, said: e.said(key) }
+    if (e.kind !== 'request' || e.about.model || ![400, 415, 422].includes(e.status ?? 0)) return { reads: null, why: { kind: 'no_answer', ...why } }
+    const alsoWithout = await ask().then(() => false, () => true)
+    return { reads: alsoWithout ? null : false, why: { kind: 'refused', ...why } }
   }
 }
 
@@ -79,7 +101,7 @@ export async function probe(p: ProviderRow, m: ModelRow, key: string | null, tim
       const found = { ...ways, reports_usage: answer.usage ? 1 : 0 }
       if (answer.message.tool_calls?.some(c => c.function.name === TOOL.function.name)) {
         if (answer.finishReason === 'length') return { result: 'too_long', status: null, found }
-        return { result: 'works', status: null, found, images: await readsPictures(p, { ...m, ...ways }, key, until) }
+        return { result: 'works', status: null, found, pictures: await readsPictures(p, { ...m, ...ways }, key, until) }
       }
       if (answer.finishReason === 'length') return { result: 'too_long', status: null }
       return answer.message.content?.trim() || tools.length === 0 ? { result: 'no_tools', status: null } : { result: 'other', status: null }
