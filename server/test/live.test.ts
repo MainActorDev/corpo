@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { LiveChange, Read } from '../src/api-types.ts'
 import type { Engine } from '../src/engine/engine.ts'
 import { IDLE_MS } from '../src/accounts/sessions.ts'
+import { fixed, PLAIN, ZAI } from './support/models.ts'
 import { openCompany } from './support/company.ts'
 import { call, closeFakes, fakeTavily, fakeZai, plays } from './support/fakes.ts'
 import { standIn, taskTitle } from './support/model.ts'
@@ -279,13 +280,13 @@ describe('a page that follows live updates', () => {
     let failures = 0
     const s = await site({
       engine: {
-        providerFor: () => standIn(async messages => {
+        modelFor: () => fixed(standIn(async messages => {
           await new Promise(r => setTimeout(r, 3))
           // One call fails and is tried again, and one agent first reads a file that is not there.
           if (taskTitle(messages) === 'second' && failures++ === 0) throw new ProviderError('busy', 'PROVIDER_UNAVAILABLE', 503, true)
           if (taskTitle(messages) === 'first' && messages.length === 2) return { message: { role: 'assistant', content: 'Is there an old one?', tool_calls: [{ id: 'none', type: 'function', function: { name: 'read_file', arguments: '{"path":"old.md"}' } }] } }
           return undefined
-        }),
+        })),
       },
     })
     const b = await signedIn(s)
@@ -363,7 +364,7 @@ describe('a page that follows live updates', () => {
         const { asOf: _fresh, ...fresh } = (await b.get(url)).json()
         const { asOf: _kept, ...kept } = page.answers.get(url)!
         // When a key was last used is read with the page only.
-        const plain = (x: object) => JSON.parse(JSON.stringify(x, (k, v: unknown) => k === 'lastUsedAt' ? null : v)) as unknown
+        const plain = (x: object) => JSON.parse(JSON.stringify(x, (k, v: unknown) => k === 'lastUsedAt' || k === 'keyUsedAt' ? null : v)) as unknown
         expect(plain(kept), `${when}: ${url}`).toEqual(plain(fresh))
       }
     }
@@ -380,10 +381,13 @@ describe('a page that follows live updates', () => {
     await compare('the routing is stopped')
     const researcher = c.researcher
     for (const [url, body] of [
-      ['/api/keys/zai/test', {}], ['/api/keys/zai', { key: 'another-key-1' }], ['/api/keys/tavily/remove', {}], ['/api/limits', { limits: { atOnce: 2, timeZone: 'Asia/Jakarta' } }],
+      [`/api/models/${c.first().model}/test`, {}], [`/api/providers/${c.first().provider}`, { provider: ZAI, key: 'another-key-1' }],
+      ['/api/models', { providerId: c.first().provider, model: { ...PLAIN, price: null } }], ['/api/models/choose', { agentId: researcher, modelId: 'the second' }], ['/api/keys/tavily/remove', {}], ['/api/limits', { limits: { atOnce: 2, timeZone: 'Asia/Jakarta' } }],
       ['/api/plugins/web-search/access', { agentId: researcher, allowed: false }],
+      ['/api/plugins/web-search/service', { service: 'searxng', address: 'http://127.0.0.1:9' }], ['/api/plugins/web-search/service/test', {}],
     ] as const) {
-      expect((await b.post(url, { requestId: `request-${url.replace(/\W/g, '-')}`, ...body })).statusCode).toBe(200)
+      const second = 'modelId' in body ? { modelId: c.models.models()[1]!.id } : {}
+      expect((await b.post(url, { requestId: `request-${url.replace(/\W/g, '-')}`, ...body, ...second })).statusCode).toBe(200)
       await compare(url)
     }
     page.stop()

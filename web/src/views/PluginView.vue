@@ -13,6 +13,7 @@ import SettingRow from '../parts/SettingRow.vue'
 import StatusLabel from '../parts/StatusLabel.vue'
 import BackBar from '../shell/BackBar.vue'
 import AccessRow from './plugin/AccessRow.vue'
+import ServicePart from './plugin/ServicePart.vue'
 
 const props = defineProps<{ id: string }>()
 const answer = useAnswer<PluginsAnswer>('/api/plugins')
@@ -20,7 +21,7 @@ const spend = useAnswer<SpendAnswer>('/api/spend')
 const p = computed(() => answer.data?.plugins.find(x => x.id === props.id))
 const used = computed(() => spend.data?.webSearch)
 const noKey = computed(() => p.value?.secret && !p.value.secret.saved)
-const facts = computed(() => p.value ? [['Version', p.value.version], ['Searches this month', String(used.value?.searches ?? 0)], ['Credits', String(used.value?.credits ?? 0)]] : [])
+const facts = computed(() => p.value ? [['Version', p.value.version], ['Searches this month', String(used.value?.searches ?? 0)], ...p.value.service?.needsKey ? [['Credits', String(used.value?.credits ?? 0)]] : []] : [])
 const icons: Record<PluginInfo['access'][number]['kind'], object> = { web: GlobeIcon, files: FileTextIcon, key: KeyRoundIcon }
 const fact = 'flex min-h-9 items-center gap-3 px-4 text-[13px] max-md:min-h-11'
 useTitle(() => `${p.value?.name ?? 'Plugin'} - Corpo`)
@@ -40,6 +41,7 @@ useTitle(() => `${p.value?.name ?? 'Plugin'} - Corpo`)
       <section v-if="noKey" class="flex flex-wrap items-center gap-x-6 gap-y-3 border-b bg-ask/[0.06] px-4 py-3" data-no-key><div class="min-w-64 flex-1"><h3 class="font-semibold text-sm">It has no key</h3><p class="mt-0.5 text-[13px] text-muted-foreground">Until the key of Tavily is saved, no agent can search.</p></div><Button as-child><RouterLink to="/settings/secrets">Add the key</RouterLink></Button></section>
       <div class="grid @4xl:grid-cols-[minmax(0,1fr)_27rem]">
         <div class="@4xl:border-r">
+          <ServicePart v-if="p.service" :plugin="p.id" :service="p.service" />
           <section data-name="Access">
             <Head as="h3" title="It can" :count="p.access.length" note="Nothing else" />
             <ul class="divide-y divide-border/60 border-t"><li v-for="x in p.access" :key="x.text" :class="fact"><component :is="icons[x.kind]" class="size-3.5 shrink-0 text-muted-foreground" /><span class="data w-12 shrink-0 text-muted-foreground">{{ x.kind }}</span><span>{{ x.text }}</span></li></ul>

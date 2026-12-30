@@ -1,9 +1,10 @@
 // The company as a process of its own, for the crash tests. The stand-ins for the services run in the test process.
 import { openCompany } from './company.ts'
-import type { FakeTavily, FakeZai } from './fakes.ts'
+import type { FakeTavily } from './fakes.ts'
 
 export interface CompanyPlan {
-  zai: string
+  /** Where z.ai is. Other providers are saved with their own address. */
+  zai?: string
   tavily: string
   /** SIGKILL at the nth event of this type, in a task of this agent. */
   kill?: { event: string; agent?: string; data?: Record<string, unknown>; nth?: number }
@@ -15,11 +16,10 @@ const [dir = '', json = '{}'] = process.argv.slice(2)
 const plan = JSON.parse(json) as CompanyPlan
 
 const c = await openCompany({
-  dir, account: false, saveKeys: false,
-  zai: { baseUrl: plan.zai, modelsUrl: plan.zai } as FakeZai, tavily: { url: plan.tavily, usageUrl: plan.tavily } as FakeTavily,
+  dir, account: false, saveKeys: false, ...(plan.zai ? { zai: { baseUrl: plan.zai } } : {}),
+  tavily: { url: plan.tavily, usageUrl: plan.tavily } as FakeTavily,
   web: { open: async (url: string) => ({ url, kind: 'html', body: `<title>${url}</title><p>What the page says.</p>`, cut: false }) } as unknown as import('./fakes.ts').FakeWeb,
 })
-if (!c.keys.has('zai')) c.store.write(() => { c.keys.save('zai', 'k'.repeat(10)); c.keys.save('tavily', 't'.repeat(10)) })
 
 let left = plan.kill?.nth ?? 1
 c.engine.subscribe(e => {

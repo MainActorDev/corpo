@@ -3,6 +3,7 @@ import type { LimitsAnswer, LimitValues, SpendAnswer } from '../../../../server/
 import { computed } from 'vue'
 import { dollars } from '../../state/format'
 import { useAnswer } from '../../state/live'
+import { amount } from '../../state/models'
 import { useSaved } from '../../state/saved'
 import Failed from '../../parts/Failed.vue'
 import Head from '../../parts/Head.vue'
@@ -31,12 +32,13 @@ const part = (n: number) => `${Math.min(100, n / Math.max(1, today.value!.limitM
 </script>
 
 <template>
-  <Page title="Limits" note="Work stops at a limit and asks you." :facts="today && [['Used today', usd(today.spentMicros)], ['Limit', usd(today.limitMicros)]]">
+  <Page title="Limits" note="Work stops at a limit and asks you." :facts="today && [['Used today', amount(today.spentMicros, today.measured, usd)], ['Limit', usd(today.limitMicros)]]">
     <Loading v-if="!answer.data" :problem="answer.problem" @retry="answer.reload" />
     <template v-else>
       <section class="border-b px-4 pt-3 pb-3" data-name="Today">
         <div class="flex h-4 bg-foreground/10" aria-hidden="true"><span class="h-full bg-foreground/60" :style="{ width: part(today!.spentMicros) }" /></div>
-        <p class="mt-2 text-[13px] text-muted-foreground"><span class="data text-foreground">{{ usd(today!.spentMicros) }}</span> of <span class="data text-foreground">{{ usd(today!.limitMicros) }}</span> used today<template v-if="held">, with <span class="data text-foreground">{{ usd(held) }}</span> held for calls whose cost is not known</template>.<template v-if="extra"> You added <span class="data text-foreground">{{ usd(extra) }}</span> for today.</template></p>
+        <p v-if="today!.measured === 'none'" class="mt-2 text-[13px] text-muted-foreground" data-not-measured>The cost is not measured, because your models have no price for each call. So the money limits cannot stop them. The time and token limits still do.</p>
+        <p v-else class="mt-2 text-[13px] text-muted-foreground"><span class="data text-foreground">{{ amount(today!.spentMicros, today!.measured, usd) }}</span> of <span class="data text-foreground">{{ usd(today!.limitMicros) }}</span> used today<template v-if="held">, with <span class="data text-foreground">{{ usd(held) }}</span> held for calls whose cost is not known</template>.<template v-if="extra"> You added <span class="data text-foreground">{{ usd(extra) }}</span> for today.</template><template v-if="today!.measured === 'some'"> Calls with a model without a price are not in it.</template></p>
       </section>
       <section data-name="One task"><Head title="One task" as="h3" note="A change counts only for new tasks" />
         <div class="divide-y divide-border/60 border-y">

@@ -11,9 +11,31 @@ services:
     environment:
       CORPO_ORIGIN: ${CORPO_ORIGIN:-http://127.0.0.1:4180}
       CORPO_TRUST_PROXY: ${CORPO_TRUST_PROXY:-}
+      # Used until you save another address on the page of Web search.
+      CORPO_SEARXNG_URL: ${CORPO_SEARXNG_URL:-http://searxng:8080}
+      CORPO_SEARXNG_ENGINES: ${CORPO_SEARXNG_ENGINES:-}
     # The only place that can be written and stays. It holds the database, the files and the master key.
     volumes: ['data:/data']
     # SQLite puts large in-between results here.
     tmpfs: [/tmp]
+  # Finds the pages for Web search. Corpo works without it too: docker compose up app
+  # A program of its own under AGPL-3.0. Corpo only talks to it over HTTP. It has no port on your machine.
+  searxng:
+    image: searxng/searxng@sha256:2c7656ab9a5f6d50783c9345174d126c070de859ac784045b603b90db7effcd0
+    init: true
+    read_only: true
+    user: '977:977'
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+    pids_limit: 128
+    # A new secret at each start, unless you give one. It only signs links and settings of its own web page, which nobody opens.
+    entrypoint: ['/bin/sh', '-c', 'export SEARXNG_SECRET="$${SEARXNG_SECRET:-$$(head -c 32 /dev/urandom | base64)}"; exec /usr/local/searxng/entrypoint.sh']
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      FORCE_OWNERSHIP: 'false'
+      HOME: /tmp
+    volumes: ['./searxng:/etc/searxng:ro']
+    tmpfs: ['/tmp', '/var/cache/searxng:uid=977,gid=977']
 volumes:
   data:

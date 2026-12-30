@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { ProviderMessage } from '@mainactordev/steward'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openEngine } from '../src/engine/engine.ts'
+import { fixed } from './support/models.ts'
 import { CALL_COST, checkHistory, PRICE, standIn } from './support/model.ts'
 import { peek, seedChain, tempDir } from './support/setup.ts'
 import type { WorkerPlan } from './support/worker.ts'
@@ -40,7 +41,7 @@ async function finishes(dir: string, plan: WorkerPlan = {}): Promise<void> {
 
 function seed(first?: string, second?: string) {
   const dir = tempDir()
-  const engine = openEngine({ dataDir: dir, providerFor: () => standIn(), priceOf: () => PRICE })
+  const engine = openEngine({ dataDir: dir, modelFor: () => fixed(standIn()) })
   const tasks = seedChain(engine, first, second)
   return { dir, tasks, closed: engine.close() }
 }

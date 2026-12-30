@@ -1,5 +1,7 @@
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ENGINES, SEARXNG, searxngAddress } from './plugins/web/searxng.ts'
+import type { SearxngStart } from './plugins/web/service.ts'
 import { Refusal } from './refusal.ts'
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
@@ -14,6 +16,7 @@ export interface Config {
   trustProxy: boolean
   dataDir: string
   keyFile: string
+  searxng: SearxngStart
 }
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
@@ -34,6 +37,14 @@ export function dataPaths(env: NodeJS.ProcessEnv): Pick<Config, 'dataDir' | 'key
   return { dataDir, keyFile: env.CORPO_KEY_FILE ? resolve(ROOT, env.CORPO_KEY_FILE) : join(dataDir, 'master.key') }
 }
 
+/** Where the owner's SearXNG is until he saves an address himself, and the search engines that it is asked to use. */
+export function readSearxng(env: NodeJS.ProcessEnv): SearxngStart {
+  const checked = searxngAddress(env.CORPO_SEARXNG_URL || SEARXNG)
+  if ('refused' in checked) throw new Refusal(`CORPO_SEARXNG_URL cannot be used. ${checked.refused}`)
+  const engines = (env.CORPO_SEARXNG_ENGINES ?? '').split(',').map(e => e.trim()).filter(Boolean)
+  return { address: checked.address, engines: engines.length ? engines : ENGINES }
+}
+
 export function readConfig(env: NodeJS.ProcessEnv): Config {
   const port = Number(env.PORT || 4180)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Refusal('PORT must be a number from 1 to 65535')
@@ -42,5 +53,6 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     ...readOrigin(env.CORPO_ORIGIN || `http://127.0.0.1:${port}`),
     trustProxy: env.CORPO_TRUST_PROXY === '1',
     ...dataPaths(env),
+    searxng: readSearxng(env),
   }
 }

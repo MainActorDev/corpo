@@ -1,7 +1,8 @@
 // A server process for the crash tests: opens the engine, works until nothing is left, and can kill itself on the way.
 import { AlreadyRunningError } from '../../src/db/open.ts'
 import { openEngine } from '../../src/engine/engine.ts'
-import { PRICE, standIn, taskTitle } from './model.ts'
+import { standIn, taskTitle } from './model.ts'
+import { fixed } from './models.ts'
 
 export interface WorkerPlan {
   /** SIGKILL at the nth event of this type, or in the nth model call. Fields that are left out match everything. */
@@ -32,7 +33,7 @@ const model = standIn(messages => {
 
 function open() {
   try {
-    return openEngine({ dataDir, providerFor: () => model, priceOf: () => PRICE, onHalt: e => { console.error(e); process.exit(4) } })
+    return openEngine({ dataDir, modelFor: () => fixed(model), onHalt: e => { console.error(e); process.exit(4) } })
   } catch (e) {
     if (e instanceof AlreadyRunningError) process.exit(3)
     throw e

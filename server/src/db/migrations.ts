@@ -182,4 +182,51 @@ export const MIGRATIONS: readonly string[] = [
   -- The addresses a task may open, besides those in the owner's own words.
   create table web_address(task_id text not null references task(id), url text not null, primary key(task_id, url)) strict;
   `,
+  `
+  -- The search service that the owner chose. Whoever saved a Tavily key before goes on with Tavily.
+  -- address: of his SearXNG. While it is empty, the start value of this server counts. tested_address: the one that was tested.
+  create table search_service(
+    id integer primary key check(id = 1), service text not null check(service in ('searxng','tavily')), address text,
+    tested_address text, tested_at integer, test_result text, test_count integer
+  ) strict;
+  insert into search_service(id,service) select 1, case when exists(select 1 from secret where name='tavily') then 'tavily' else 'searxng' end;
+  `,
+  `
+  -- The AI providers and models of the owner. sealed: the key, bound to this id, format and address. key_removed: the owner
+  -- took the key away; without it "no key" means that the service needs none. rev goes up with every change.
+  create table provider(
+    id text primary key, name text not null, format text not null check(format in ('openai','anthropic')), address text not null,
+    key_header text not null check(key_header in ('bearer','x-api-key')), sealed text, key_added_at integer, key_used_at integer,
+    key_removed integer not null default 0, rev integer not null default 1, created_at integer not null
+  ) strict;
+
+  -- Prices in micro-dollars for a million tokens. All empty: there is no price for each call.
+  -- answer_limit, usage_asked, thinking_field and reports_usage: what the test found out about the service.
+  create table model(
+    id text primary key, provider_id text not null references provider(id), model text not null, name text not null,
+    context_tokens integer not null, max_output_tokens integer not null,
+    price_in integer, price_cached integer, price_write integer, price_out integer,
+    effort text, extra text not null default '{}', prompt_cache integer not null default 0,
+    answer_limit text not null default 'max_tokens' check(answer_limit in ('max_tokens','max_completion_tokens')),
+    usage_asked integer not null default 1, thinking_field integer not null default 1, reports_usage integer,
+    tested_at integer, test_result text, test_status integer, rev integer not null default 1, created_at integer not null,
+    check((price_in is null) = (price_out is null) and (price_in is null) = (price_cached is null) and (price_write is null or price_in is not null))
+  ) strict;
+  create index model_provider on model(provider_id);
+
+  -- Empty means the default for all, which is the setting "default_model". The old column "model" is only a name to show.
+  alter table agent add column model_id text references model(id);
+  -- model_id has no reference, because a model can be removed and its spend stays. priced 0: the cost is not known, so micros is 0.
+  alter table spend add column model_id text;
+  alter table spend add column priced integer not null default 1;
+
+  -- Whoever saved a z.ai key goes on with it. The key itself stays in "secret" until the server can seal it for the provider.
+  insert into provider(id,name,format,address,key_header,key_added_at,key_used_at,created_at)
+    select 'zai','z.ai','openai','https://api.z.ai/api/paas/v4','bearer',added_at,last_used_at,added_at from secret where name='zai';
+  insert into model(id,provider_id,model,name,context_tokens,max_output_tokens,price_in,price_cached,price_out,effort,extra,created_at)
+    select 'zai-glm-5.4','zai','glm-5.4','GLM-5.4',1000000,131072,1400000,260000,4400000,'high','{"thinking":{"type":"enabled","clear_thinking":true}}',created_at from provider;
+  insert into setting(key,value) select 'default_model','"zai-glm-5.4"' from provider;
+  update spend set model_id='zai-glm-5.4' where model='glm-5.4' and exists(select 1 from provider);
+  update agent set model='' where model='glm-5.4';
+  `,
 ]

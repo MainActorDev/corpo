@@ -4,6 +4,7 @@ import type { Me, ProjectAnswer, Step, ThreadAnswer } from '../src/api-types.ts'
 import { openDatabase } from '../src/db/open.ts'
 import { Store } from '../src/db/store.ts'
 import { cutText, oneLine } from '../src/views/steps.ts'
+import { fixed, NO_MODEL } from './support/models.ts'
 import { PRICE, standIn, taskTitle } from './support/model.ts'
 import { addAgent, seedChain, stateOf, until } from './support/setup.ts'
 import { browser, openSite, ORIGIN, sameOrigin, signedIn, type Browser, type Site, type SiteOptions } from './support/web.ts'
@@ -111,7 +112,7 @@ describe('reading', () => {
   it('shows a finished project in every view', async () => {
     // The first agent looks for a file that is not there, reads the error and goes on.
     const missing = { message: { role: 'assistant' as const, content: null, tool_calls: [{ id: 'none', type: 'function' as const, function: { name: 'read_file', arguments: '{"path":"docs/none.md"}' } }] } }
-    const s = await site({ engine: { providerFor: () => standIn(m => m.length === 2 && taskTitle(m) === 'compare' ? missing : undefined) } })
+    const s = await site({ engine: { modelFor: () => fixed(standIn(m => m.length === 2 && taskTitle(m) === 'compare' ? missing : undefined)) } })
     const b = await signedIn(s)
     const t = seedChain(s.engine, 'write:docs/comparison.md hand_in', 'read:docs/comparison.md ask write:docs/brief.md hand_in')
     s.engine.start()
@@ -141,7 +142,7 @@ describe('reading', () => {
       ['model', null, null, 'ok'], ['tool', 'hand_in', null, 'ok'],
       ['result', null, 'docs/comparison.md version 1', 'ok'],
     ])
-    expect(compare.steps[0]!.usage).toEqual({ tokens: 15, tokensIn: 10, tokensCached: 0, tokensOut: 5, costMicros: 20, reserved: false })
+    expect(compare.steps[0]!.usage).toEqual({ tokens: 15, tokensIn: 10, tokensCached: 0, tokensOut: 5, costMicros: 20, measured: 'all', reserved: false })
     expect(compare.steps[1]!.detail).toEqual({ arguments: '{"path":"docs/none.md"}', result: null, error: 'error: there is no such file in this project; list_files shows what there is', cut: false })
     expect(compare.steps[3]!.fileVersionId).toBe(compare.files[0]!.versionId)
     for (const step of compare.steps) expect(step.endedAt).toBeGreaterThanOrEqual(step.startedAt)
@@ -184,7 +185,7 @@ describe('reading', () => {
   it('says "running" only while this process works on it', async () => {
     let go!: () => void
     const held = new Promise<void>(r => { go = r })
-    const s = await site({ engine: { providerFor: () => standIn(() => held) } })
+    const s = await site({ engine: { modelFor: () => fixed(standIn(() => held)) } })
     const b = await signedIn(s)
     const t = seedChain(s.engine)
     s.engine.start()
@@ -235,9 +236,9 @@ describe('reading', () => {
 
   it('takes a file that starts with "error:" for what it is, and flags a long one', async () => {
     const text = `error: this is the content of a file. ${'long '.repeat(6000)}`
-    const s = await site({ engine: { providerFor: () => standIn(messages => messages.length === 2
+    const s = await site({ engine: { modelFor: () => fixed(standIn(messages => messages.length === 2
       ? { message: { role: 'assistant', content: 'I write it.', tool_calls: [{ id: 'w', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'a.md', content: text }) } }, { id: 'r', type: 'function', function: { name: 'read_file', arguments: '{"path":"./a.md","version":1}' } }, { id: 'u', type: 'function', function: { name: 'no_such_tool', arguments: '{}' } }] } }
-      : undefined) } })
+      : undefined)) } })
     const b = await signedIn(s)
     const t = s.engine.createTasks(s.engine.createProject('p'), [{ key: 'a', agentId: addAgent(s.engine), title: 'a', instructions: 'SCRIPT list hand_in' }]).a!
     s.engine.start()
@@ -312,7 +313,7 @@ describe('changing', () => {
   it("delivers a message in an agent's thread, and only saves it when the task is over", async () => {
     let go!: () => void
     const held = new Promise<void>(r => { go = r })
-    const s = await site({ engine: { providerFor: () => standIn(() => held) } })
+    const s = await site({ engine: { modelFor: () => fixed(standIn(() => held)) } })
     const b = await signedIn(s)
     const { compare } = seedChain(s.engine)
     s.engine.start()
@@ -347,20 +348,20 @@ describe('changing', () => {
   })
 
   it('takes only a given choice when the engine asks, and says when no model is set up', async () => {
-    const s = await site({ engine: { providerFor: () => undefined, priceOf: () => PRICE } })
+    const s = await site({ engine: { modelFor: () => NO_MODEL } })
     const b = await signedIn(s)
     const { compare } = seedChain(s.engine)
     s.engine.start()
     await until('the question is asked', () => s.engine.openQuestions().length === 1)
     const [q] = (await b.get('/api/questions')).json().questions
-    expect(q).toMatchObject({ kind: 'engine', reason: 'no_model', text: expect.stringContaining('No model is set up') })
+    expect(q).toMatchObject({ kind: 'engine', reason: 'no_model', text: expect.stringContaining('No AI model is set up') })
     expect(s.engine.store.get('select 1 from spend')).toBeUndefined()
     const url = `/api/questions/${q.id}/answer`
     expect((await b.post(url, { requestId: 'request-1', answer: 'maybe' })).json()).toEqual({ error: 'bad_input', message: 'This is not one of the choices.' })
     expect((await b.post(url, { requestId: 'request-1', answer: 'stop' })).statusCode).toBe(200)
     const page = await thread(b, compare.threadId)
     expect(page.task!.state).toBe('stopped')
-    expect(page.steps.map(x => [x.kind, x.target])).toEqual([['question', expect.stringContaining('No model')], ['notice', 'You stopped this task.']])
+    expect(page.steps.map(x => [x.kind, x.target])).toEqual([['question', expect.stringContaining('No AI model')], ['notice', 'You stopped this task.']])
     expect(page.steps[0]!.detail.result).toBe('Stop')
   })
 

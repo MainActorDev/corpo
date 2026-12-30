@@ -12,6 +12,8 @@ export class Problem extends Error {
 }
 
 const TIMEOUT_MS = 20_000
+/** The test of a model is a real call, and one on the owner's own machine may have to be loaded first. */
+const MODEL_TEST_MS = 75_000
 let onSignedOut = (): void => {}
 /** What to do when any request finds that the session is over. */
 export const whenSignedOut = (then: () => void): void => { onSignedOut = then }
@@ -20,7 +22,7 @@ async function ask(url: string, init: RequestInit = {}): Promise<Response> {
   const sentAt = Date.now()
   let res: Response
   try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(/^\/api\/models\/.+\/test$/.test(url) ? MODEL_TEST_MS : TIMEOUT_MS) })
   } catch {
     throw new Problem('unreachable', 'The server cannot be reached.')
   }

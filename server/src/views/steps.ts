@@ -13,10 +13,11 @@ const LINE_LENGTH = 120
 interface MessageRow { seq: number; run_id: string; kind: MessageKind; body: string; created_at: number; failed: number }
 interface SpendRow {
   id: number; run_id: string; state: 'open' | 'settled' | 'kept'; micros: number; tokens: number; tokens_in: number | null; tokens_cached: number | null
-  tokens_out: number | null; created_at: number; closed_at: number | null; after_seq: number | null; message_seq: number | null; refused: number | null; finish: string | null
+  tokens_out: number | null; created_at: number; closed_at: number | null; after_seq: number | null; message_seq: number | null; refused: number | null; finish: string | null; priced: number
 }
 const ENDED: Record<string, string> = {
   length: 'The answer was too long and was cut, so nothing in it was done.',
+  other: 'The model service ended the answer for a reason that Corpo does not know.',
   sensitive: 'The model service stopped because it sees the content as sensitive.',
   model_context_window_exceeded: 'The history of this task is longer than the model can read.',
 }
@@ -60,13 +61,13 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
   for (const s of store.all<SpendRow>('select * from spend where task_id=? order by id', taskId)) {
     const running = s.state === 'open' && engine.isLive(s.run_id)
     const said = s.message_seq === null ? undefined : bodies.find(m => m.row.seq === s.message_seq)?.body.content
-    const unusable = s.finish === 'length' || s.finish === 'sensitive' || s.finish === 'model_context_window_exceeded'
+    const unusable = s.finish !== null && s.finish in ENDED && (s.finish !== 'other' || s.message_seq === null)
     const failed = !running && (s.refused !== null || unusable || (s.message_seq === null && s.state !== 'settled'))
     add(s.after_seq ?? 0, 1, makeStep('model', s.id, s.created_at, {
       target: said ? oneLine(said) : null,
       state: running ? 'running' : failed ? 'failed' : 'ok',
       endedAt: s.closed_at,
-      usage: { tokens: s.tokens, tokensIn: s.tokens_in, tokensCached: s.tokens_cached, tokensOut: s.tokens_out, costMicros: s.micros, reserved: s.state !== 'settled' },
+      usage: { tokens: s.tokens, tokensIn: s.tokens_in, tokensCached: s.tokens_cached, tokensOut: s.tokens_out, costMicros: s.micros, measured: s.priced ? 'all' : 'none', reserved: s.state !== 'settled' },
     }, { result: said || null, error: !failed ? null : s.refused === 0 ? 'The model service could not be reached. It cost nothing.' : s.refused !== null ? `The model service refused this call (code ${s.refused}). It cost nothing.` : unusable ? ENDED[s.finish!]! : 'No answer came from the model.' }))
   }
 

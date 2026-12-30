@@ -1,22 +1,22 @@
-// The keys of outside services. They are sealed in the database, and nothing here ever gives one to the owner's browser or a log.
+// The keys of outside services that are not AI providers. They are sealed in the database, and nothing here ever gives one to the owner's browser or a log.
 import type { KeyInfo, KeyName, KeyTestResult } from './api-types.ts'
 import type { Store } from './db/store.ts'
 import { OwnerError } from './engine/errors.ts'
+import { providerKeysOpen } from './models/store.ts'
 import type { Vault } from './secrets.ts'
 
-export const KEY_NAMES = ['zai', 'tavily'] as const satisfies readonly KeyName[]
+export const KEY_NAMES = ['tavily'] as const satisfies readonly KeyName[]
 
-const USED_FOR: Record<KeyName, string> = { zai: 'The model GLM-5.4, for every agent', tavily: 'The plugin Web search' }
+const USED_FOR: Record<KeyName, string> = { tavily: 'The plugin Web search, only when Tavily is its search service' }
 const TEST_NOTE: Record<KeyName, string> = {
-  zai: 'Asks z.ai for its list of models. It costs nothing, and does not show whether the account has credit.',
   tavily: 'Asks Tavily how many credits are used. It costs no credit.',
 }
 const TEST_MS = 15_000
 
 interface SecretRow { name: KeyName; sealed: string; added_at: number; last_used_at: number | null; tested_at: number | null; test_result: KeyTestResult | null }
 
-export interface TestAddresses { zai: string; tavily: string }
-export const TEST_ADDRESSES: TestAddresses = { zai: 'https://api.z.ai/api/paas/v4/models', tavily: 'https://api.tavily.com/usage' }
+export type TestAddresses = Record<KeyName, string>
+export const TEST_ADDRESSES: TestAddresses = { tavily: 'https://api.tavily.com/usage' }
 
 /** The purpose of the vault for one key: a key saved under one name does not open under another. */
 export const purposeOf = (name: string) => `secret.${name}`
@@ -87,5 +87,5 @@ export function openKeys(store: Store, vault: Vault, addresses: TestAddresses = 
 /** True when every saved key opens with this master key. */
 export const keysOpen = (store: Store, vault: Vault): boolean => store.all<SecretRow>('select * from secret').every(s => {
   try { return vault.open(purposeOf(s.name), s.sealed).length > 0 } catch { return false }
-})
-export const hasKeys = (store: Store): boolean => store.get('select 1 from secret') !== undefined
+}) && providerKeysOpen(store, vault)
+export const hasKeys = (store: Store): boolean => store.get('select 1 from secret union all select 1 from provider where sealed is not null') !== undefined

@@ -31,10 +31,13 @@ async function save() {
     : n < min ? `The smallest is ${word(min)}.` : n > max ? `The largest is ${word(max)}.` : ''
   if (wrong.value || n === undefined)
     return
+  const sent = draft.value
   const answer = await send<ChangeLimitsAnswer>('/api/limits', { limits: { [props.field]: n } })
   if (!answer)
     return
-  draft.value = ''
+  // What was typed while it was on its way stays.
+  if (draft.value === sent)
+    draft.value = ''
   announce(`${props.name}: ${word(n)} saved`)
   changed(['/api/limits', '/api/spend'], answer.asOf)
 }

@@ -109,7 +109,14 @@ export class LiveStreams {
     const project = e.projectId ? [`/api/projects/${e.projectId}`] : []
     const thread = threadId ? [`/api/threads/${threadId}`] : []
     const [kind] = e.type.split('.')
-    if (kind === 'key') return ['/api/keys', '/api/models', '/api/plugins']
+    if (kind === 'key') return ['/api/keys', '/api/plugins']
+    // The name and the price of a model are on every page that shows an agent.
+    if (kind === 'provider' || kind === 'model') {
+      const ids = (sql: string) => this.#store.all<{ id: string }>(sql).map(x => x.id)
+      return ['/api/models', '/api/spend', '/api/limits', '/api/questions', ...ids('select id from project').map(id => `/api/projects/${id}`),
+        ...ids('select id from project').map(id => `/api/projects/${id}/posts`), ...ids('select id from thread where hidden=0').map(id => `/api/threads/${id}`)]
+    }
+    if (e.type === 'plugin.service') return ['/api/plugins', '/api/spend']
     if (kind === 'plugin') return ['/api/plugins']
     if (kind === 'limits') return ['/api/limits', '/api/spend']
     if (kind === 'web') return ['/api/spend']

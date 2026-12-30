@@ -13,7 +13,7 @@ import YouMessage from '../../parts/YouMessage.vue'
 const props = defineProps<{ answer: ThreadAnswer & { task: NonNullable<ThreadAnswer['task']> } }>()
 const task = computed(() => props.answer.task)
 const gone = computed(() => task.value.waitsFor.filter(w => w.state === 'stopped' && !w.arrived))
-const facts = computed(() => [['agent', task.value.agent.name], ['model', task.value.agent.model], ['limit', span(task.value.limit.ms)], ['at most', `${count(task.value.limit.tokens)} tokens, ${money(task.value.limit.costMicros)}`]])
+const facts = computed(() => [['agent', task.value.agent.name], ['model', task.value.agent.model], ['limit', span(task.value.limit.ms)], ['at most', `${count(task.value.limit.tokens)} tokens${task.value.used.measured === 'none' ? '' : `, ${money(task.value.limit.costMicros)}`}`]])
 </script>
 
 <template>

@@ -9,7 +9,7 @@ import { openEngine } from '../../../server/src/engine/engine.ts'
 const dir = process.argv[2]!
 const name = 'Olive Owner'
 const password = randomBytes(12).toString('base64url')
-const engine = openEngine({ dataDir: dir, providerFor: () => undefined, priceOf: () => undefined })
+const engine = openEngine({ dataDir: dir, modelFor: () => ({ none: 'x' }) })
 const key = newAuthenticatorKey()
 const vault = openAccountVault(engine.store, join(dir, 'master.key'))
 const backup = await saveAccount(engine.store, vault, { name, password, key, usedStep: timeStep(Date.now()) - 2 })

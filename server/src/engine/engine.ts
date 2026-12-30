@@ -1,11 +1,10 @@
 import { join } from 'node:path'
-import type { Provider } from '@mainactordev/steward'
 import { lockDatabase, openDatabase } from '../db/open.ts'
 import { newId, Store, type EngineEvent } from '../db/store.ts'
 import { openFileStore, type FileStore } from '../files.ts'
-import type { Effort } from '../models/catalog.ts'
+import type { ModelAnswer } from '../models/connect.ts'
 import type { Plugin } from '../plugins/plugin.ts'
-import { getLimits, saveLimits, type Limits, type Price } from './limits.ts'
+import { getLimits, saveLimits, type Limits } from './limits.ts'
 import { makeAgent, makeProject, type NewAgent } from './make.ts'
 import { ownerActions, savePost } from './owner.ts'
 import { closeQuestion, openQuestions, stopTask, type Question } from './questions.ts'
@@ -19,9 +18,8 @@ export type { NewTask } from './threads.ts'
 export interface EngineOptions {
   /** Holds the database, its lock and the files folder. */
   dataDir: string
-  /** Undefined when no model is set up; the run then ends with a question that says so. */
-  providerFor(model: string, effort: Effort): Provider | undefined
-  priceOf(model: string): Price | undefined
+  /** Without a model the run ends with a question that says why. */
+  modelFor(agentId: string, routing: boolean): ModelAnswer
   now?: () => number
   plugins?: readonly Plugin[]
   retryDelaysMs?: readonly number[]
@@ -51,8 +49,7 @@ export function openEngine(options: EngineOptions) {
   }
   const runner = new Runner({
     store, files, bootId,
-    providerFor: options.providerFor,
-    priceOf: options.priceOf,
+    modelFor: options.modelFor,
     plugins: options.plugins ?? [],
     retryDelaysMs: options.retryDelaysMs ?? [1000, 4000],
     onHalt: e => (options.onHalt ?? (() => console.error('The engine stopped: the database or the disk failed.')))(e),

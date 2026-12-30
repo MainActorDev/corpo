@@ -2,6 +2,7 @@
 import type { Step } from '../../../../server/src/api-types.ts'
 import { computed } from 'vue'
 import { count, money } from '../../state/format'
+import { amount } from '../../state/models'
 import TextFile from '../TextFile.vue'
 
 /** What one step did, in full: what the model wrote, and the result or the error. */
@@ -26,9 +27,10 @@ const given = computed(() => {
   }
 })
 const u = computed(() => props.step.usage)
+const cost = (text: string) => amount(u.value!.costMicros, u.value!.measured, () => text) === 'not measured' ? 'cost not measured' : text
 const usage = computed(() => !u.value ? [] : u.value.reserved
-  ? [`up to ${count(u.value.tokens)} tokens`, `up to ${money(u.value.costMicros)}`]
-  : [`${count(u.value.tokensIn ?? 0)} tokens in`, ...u.value.tokensCached ? [`${count(u.value.tokensCached)} of them from the cache`] : [], `${count(u.value.tokensOut ?? 0)} out`, money(u.value.costMicros)])
+  ? [`up to ${count(u.value.tokens)} tokens`, cost(`up to ${money(u.value.costMicros)}`)]
+  : [`${count(u.value.tokensIn ?? 0)} tokens in`, ...u.value.tokensCached ? [`${count(u.value.tokensCached)} of them from the cache`] : [], `${count(u.value.tokensOut ?? 0)} out`, cost(money(u.value.costMicros))])
 const said = computed(() => props.step.kind !== 'tool')
 </script>
 

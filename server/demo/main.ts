@@ -3,11 +3,12 @@ import { join } from 'node:path'
 import { makeFirstAgents } from '../src/agents/first.ts'
 import { readConfig } from '../src/config.ts'
 import type { Engine } from '../src/engine/engine.ts'
+import { connect } from '../src/models/connect.ts'
 import { webPlugin } from '../src/plugins/web/plugin.ts'
 import { serve } from '../src/server.ts'
-import { saveDemoKey, stayHere } from './key.ts'
+import { saveDemoModel, stayHere } from './model.ts'
 import { demoPaths } from './paths.ts'
-import { DEMO_MODEL, DEMO_PRICE, demoProvider } from './provider.ts'
+import { DEMO_MODEL, demoProvider } from './provider.ts'
 import { BRIEF_TASK, COMPARISON_TASK, PROJECT } from './texts.ts'
 import { demoWeb } from './web.ts'
 
@@ -32,11 +33,11 @@ const keyFile = join(dataDir, 'master.key')
 stayHere()
 await serve({
   config: { ...readConfig(process.env), dataDir, keyFile },
-  providerFor: name => name === DEMO_MODEL ? model : undefined,
-  priceOf: name => name === DEMO_MODEL ? DEMO_PRICE : undefined,
+  // Whatever is chosen on the page, the script plays it.
+  connect: (p, m, key, effort) => ({ ...connect(p, m, key, effort), provider: model }),
   plugins: [webPlugin(demoWeb)],
-  prepare: engine => {
+  prepare: (engine, models) => {
     seed(engine)
-    saveDemoKey(engine, keyFile)
+    saveDemoModel(engine, models)
   },
 })

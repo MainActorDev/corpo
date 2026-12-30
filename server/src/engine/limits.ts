@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { ProviderMessage, ProviderTool, Usage } from '@mainactordev/steward'
 import * as z from 'zod'
+import type { Measured } from '../api-types.ts'
 import type { Store } from '../db/store.ts'
 import { mustOwn, markTime, type Claim } from './queue.ts'
 import { getTask } from './state.ts'
 
 /** Whole micro-dollars (a millionth of a dollar) for a million tokens. */
-export interface Price { input: number; cachedInput: number; output: number }
+export interface Price { input: number; cachedInput: number; /** For what goes into the cache. Without it that costs what the input costs. */ cacheWrite?: number | null; output: number }
 
 const amount = z.int().positive()
 const LimitsSchema = z.object({
@@ -75,13 +76,15 @@ export interface InputBound {
 /**
  * The same promise, but closer. When this request starts with exactly the request of the task's last settled call, the
  * service has already counted that part, and only what was added counts in bytes. When anything earlier is different,
- * every byte counts.
+ * every byte counts. Another saved model counts in its own way, so its numbers are not used. `hidden`: tokens that the
+ * service adds by itself.
  */
-export function inputBound(store: Store, taskId: string, model: string, messages: ProviderMessage[], tools: ProviderTool[], params: object): InputBound {
-  const whole = inputUpperBound(model, messages, tools, params)
-  const last = store.get<{ tokens_in: number; start_hash: string; start_count: number }>(
-    `select tokens_in, start_hash, start_count from spend where task_id=? and state='settled' and refused is null and tokens_in>0 and start_hash is not null
+export function inputBound(store: Store, taskId: string, model: string, messages: ProviderMessage[], tools: ProviderTool[], params: object, modelId: string | null = null, hidden = 0): InputBound {
+  const whole = inputUpperBound(model, messages, tools, params) + hidden
+  const settled = store.get<{ tokens_in: number; start_hash: string; start_count: number; model_id: string | null }>(
+    `select tokens_in, start_hash, start_count, model_id from spend where task_id=? and state='settled' and refused is null and tokens_in>0 and start_hash is not null
      order by id desc limit 1`, taskId)
+  const last = settled?.model_id === modelId ? settled : undefined
   const hash = createHash('sha256').update(JSON.stringify({ model, tools, params }))
   let unchanged = false
   let added = 0
@@ -94,12 +97,29 @@ export function inputBound(store: Store, taskId: string, model: string, messages
   return { tokens: last && unchanged ? Math.min(whole, last.tokens_in + added) : whole, hash: hash.digest('hex'), count: messages.length }
 }
 
+/** The highest that a token of input can cost. */
+const highestInput = (p: Price): number => Math.max(p.input, p.cachedInput, p.cacheWrite ?? 0)
+
 const cost = (parts: readonly (readonly [tokens: number, perMillion: number])[]): number =>
   Math.ceil(parts.reduce((sum, [tokens, price]) => sum + tokens * price, 0) / 1_000_000)
 
 export type Reservation =
   | { ok: true; spendId: number }
   | { ok: false; limit: LimitName; day: string; dayLimit: number }
+
+const EVERY_CALL = 'select coalesce(sum(priced=1),0) priced, coalesce(sum(priced=0),0) unpriced from spend where refused is null'
+/**
+ * Whether the sum of some calls says all that was spent. Before the first call it depends on the models: when none of
+ * those that can be used has a price, a zero would be a claim that nobody can make.
+ */
+export function measuredOf(calls: { priced: number; unpriced: number }, noPriceAhead: boolean): Measured {
+  if (calls.unpriced === 0) return calls.priced === 0 && noPriceAhead ? 'none' : 'all'
+  return calls.priced === 0 ? 'none' : 'some'
+}
+export const measuredInTask = (store: Store, taskId: string, noPriceAhead: boolean): Measured =>
+  measuredOf(store.get<{ priced: number; unpriced: number }>(`${EVERY_CALL} and task_id=?`, taskId)!, noPriceAhead)
+export const measuredOnDay = (store: Store, day: string, noPriceAhead: boolean): Measured =>
+  measuredOf(store.get<{ priced: number; unpriced: number }>(`${EVERY_CALL} and day=?`, day)!, noPriceAhead)
 
 export const used = (store: Store, taskId: string) => ({
   ms: store.get<{ n: number }>('select coalesce(sum(used_ms),0) n from run where task_id=?', taskId)!.n,
@@ -110,27 +130,30 @@ export function remainingMs(store: Store, taskId: string): number {
   return getTask(store, taskId).limit_ms - used(store, taskId).ms
 }
 
-/** Checks every limit and saves the highest possible cost of one model call, in one transaction with the check. */
-export function reserve(store: Store, claim: Claim, call: { model: string; price: Price; input: InputBound; maxOutput: number }): Reservation {
+/**
+ * Checks every limit and saves the highest possible cost of one model call, in one transaction with the check. Without a
+ * price the cost is not known, so only time and tokens can stop the work.
+ */
+export function reserve(store: Store, claim: Claim, call: { model: string; modelId: string | null; price: Price | null; input: InputBound; maxOutput: number }): Reservation {
   mustOwn(store, claim)
   markTime(store, claim.runId)
   const task = getTask(store, claim.taskId)
   const before = used(store, task.id)
   const tokens = call.input.tokens + call.maxOutput
-  const micros = cost([[call.input.tokens, Math.max(call.price.input, call.price.cachedInput)], [call.maxOutput, call.price.output]])
+  const micros = call.price ? cost([[call.input.tokens, highestInput(call.price)], [call.maxOutput, call.price.output]]) : 0
   const day = dayOf(store.now(), getLimits(store).timeZone)
   const spentToday = store.get<{ n: number }>('select coalesce(sum(micros),0) n from spend where day=?', day)!.n
   const limit: LimitName | undefined =
     before.ms >= task.limit_ms ? 'time'
     : before.tokens + tokens > task.limit_tokens ? 'tokens'
-    : before.micros + micros > task.limit_micros ? 'money'
-    : spentToday + micros > dayLimit(store, day) ? 'day'
+    : call.price && before.micros + micros > task.limit_micros ? 'money'
+    : call.price && spentToday + micros > dayLimit(store, day) ? 'day'
     : undefined
   if (limit) return { ok: false, limit, day, dayLimit: dayLimit(store, day) }
   const { id } = store.get<{ id: number }>(
-    `insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at,start_hash,start_count,after_seq)
-     values(?,?,?,?,'open',?,?,?,?,?,?,(select coalesce(max(seq),0) from message where task_id=?)) returning id`,
-    claim.runId, task.id, call.model, day, micros, tokens, micros, store.now(), call.input.hash, call.input.count, task.id)!
+    `insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,created_at,start_hash,start_count,model_id,priced,after_seq)
+     values(?,?,?,?,'open',?,?,?,?,?,?,?,?,(select coalesce(max(seq),0) from message where task_id=?)) returning id`,
+    claim.runId, task.id, call.model, day, micros, tokens, micros, store.now(), call.input.hash, call.input.count, call.modelId, call.price ? 1 : 0, task.id)!
   store.event('spend.reserved', { taskId: task.id, runId: claim.runId }, { spend: id, micros })
   return { ok: true, spendId: id }
 }
@@ -138,13 +161,14 @@ export function reserve(store: Store, claim: Claim, call: { model: string; price
 const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
 
 /** Replaces a reservation with the real cost. Without a usable token count the full reservation stays. */
-export function settle(store: Store, claim: Claim, spendId: number, usage: Usage | null, price: Price): void {
+export function settle(store: Store, claim: Claim, spendId: number, usage: Usage | null, price: Price | null): void {
   if (!usage || !isCount(usage.promptTokens) || !isCount(usage.completionTokens)) {
     keepOpenCalls(store, claim.runId)
     return
   }
   const cached = Math.min(isCount(usage.cacheReadTokens) ? usage.cacheReadTokens : 0, usage.promptTokens)
-  const micros = cost([[usage.promptTokens - cached, price.input], [cached, price.cachedInput], [usage.completionTokens, price.output]])
+  const written = Math.min(isCount(usage.cacheWriteTokens) ? usage.cacheWriteTokens : 0, usage.promptTokens - cached)
+  const micros = price ? cost([[usage.promptTokens - cached - written, price.input], [cached, price.cachedInput], [written, price.cacheWrite ?? Math.max(price.input, price.cachedInput)], [usage.completionTokens, price.output]]) : 0
   store.run(`update spend set state='settled', micros=?, tokens=?, tokens_in=?, tokens_cached=?, tokens_out=?, closed_at=? where id=? and state='open'`,
     micros, usage.promptTokens + usage.completionTokens, usage.promptTokens, cached, usage.completionTokens, store.now(), spendId)
   store.event('spend.settled', { taskId: claim.taskId, runId: claim.runId }, { spend: spendId, micros })

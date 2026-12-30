@@ -1,5 +1,6 @@
 import type { LoopTool } from '@mainactordev/steward'
 import type { KeyName } from '../api-types.ts'
+import type { Store } from '../db/store.ts'
 import type { ToolContext } from '../engine/tools.ts'
 
 /** What a plugin says about itself. The owner sees all of it before he gives an agent access. */
@@ -16,7 +17,9 @@ export interface PluginManifest {
 }
 
 export interface Plugin {
-  manifest: PluginManifest
+  id: string
+  /** Asked each time, because it can depend on what the owner chose. */
+  manifest(store: Store): PluginManifest
   /** The tools for one run. The runner checks the access of the agent, before each model call and before each tool call. */
   tools(context: ToolContext): LoopTool[]
 }
