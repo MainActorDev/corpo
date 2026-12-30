@@ -5,6 +5,7 @@ import { DECIDE, isLost, isRouting, routingText } from './coordinator.ts'
 import { DESIGNER_NUDGE, DESIGNER_TOO_LONG, isDesigner, lettersNote } from './designer.ts'
 import { mustOwn, markTime, type Claim } from './queue.ts'
 import { PICK_OF_VERSION, type Pick } from './results.ts'
+import { keepSkills } from './skills.ts'
 import { getTask } from './state.ts'
 
 export type MessageKind = 'opening' | 'continue' | 'nudge' | 'model' | 'tool' | 'repair' | 'owner' | 'answer' | 'look'
@@ -101,7 +102,10 @@ export function prepareHistory(store: Store, claim: Claim): { history: ProviderM
   answerOpenCalls(store, taskId, 'cut')
   const routing = isRouting(store, taskId)
   keepVersion(store, taskId)
-  if (readHistory(store, taskId).length === 0) saveMessage(store, taskId, runId, 'opening', { role: 'user', content: routing ? routingText(store, taskId) : openingText(store, taskId) })
+  if (readHistory(store, taskId).length === 0) {
+    keepSkills(store, taskId)
+    saveMessage(store, taskId, runId, 'opening', { role: 'user', content: routing ? routingText(store, taskId) : openingText(store, taskId) })
+  }
   deliverPosts(store, claim)
   const last = readHistory(store, taskId).at(-1)
   if (last?.role === 'assistant') {

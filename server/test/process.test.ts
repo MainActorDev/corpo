@@ -10,7 +10,7 @@ import { demoPage } from '../demo/camera.ts'
 import { brief, COMPARISON } from '../demo/texts.ts'
 import { newAuthenticatorKey, openAccountVault, saveAccount } from '../src/accounts/account.ts'
 import { codeAt, timeStep } from '../src/accounts/codes.ts'
-import type { PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, RequestsAnswer, ThreadAnswer } from '../src/api-types.ts'
+import type { PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, RequestsAnswer, SkillsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openEngine } from '../src/engine/engine.ts'
 import { SHOWN_MARK } from '../src/pages/address.ts'
 import { NO_MODEL } from './support/models.ts'
@@ -172,6 +172,26 @@ describe('the server', () => {
       await new Promise(r => setTimeout(r, 20))
     }
     expect(requests).toMatchObject([{ state: 'finished', decisions: [{ kind: 'step', tasks: [{ agent: { name: 'Researcher' }, state: 'done' }, { agent: { name: 'Product Manager' }, state: 'done' }] }, { kind: 'finish' }] }])
+    demo.child.kill('SIGTERM')
+    expect((await demo.exit).code).toBe(0)
+  })
+
+  it('shows in the demo six skills, a thread that opened one and two that opened none', async () => {
+    const dir = tempDir()
+    const codes = await withAccount(dir)
+    const demo = await startDemo(dir)
+    await finishDemo(dir, demo.port, codes[0]!)
+    const owner = await client(demo.port, codes[1]!)
+    const { skills } = await owner.get<SkillsAnswer>('/api/skills')
+    expect(skills.map(s => [s.name, s.version, s.agents.map(a => a.name), s.openedThisWeek, s.problem !== null])).toEqual([
+      ['tone-of-voice', 3, ['Product Manager', 'Designer'], 0, false], ['landing-page-copy', 2, ['Designer'], 1, false], ['fact-check', 2, ['Researcher', 'Product Manager'], 0, false],
+      ['weekly-report', 1, ['Product Manager'], 0, false], ['interview-notes', 1, [], 0, false], ['seo-basics', 1, ['Researcher'], 0, true],
+    ])
+    expect(skills.at(-1)!.problem).toContain('from line 4 on')
+    const { projects: [p] } = await owner.get<ProjectsAnswer>('/api/projects')
+    const { threads } = await owner.get<ProjectAnswer>(`/api/projects/${p!.id}`)
+    const opened = await Promise.all(threads.map(async t => (await owner.get<ThreadAnswer>(`/api/threads/${t.id}`)).task!.skills.filter(s => s.opened).map(s => s.name)))
+    expect(opened).toEqual([[], [], ['landing-page-copy']])
     demo.child.kill('SIGTERM')
     expect((await demo.exit).code).toBe(0)
   })

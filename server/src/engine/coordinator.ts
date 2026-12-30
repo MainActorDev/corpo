@@ -35,6 +35,8 @@ export const workers = (store: Store) => colleagues(store, false)
 
 /** Agents that can get access to a plugin, also while they are paused. The Designer works only from the files of the project. */
 export const mayGetPlugins = (store: Store) => colleagues(store, true).filter(a => a.builtin !== 'designer')
+/** Agents that can have skills, also while they are paused. */
+export const mayGetSkills = (store: Store) => colleagues(store, true)
 
 /**
  * Starts one turn of the coordinator when something waits for it: a step that has ended, or posts of the owner. Only one

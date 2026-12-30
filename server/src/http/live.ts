@@ -115,11 +115,20 @@ export class LiveStreams {
     /** What the company shows of the agent of this task, or of every agent. */
     const agent = e.taskId ? ['/api/agents', ...this.#store.all<{ id: string }>('select agent_id id from task where id=?', e.taskId).map(a => `/api/agents/${a.id}`)] : []
     const allAgents = () => ['/api/agents', ...ids('select id from agent').map(id => `/api/agents/${id}`)]
+    const skills = () => ['/api/skills', ...ids('select id from skill where removed_at is null').map(id => `/api/skills/${id}`)]
+    if (kind === 'skill') {
+      const mine = ['/api/skills', `/api/skills/${String(e.data.skill)}`]
+      if (e.type === 'skill.opened') return [...mine, ...thread]
+      if (e.type === 'skill.use') return [...mine, '/api/agents', `/api/agents/${String(e.data.agent)}`]
+      // A thread says whether there is a newer version of its skills now.
+      const threads = this.#store.all<{ id: string }>('select distinct t.thread_id id from task_skill k join skill_version v on v.id=k.skill_version_id join task t on t.id=k.task_id where v.skill_id=?', String(e.data.skill))
+      return [...mine, ...allAgents(), ...threads.map(t => `/api/threads/${t.id}`)]
+    }
     if (kind === 'session') return ['/api/sessions']
     if (kind === 'key') return ['/api/keys', '/api/plugins']
     // The name of an agent and the name and the price of its model are on every page that shows it.
     if (kind === 'provider' || kind === 'model' || kind === 'agent') {
-      return [...new Set([...allAgents(), ...(kind === 'agent' ? [`/api/agents/${String(e.data.agent)}`, '/api/plugins'] : [])]), '/api/models', '/api/spend', '/api/limits', '/api/questions', ...ids('select id from project').map(id => `/api/projects/${id}`),
+      return [...new Set([...allAgents(), ...(kind === 'agent' ? [`/api/agents/${String(e.data.agent)}`, '/api/plugins', ...skills()] : [])]), '/api/models', '/api/spend', '/api/limits', '/api/questions', ...ids('select id from project').map(id => `/api/projects/${id}`),
         ...ids('select id from project').flatMap(id => [`/api/projects/${id}/requests`, `/api/projects/${id}/files`]),
         ...ids('select question_id id from decision').map(id => `/api/decisions/${id}`),
         ...ids('select id from project').map(id => `/api/projects/${id}/posts`), ...ids('select id from thread where hidden=0').map(id => `/api/threads/${id}`)]
@@ -127,7 +136,7 @@ export class LiveStreams {
     if (e.type === 'plugin.service') return ['/api/plugins', '/api/spend']
     if (e.type === 'plugin.access') return ['/api/plugins', '/api/agents', `/api/agents/${String(e.data.agent)}`]
     if (kind === 'plugin') return ['/api/plugins']
-    if (kind === 'limits') return ['/api/limits', '/api/spend', ...allAgents()]
+    if (kind === 'limits') return ['/api/limits', '/api/spend', ...allAgents(), ...skills()]
     if (kind === 'web') return ['/api/spend']
     if (kind === 'post') {
       const isChat = e.projectId && this.#store.get('select 1 from project where id=? and chat_thread_id=?', e.projectId, threadId)

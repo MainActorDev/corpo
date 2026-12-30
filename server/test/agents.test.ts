@@ -322,8 +322,8 @@ it('an agent can be removed until it has work, and then nothing of it is left', 
   c.give(busy, 'First', 'x')
   expect((await c.agent(busy)).can.remove).toBe(false)
   for (const no of [busy, c.coordinator, c.designer, c.researcher]) expect(refused(await c.post(`/api/agents/${no}/remove`))).toEqual([409, 'in_use'])
-  expect((await c.agent(c.coordinator)).can).toEqual({ pause: false, remove: false, copy: false, restoreOriginal: true, plugins: false })
-  expect((await c.agent(c.designer)).can).toEqual({ pause: true, remove: false, copy: false, restoreOriginal: true, plugins: false })
+  expect((await c.agent(c.coordinator)).can).toEqual({ pause: false, remove: false, copy: false, restoreOriginal: true, plugins: false, skills: false })
+  expect((await c.agent(c.designer)).can).toEqual({ pause: true, remove: false, copy: false, restoreOriginal: true, plugins: false, skills: true })
   for (const special of [c.coordinator, c.designer]) expect(refused(await c.post('/api/plugins/web-search/access', { agentId: special, allowed: true }))).toEqual([404, 'not_found'])
 })
 
@@ -390,7 +390,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([9, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([10, [], 'ok'])
       db.close()
       return dump(path)
     }
@@ -432,6 +432,9 @@ describe('who did it', () => {
     const spare = store.write(() => c.models.addProvider({ ...ZAI, name: 'Spare' }, 'spare-key-1', PLAIN))
     const extra = store.write(() => c.models.addModel(spare.providerId, { ...PLAIN, name: 'Extra' }))
     const [changed, removed] = [await c.hire(), await c.hire({ name: 'Short' })]
+    const draft = { name: 'tone', description: 'How we sound.', body: 'Be short.', files: [], settings: [], broken: null }
+    const skill = async (name: string) => (await c.post('/api/skills', { draft: { ...draft, name } })).json().skillId as string
+    const [taught, forgotten] = [await skill('first-one'), await skill('second-one')]
     const [second, third] = [await c.owner(1), await c.owner(2)]
     const session = async (b: typeof second) => (await b.get('/api/me')).json().sessionId as string
     const ended = await session(second)
@@ -467,6 +470,13 @@ describe('who did it', () => {
       ['/api/agents/:id/restore', `/api/agents/${changed}/restore`, () => ({ basedOn: 2, version: 1 })],
       ['/api/agents/:id/pause', `/api/agents/${changed}/pause`, () => ({ paused: true })],
       ['/api/agents/:id/remove', `/api/agents/${removed}/remove`],
+      ['/api/skills', '/api/skills', () => ({ draft })],
+      ['/api/skills/check', '/api/skills/check', () => ({ files: [{ path: 'SKILL.md', size: 9, text: 'x' }] })],
+      ['/api/skills/import', '/api/skills/import', () => ({ basedOn: null, files: [{ path: 'SKILL.md', text: '---\nname: brought\ndescription: x\n---\nx' }] })],
+      ['/api/skills/:id', `/api/skills/${taught}`, () => ({ basedOn: 1, draft: { ...draft, name: 'first-one', body: 'Be long.' } })],
+      ['/api/skills/:id/restore', `/api/skills/${taught}/restore`, () => ({ basedOn: 2, version: 1 })],
+      ['/api/skills/:id/agents/:agentId', `/api/skills/${taught}/agents/${c.manager}`, () => ({ on: true, use: 'fits', values: {} })],
+      ['/api/skills/:id/remove', `/api/skills/${forgotten}/remove`],
       ['/api/sessions/:id/end', `/api/sessions/${ended}/end`],
       ['/api/sessions/end-others', '/api/sessions/end-others'],
     ]
@@ -480,6 +490,8 @@ describe('who did it', () => {
       const res = await c.post(url, body?.())
       expect(res.statusCode, `${route}: ${res.body}`).toBe(200)
       const made = events(c, before)
+      // The only one that changes nothing.
+      if (route === '/api/skills/check') { expect(made).toEqual([]); continue }
       expect(made.length, route).toBeGreaterThan(0)
       expect(made.filter(e => e.person_id !== 'owner'), route).toEqual([])
     }

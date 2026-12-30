@@ -18,12 +18,12 @@ export class Problem extends Error {
 }
 
 /** Turns any error into an answer. Text from an unexpected error is never sent, because it can hold project text. */
-export function toProblem(e: unknown): Problem {
+export function toProblem(e: unknown, bodyLimit = 256 * 1024): Problem {
   if (e instanceof Problem) return e
   if (e instanceof OwnerError) return new Problem(e.code === 'not_found' ? 404 : e.code === 'bad_input' ? 400 : 409, e.code, e.message)
   if (e instanceof ZodError) return new Problem(400, 'bad_input', `This is not right: ${e.issues.map(i => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`)
   const status = (e as Partial<FastifyError>).statusCode ?? 500
-  if (status === 413) return new Problem(413, 'too_large', 'This is too large. A request may hold 256 KB.')
+  if (status === 413) return new Problem(413, 'too_large', `This is too large. A request may hold ${bodyLimit >= 1024 * 1024 ? `${bodyLimit / 1024 / 1024} MB` : `${bodyLimit / 1024} KB`}.`)
   if (status === 415) return new Problem(415, 'not_json', 'Send application/json.')
   if (status >= 400 && status < 500) return new Problem(400, 'bad_input', 'The request cannot be read.')
   return new Problem(500, 'internal', 'Something went wrong inside the server.')

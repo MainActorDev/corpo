@@ -69,7 +69,10 @@ export interface StepLine {
   tool: string | null
   /** One short line: a path and version for a tool, the start of the text for the other kinds. */
   target: string | null
-  /** Fixed words for what the Designer did: "Saved direction A", "Looked at the pages" or "Asked you to pick". Null for every other step, and while it runs or when it failed. */
+  /**
+   * Fixed words for what the Designer did: "Saved direction A", "Looked at the pages" or "Asked you to pick". For a skill:
+   * "Opened the skill NAME, version N" or "Read FILE of the skill NAME, version N". Null for every other step, and while it runs or when it failed.
+   */
   title: string | null
   state: StepState
   startedAt: number
@@ -82,6 +85,11 @@ export interface StepLine {
 export interface Step extends StepLine {
   /** Of a look at the pages, in the order in which the Designer got them. Empty for every other step. */
   pictures: PictureInfo[]
+  /**
+   * Of an open_skill that gave a text. `version` is the one that the task keeps, `file` is null for the skill itself.
+   * `versionNow` is null when the skill was removed. Null for every other step.
+   */
+  skill: { id: string; name: string; version: number; file: string | null; versionNow: number | null } | null
   /** The file version that a write_file, save_direction or read_file step touched, when it is known for certain. */
   fileVersionId: string | null
   /**
@@ -292,7 +300,7 @@ export interface ThreadAnswer extends Read {
   project: { id: string; name: string }
   thread: { id: string; title: string; createdAt: number; isProjectChat: boolean }
   /** `agentVersion` is what the agent was when the task started, and the task keeps it. Null: not started yet, or it ended before Corpo kept this. */
-  task: (TaskInfo & { instructions: string; agentVersion: number | null; agentVersionNow: number }) | null
+  task: (TaskInfo & { instructions: string; agentVersion: number | null; agentVersionNow: number; skills: TaskSkill[] }) | null
   inputs: InputInfo[]
   /** Every version this task saved, oldest first. */
   files: FileInfo[]
@@ -300,6 +308,11 @@ export interface ThreadAnswer extends Read {
   question: QuestionInfo | null
   steps: Step[]
 }
+/**
+ * A skill that the task got when it started, and keeps. One with the use "always" is in the instructions and is never
+ * opened. `versionNow` is null when the skill was removed.
+ */
+export interface TaskSkill { id: string; name: string; version: number; use: SkillUse; opened: boolean; versionNow: number | null }
 export interface QuestionsAnswer extends Read { questions: QuestionInfo[] }
 
 // Agents. Each change makes a new version. A task keeps the version it started with; the model, a pause and plugins count at once.
@@ -333,7 +346,7 @@ export interface AgentLine {
   version: number
   /** The one its next call goes to. `own` is false for the default model. Null while none is chosen. */
   model: { name: string; own: boolean } | null
-  /** Those it can use now, with the ones of its plugins. */
+  /** Those it can use now, with open_skill while it has a skill on, and the ones of its plugins. */
   tools: string[]
   /**
    * Its newest open task, but one that works comes first. A turn of the Coordinator leads to the project chat. While
@@ -368,21 +381,23 @@ export interface AgentDetail extends AgentLine, AgentFields {
   added: string
   limitsForAll: { ms: number; tokens: number; micros: number }
   /** What the owner may do with it. Everybody can be changed. */
-  can: { pause: boolean; remove: boolean; copy: boolean; restoreOriginal: boolean; plugins: boolean }
+  can: { pause: boolean; remove: boolean; copy: boolean; restoreOriginal: boolean; plugins: boolean; skills: boolean }
   /** The instructions and the answer length are still those that Corpo wrote. False for an agent of the owner. */
   isOriginal: boolean
   /** Newest first. `by` is null when Corpo itself did it, or before it kept this. `changed`: what differs from the version before. */
   versions: { nr: number; createdAt: number; by: string | null; changed: (keyof AgentFields)[] }[]
   /** Empty for the Coordinator and the Designer, who never get one. */
   plugins: { id: string; name: string; allowed: boolean }[]
+  /** Every skill, also those that are off, oldest first. `values` are only its own, the start values are in `settings`. Empty for the Coordinator, who never gets one. */
+  skills: ({ id: string; name: string; description: string; settings: SkillSetting[] } & AgentUse)[]
   /** The newest 20. `ms` of one that works is counted up to this answer. `version` is null for work from before Corpo kept it. */
   runs: { runId: string; taskId: string; threadId: string; projectId: string; title: string; state: RunState; startedAt: number; ms: number; tokensIn: number; tokensOut: number; calls: number; version: number | null }[]
 }
 export interface AgentAnswer extends Read { agent: AgentDetail }
 export interface AgentVersionAnswer extends Read { version: AgentFields & { nr: number; createdAt: number } }
 
-/** `maxOutputTokens` is 32,000 when it is left out. `plugins` are ids. Error in_use: the name is taken. */
-export interface NewAgentRequest extends Omit<AgentFields, 'maxOutputTokens'> { requestId: string; maxOutputTokens?: number; modelId: string | null; plugins: string[] }
+/** `maxOutputTokens` is 32,000 when it is left out. `plugins` are ids. `skills` are those that are on from its first task. Error in_use: the name is taken. */
+export interface NewAgentRequest extends Omit<AgentFields, 'maxOutputTokens'> { requestId: string; maxOutputTokens?: number; modelId: string | null; plugins: string[]; skills?: { skillId: string; use: SkillUse; values: Record<string, string> }[] }
 export interface NewAgentAnswer extends Read { agentId: string }
 /** All fields. `basedOn` is the version that the page showed. Error changed: there is a newer one. Counts for tasks that start after it. */
 export interface ChangeAgentRequest extends AgentFields { requestId: string; basedOn: number; maxOutputTokens: number }
@@ -395,6 +410,121 @@ export interface PauseAgentAnswer extends Read { paused: boolean }
 export interface RestoreAgentRequest { requestId: string; basedOn: number; version: number | 'original' }
 /** Error in_use: Corpo made it, or it has worked. The answer is a RemovedAnswer. */
 export interface RemoveAgentRequest { requestId: string }
+
+// Skills: folders of text files in the open Agent Skills format. Each change makes a new version. A task keeps the versions,
+// the use and the values that it started with.
+
+/** "fits": the agent reads name and description, and opens the skill itself. "always": the whole text is in its instructions. */
+export type SkillUse = 'fits' | 'always'
+export type SettingKind = 'text' | 'number' | 'choice' | 'yes or no'
+/**
+ * One question of corpo.json. `value` is what an agent gets until it has its own: one line of up to 200 characters, a whole
+ * number up to 1,000,000, one of the choices, or "yes" or "no".
+ */
+export interface SkillSetting {
+  /** Small letters, digits and dashes. In a draft it may be empty, then it is made from the label. */
+  id: string
+  /** 1 to 60 characters. */
+  label: string
+  kind: SettingKind
+  value: string
+  /** 2 to 10 for the kind "choice", else empty. */
+  choices: string[]
+}
+export interface SkillFile { path: string; text: string }
+export interface SizedFile extends SkillFile { /** In bytes. */ size: number }
+/** `values` are only its own, by the id of the setting. One that no longer fits the settings of the skill is left out. */
+export interface AgentUse { on: boolean; use: SkillUse; values: Record<string, string> }
+/** What the skill wants and Corpo cannot do yet. It blocks nothing. For a program, `name` is what runs it and `path` the file. */
+export type SkillNeed = { kind: 'program'; name: string; path: string } | { kind: 'tool'; name: string; path: null }
+
+/** What the editor changes. */
+export interface SkillDraft {
+  /** Small letters, digits and single dashes, up to 64 characters. */
+  name: string
+  /** 1 to 1,024 characters. Line breaks become spaces. */
+  description: string
+  /** SKILL.md without its head. All of SKILL.md may have 64,000 bytes. */
+  body: string
+  /** All others, without SKILL.md and corpo.json. A skill may have 100 files with 1,000,000 bytes together. */
+  files: SkillFile[]
+  /** At most 10. Ignored while `broken` is set. */
+  settings: SkillSetting[]
+  /** The raw text of corpo.json while it cannot be read, else null. It is saved as it is. */
+  broken: string | null
+}
+
+export interface SkillLine {
+  id: string
+  name: string
+  description: string
+  version: number
+  /** How many, with SKILL.md and corpo.json. */
+  files: number
+  bytes: number
+  changedAt: number
+  /** Tasks in which it was opened since Monday, in the time zone of the owner. */
+  openedThisWeek: number
+  /** Why corpo.json cannot be read. Agents then get the text without settings. */
+  problem: string | null
+  /** Those that have it on. */
+  agents: { id: string; name: string }[]
+}
+/** Oldest first. */
+export interface SkillsAnswer extends Read { skills: SkillLine[] }
+/** The fields of a draft are here too. Its `files` are `allFiles` without SKILL.md and corpo.json. */
+export interface SkillDetail extends Omit<SkillLine, 'agents'> {
+  body: string
+  settings: SkillSetting[]
+  broken: string | null
+  /** SKILL.md first, then corpo.json, then by path. */
+  allFiles: SizedFile[]
+  needs: SkillNeed[]
+  /** Everybody who can have skills, also those that have it off. `effective` has a value for each setting. */
+  agents: ({ id: string; name: string; effective: Record<string, string> } & AgentUse)[]
+  /** Newest first. `by` is null when Corpo itself did it. `changed`: what differs from the version before. */
+  versions: { nr: number; createdAt: number; by: string | null; changed: SkillPart[] }[]
+}
+export type SkillPart = 'name' | 'description' | 'text' | 'files' | 'settings'
+export interface SkillAnswer extends Read { skill: SkillDetail }
+export interface SkillVersionAnswer extends Read { version: { nr: number; createdAt: number; name: string; description: string; files: SizedFile[]; settings: SkillSetting[] } }
+
+/** Characters that nobody can see, taken out of a text. `count` is never 0. */
+export interface RemovedCharacters { path: string; count: number }
+/** Error in_use: the name is taken. No agent uses a new skill. */
+export interface NewSkillRequest { requestId: string; draft: SkillDraft }
+/** `basedOn` is the version that the page showed. Error changed: there is a newer one. */
+export interface ChangeSkillRequest { requestId: string; basedOn: number; draft: SkillDraft }
+/** `version` is the newest one. When nothing was different, it is the one from before. */
+export interface SkillSavedAnswer extends Read { skillId: string; version: number; removed: RemovedCharacters[] }
+/** Always makes a new version. Error in_use: its name is taken by now. */
+export interface RestoreSkillRequest { requestId: string; basedOn: number; version: number }
+/** Tasks that have started keep it. The answer is a RemovedAnswer. */
+export interface RemoveSkillRequest { requestId: string }
+/** Counts for tasks that start after it. The answer is a SavedAnswer. */
+export interface UseSkillRequest extends AgentUse { requestId: string }
+
+/**
+ * The first step of an import. It saves nothing. `text` is null when the file is not UTF-8 text or was too large to read.
+ * When all files are in one folder, leave the name of that folder out. A single file counts as SKILL.md.
+ */
+export interface CheckSkillRequest { files: { path: string; size: number; text: string | null }[] }
+export interface CheckSkillAnswer extends Read {
+  /** What would be saved, SKILL.md first. Send exactly these texts to /api/skills/import. */
+  files: SizedFile[]
+  removed: RemovedCharacters[]
+  /** `why` is a few plain words, such as "not a text file". */
+  leftOut: { path: string; why: string }[]
+  /** `blocks`: it cannot be saved like this. */
+  problems: { path: string; text: string; blocks: boolean }[]
+  needs: SkillNeed[]
+  /** Null while SKILL.md cannot be read. */
+  skill: { name: string; description: string; settings: SkillSetting[] } | null
+  /** The skill that has this name now. The import becomes its next version. */
+  existing: { id: string; name: string; version: number } | null
+}
+/** `basedOn` is the version of `existing`, or null when there was none. Refused when anything would still be cleaned or left out. */
+export interface ImportSkillRequest { requestId: string; basedOn: number | null; files: SkillFile[] }
 
 // Changes. `requestId` is made by the browser, once for each thing the owner does (crypto.randomUUID()).
 // The same id sent again changes nothing and gets the first answer.

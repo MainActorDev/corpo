@@ -12,6 +12,7 @@ import { demoCamera } from './camera.ts'
 import { saveDemoModel, stayHere } from './model.ts'
 import { demoPaths } from './paths.ts'
 import { DEMO_MODEL, demoProvider } from './provider.ts'
+import { seedSkills } from './skills.ts'
 import { BRIEF_TASK, COMPARISON_TASK, DESIGN_TASK, PROJECT } from './texts.ts'
 import { demoWeb } from './web.ts'
 
@@ -30,6 +31,7 @@ function seed(engine: Engine): void {
     pauseAgent(store, makeAgent(store, { ...copywriter(), department: 'Marketing', model: DEMO_MODEL, maxOutputTokens: 4000 }), true)
   })
   const designer = engine.store.get<{ id: string }>(`select id from agent where builtin='designer'`)!.id
+  store.write(() => seedSkills(store, { researcher, manager, designer }))
   engine.createTasks(projectId, [
     { key: 'comparison', agentId: researcher, ...COMPARISON_TASK },
     { key: 'brief', agentId: manager, ...BRIEF_TASK, needs: ['comparison'] },

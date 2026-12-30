@@ -10,8 +10,8 @@ import { tempDir } from './setup.ts'
 
 export const OLD_ZAI_KEY = 'planted-old-zai-key-77e1'
 
-/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers, 5 the last one before the Designer, 8 the last one before versions of agents. */
-export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5 | 8; key?: boolean } = {}) {
+/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers, 5 the last one before the Designer, 8 the last one before versions of agents, 9 the last one before skills. */
+export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5 | 8 | 9; key?: boolean } = {}) {
   const dataDir = tempDir()
   const keyFile = join(dataDir, 'master.key')
   writeFileSync(keyFile, randomBytes(32))
@@ -49,6 +49,9 @@ export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5 | 8; 
         ('q1','t2','r2','agent','agent','First?','[]','{}',6,'Yes',7),('q2','t2','r2','agent','agent','Second?','[{"id":"Red","label":"Red"}]','{}',8,null,null);`)
     message.run('t2', 1, 'r2', 'opening', json({ role: 'user', content: 'Your task: Ask\n\nAsk it.' }), 5)
   } else if (key) db.prepare(`insert into secret(name,sealed,added_at,last_used_at) values('zai',?,3,4)`).run(vault.seal('secret.zai', Buffer.from(OLD_ZAI_KEY)))
+  if (layout >= 9) db.exec(`
+    insert into agent_version(id,agent_id,nr,name,about,prompt,department,max_output_tokens,created_at) select 'first-' || id, id, 1, name, about, prompt, '', max_output_tokens, created_at from agent;
+    update task set agent_version_id='first-' || agent_id;`)
   db.close()
   return { dataDir, keyFile }
 }
