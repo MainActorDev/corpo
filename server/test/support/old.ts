@@ -10,8 +10,8 @@ import { tempDir } from './setup.ts'
 
 export const OLD_ZAI_KEY = 'planted-old-zai-key-77e1'
 
-/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers, 5 the last one before the Designer. */
-export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5; key?: boolean } = {}) {
+/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers, 5 the last one before the Designer, 8 the last one before versions of agents. */
+export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5 | 8; key?: boolean } = {}) {
   const dataDir = tempDir()
   const keyFile = join(dataDir, 'master.key')
   writeFileSync(keyFile, randomBytes(32))
@@ -34,7 +34,7 @@ export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5; key?
   message.run('t', 3, 'r', 'tool', json({ role: 'tool', tool_call_id: 'call_0', content: '{"given":[],"project":[]}' }), 7)
   db.exec(`insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,tokens_in,tokens_cached,tokens_out,created_at,closed_at,after_seq,message_seq,finish)
     values('r','t','glm-5.4','2026-12-29','settled',1840,1100,5000,1000,0,100,5,6,1,2,'tool_calls')`)
-  if (layout === 5) {
+  if (layout >= 5) {
     const address = 'https://api.z.ai/api/paas/v4'
     db.prepare(`insert into provider(id,name,format,address,key_header,sealed,key_added_at,created_at) values('zai','z.ai','openai',?,'bearer',?,3,3)`)
       .run(address, vault.seal(purposeOfProvider({ id: 'zai', format: 'openai', address }), Buffer.from(OLD_ZAI_KEY)))

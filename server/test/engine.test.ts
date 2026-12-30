@@ -283,7 +283,7 @@ describe('limits', () => {
   ])('never calls %s', async (_name, max) => {
     const { engine, model, count } = setup()
     const { taskId } = one(engine, 'write:a.md hand_in')
-    engine.store.write(() => engine.store.run('update agent set max_output_tokens=?', max))
+    engine.store.write(() => engine.store.run('update agent_version set max_output_tokens=?', max))
     engine.start()
     await reaches(engine, taskId, 'needs_you')
     expect(model.calls).toHaveLength(0)

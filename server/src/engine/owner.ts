@@ -34,9 +34,10 @@ export function savePost(store: Store, threadId: string, text: string): { postId
 
 /**
  * Does the work and saves its answer under the request id, in one transaction. The same request again changes nothing
- * and gets the first answer. The id with other content is a mistake of the sender and is refused.
+ * and gets the first answer. The id with other content is a mistake of the sender and is refused. `by` is the person who
+ * sent it, null outside a browser.
  */
-export function once<T extends object>(store: Store, requestId: string, content: readonly string[], work: () => T): T & { asOf: string } {
+export function once<T extends object>(store: Store, requestId: string, by: string | null, content: readonly string[], work: () => T): T & { asOf: string } {
   const what = createHash('sha256').update(JSON.stringify(content)).digest('hex')
   return store.write(() => {
     const seen = store.get<{ what: string; answer: string }>('select what, answer from request where id=?', requestId)
@@ -48,48 +49,48 @@ export function once<T extends object>(store: Store, requestId: string, content:
     store.run('delete from request where created_at<?', store.now() - KEEP_REQUESTS_MS)
     store.run('insert into request(id,what,answer,created_at) values(?,?,?,?)', requestId, what, JSON.stringify(answer), store.now())
     return answer
-  })
+  }, by)
 }
 
 /** The first answer to this request, or nothing when it is new. For actions that must wait for something before they are saved. */
 export function seenRequest<T extends object>(store: Store, requestId: string, content: readonly string[]): (T & { asOf: string }) | undefined {
-  return store.get('select 1 from request where id=?', requestId) ? once<T>(store, requestId, content, () => { throw new Error('This request was seen.') }) : undefined
+  return store.get('select 1 from request where id=?', requestId) ? once<T>(store, requestId, null, content, () => { throw new Error('This request was seen.') }) : undefined
 }
 
-/** What the owner can do from a browser. Each call carries the browser's own request id. */
-export const ownerActions = (store: Store) => ({
+/** What the owner can do from a browser. Each call carries the browser's own request id. `by` is the person, null outside a browser. */
+export const ownerActions = (store: Store, by: string | null) => ({
   post: (requestId: string, threadId: string, text: string) =>
-    once(store, requestId, ['post', threadId, text], () => savePost(store, threadId, text)),
+    once(store, requestId, by, ['post', threadId, text], () => savePost(store, threadId, text)),
 
   postToProject: (requestId: string, projectId: string, text: string) =>
-    once(store, requestId, ['project-post', projectId, text], () => {
+    once(store, requestId, by, ['project-post', projectId, text], () => {
       const project = store.get<{ chat_thread_id: string }>('select chat_thread_id from project where id=?', projectId)
       if (!project) throw new OwnerError('not_found', 'There is no such project.')
       return savePost(store, project.chat_thread_id, text)
     }),
 
   answer: (requestId: string, questionId: string, answer: string) =>
-    once(store, requestId, ['answer', questionId, answer], () => {
+    once(store, requestId, by, ['answer', questionId, answer], () => {
       if (!closeQuestion(store, questionId, answer)) throw new OwnerError('already_answered', 'This question is already closed.')
       return { answered: true as const }
     }),
 
   /** The answer to a decision. `feedback` is only for "neither". */
   decide: (requestId: string, questionId: string, pick: 'A' | 'B' | 'neither', feedback: string) =>
-    once(store, requestId, ['decide', questionId, pick, feedback], () => {
+    once(store, requestId, by, ['decide', questionId, pick, feedback], () => {
       if (!store.get('select 1 from decision where question_id=?', questionId)) throw new OwnerError('not_found', 'There is no such decision.')
       if (!closeQuestion(store, questionId, pick, feedback)) throw new OwnerError('already_answered', 'This question is already closed.')
       return { answered: true as const }
     }),
 
   undoPick: (requestId: string, questionId: string) =>
-    once(store, requestId, ['undo-pick', questionId], () => {
+    once(store, requestId, by, ['undo-pick', questionId], () => {
       undoPick(store, questionId)
       return { undone: true as const }
     }),
 
   stop: (requestId: string, taskId: string) =>
-    once(store, requestId, ['stop', taskId], () => {
+    once(store, requestId, by, ['stop', taskId], () => {
       if (!store.get('select 1 from task where id=?', taskId)) throw new OwnerError('not_found', 'There is no such task.')
       const stopped = stopTask(store, taskId)
       return { stopped, state: getTask(store, taskId).state }
@@ -97,7 +98,7 @@ export const ownerActions = (store: Store) => ({
 
   /** The whole request, with all its open tasks. No turn of the coordinator comes for it any more. */
   stopRequest: (requestId: string, id: string) =>
-    once(store, requestId, ['stop-request', id], () => {
+    once(store, requestId, by, ['stop-request', id], () => {
       if (!getRequest(store, id)) throw new OwnerError('not_found', 'There is no such request.')
       const stopped = stopRequest(store, id)
       return { stopped, state: getRequest(store, id)!.state }

@@ -1,8 +1,9 @@
 // The same server as src/main.ts, with its own data folder, a scripted model and one project to watch.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { makeFirstAgents } from '../src/agents/first.ts'
+import { copywriter, makeFirstAgents } from '../src/agents/first.ts'
 import { readConfig } from '../src/config.ts'
+import { fieldsOf, makeAgent, mustAgent, pauseAgent, saveAgent } from '../src/engine/agents.ts'
 import type { Engine } from '../src/engine/engine.ts'
 import { connect } from '../src/models/connect.ts'
 import { webPlugin } from '../src/plugins/web/plugin.ts'
@@ -18,10 +19,16 @@ import { demoWeb } from './web.ts'
 function seed(engine: Engine): void {
   if (engine.store.get('select 1 from project')) return makeFirstAgents(engine.store, DEMO_MODEL)
   const projectId = engine.createProject(PROJECT)
-  const agent = (name: string, prompt: string) => engine.createAgent({ name, prompt, model: DEMO_MODEL, maxOutputTokens: 4000 })
+  const agent = (name: string, prompt: string, about = '') => engine.createAgent({ name, prompt, about, department: 'Product', model: DEMO_MODEL, maxOutputTokens: 4000 })
   const researcher = agent('Researcher', 'You compare options and write down what you find in plain English.')
-  const manager = agent('Product Manager', 'You turn findings into a short brief that a designer can work from.')
+  const manager = agent('Product Manager', 'You turn findings into a short brief that a designer can work from.', 'Turns findings into a short brief.')
   makeFirstAgents(engine.store, DEMO_MODEL)
+  // Something to look at on the pages of the company: an agent that was changed twice, and one that is paused.
+  const { store } = engine
+  store.write(() => {
+    saveAgent(store, researcher, { ...fieldsOf(mustAgent(store, researcher)), prompt: 'You compare options and write down what you find in plain English. Start with the answer.', maxOutputTokens: 8000 })
+    pauseAgent(store, makeAgent(store, { ...copywriter(), department: 'Marketing', model: DEMO_MODEL, maxOutputTokens: 4000 }), true)
+  })
   const designer = engine.store.get<{ id: string }>(`select id from agent where builtin='designer'`)!.id
   engine.createTasks(projectId, [
     { key: 'comparison', agentId: researcher, ...COMPARISON_TASK },

@@ -4,7 +4,6 @@ import * as z from 'zod'
 import type {
   ChangeLimitsAnswer, ChangeServiceAnswer, NewProjectAnswer, PluginAccessAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer, TestServiceAnswer,
 } from '../api-types.ts'
-import { mayGetPlugins } from '../engine/coordinator.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
 import { getLimits, saveLimits, type Limits } from '../engine/limits.ts'
@@ -12,7 +11,7 @@ import { makeProject } from '../engine/make.ts'
 import { once, seenRequest } from '../engine/owner.ts'
 import { KEY_NAMES, type Keys } from '../keys.ts'
 import type { Models } from '../models/store.ts'
-import { setAccess } from '../plugins/access.ts'
+import { changeAccess } from '../plugins/access.ts'
 import { WEB_SEARCH } from '../plugins/web/plugin.ts'
 import { SERVICES, type SearchChoice } from '../plugins/web/service.ts'
 import { BOUNDS, limitValues, settingsPages } from '../views/settings.ts'
@@ -43,14 +42,14 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
 
   app.post('/api/projects', async (req): Promise<NewProjectAnswer> => {
     const { requestId, name, goal } = NewProject.parse(req.body)
-    return once(store, requestId, ['new-project', name, goal], () => ({ projectId: makeProject(store, name, goal) }))
+    return once(store, requestId, req.person, ['new-project', name, goal], () => ({ projectId: makeProject(store, name, goal) }))
   })
 
   app.get('/api/keys', async () => show.keys())
   app.post('/api/keys/:name', async (req): Promise<SaveKeyAnswer> => {
     const { name } = Name.parse(req.params)
     const { requestId, key } = SaveKey.parse(req.body)
-    return once(store, requestId, ['save-key', name, key], () => {
+    return once(store, requestId, req.person, ['save-key', name, key], () => {
       keys.save(name, key)
       return { saved: true as const }
     })
@@ -59,12 +58,12 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
     const { name } = Name.parse(req.params)
     const { requestId } = Only.parse(req.body)
     const what = ['test-key', name]
-    return seenRequest<{ result: TestKeyAnswer['result'] }>(store, requestId, what) ?? once(store, requestId, what, await keys.test(name))
+    return seenRequest<{ result: TestKeyAnswer['result'] }>(store, requestId, what) ?? once(store, requestId, req.person, what, await keys.test(name))
   })
   app.post('/api/keys/:name/remove', async (req): Promise<RemoveKeyAnswer> => {
     const { name } = Name.parse(req.params)
     const { requestId } = Only.parse(req.body)
-    return once(store, requestId, ['remove-key', name], () => ({ removed: keys.remove(name) }))
+    return once(store, requestId, req.person, ['remove-key', name], () => ({ removed: keys.remove(name) }))
   })
 
   app.get('/api/models', async () => show.models())
@@ -72,7 +71,7 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
   app.get('/api/limits', async () => show.limits())
   app.post('/api/limits', async (req): Promise<ChangeLimitsAnswer> => {
     const { requestId, limits: l } = ChangeLimits.parse(req.body)
-    return once(store, requestId, ['limits', JSON.stringify(l)], () => {
+    return once(store, requestId, req.person, ['limits', JSON.stringify(l)], () => {
       const change = { runMs: l.taskMs, runTokens: l.taskTokens, runMicros: l.taskMicros, dayMicros: l.dayMicros, atOnce: l.atOnce, timeZone: l.timeZone }
       saveLimits(store, Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) as Partial<Limits>)
       return { limits: limitValues(getLimits(store)) }
@@ -88,7 +87,7 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
   app.post('/api/plugins/:id/service', async (req): Promise<ChangeServiceAnswer> => {
     mustSearch(req.params)
     const { requestId, service, address } = Service.parse(req.body)
-    return once(store, requestId, ['search-service', service, address ?? ''], () => {
+    return once(store, requestId, req.person, ['search-service', service, address ?? ''], () => {
       search.save(service, address)
       return { service, address: search.address() }
     })
@@ -97,15 +96,13 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
     mustSearch(req.params)
     const { requestId } = Only.parse(req.body)
     const what = ['test-search-service']
-    return seenRequest<Omit<TestServiceAnswer, 'asOf'>>(store, requestId, what) ?? once(store, requestId, what, await search.test())
+    return seenRequest<Omit<TestServiceAnswer, 'asOf'>>(store, requestId, what) ?? once(store, requestId, req.person, what, await search.test())
   })
   app.post('/api/plugins/:id/access', async (req): Promise<PluginAccessAnswer> => {
     const { id: plugin } = z.object({ id }).parse(req.params)
     const { requestId, agentId, allowed } = Access.parse(req.body)
-    return once(store, requestId, ['plugin-access', plugin, agentId, String(allowed)], () => {
-      if (!engine.plugins.some(p => p.id === plugin)) throw new OwnerError('not_found', 'There is no such plugin.')
-      if (!mayGetPlugins(store).some(a => a.id === agentId)) throw new OwnerError('not_found', 'There is no such agent.')
-      setAccess(store, plugin, agentId, allowed)
+    return once(store, requestId, req.person, ['plugin-access', plugin, agentId, String(allowed)], () => {
+      changeAccess(store, engine.plugins, plugin, agentId, allowed)
       return { allowed }
     })
   })

@@ -27,11 +27,14 @@ async function settle(page: Page, s: Stranger): Promise<void> {
 /** What can be pressed fills the whole page, so that a press in the middle of the frame meets it. */
 const large = '<style>#go{position:fixed;inset:0;width:100%;height:100%;opacity:.1}</style>'
 async function press(page: Page, asks: () => number): Promise<void> {
-  const box = (await page.locator('[data-direction=A] iframe').boundingBox())!
   const before = asks()
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  // It was really pressed: it has the focus now, or the frame tried to leave and its page was loaded again.
-  await expect.poll(async () => asks() > before || await frameOf(page, 'A').locator('#go:focus').count() === 1).toBe(true)
+  // On a busy computer the browser can lose a press that comes just after the frame was loaded, so it is pressed until it counts.
+  await expect(async () => {
+    const box = (await page.locator('[data-direction=A] iframe').boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    // It was really pressed: it has the focus now, or the frame tried to leave and its page was loaded again.
+    await expect.poll(async () => asks() > before || await frameOf(page, 'A').locator('#go:focus').count() === 1, { timeout: 3000 }).toBe(true)
+  }).toPass({ timeout: 30_000 })
 }
 
 test('a hostile page in the place of a direction does nothing to the app', async ({ page, site, outside, stranger }) => {

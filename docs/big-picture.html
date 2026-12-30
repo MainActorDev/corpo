@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Corpo: the big picture</title><style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#16161a;--mut:#5c5c66;--line:#77777f;--rule:#d9d9de;--inset:#f7f7f9;--main:#1650e0;--tint:#eef3fe;--ask:#8f5203;--askbg:#fdf6ea}
+@media(prefers-color-scheme:dark){:root{--bg:#101012;--ink:#e9e9ec;--mut:#a9a9b2;--line:#8a8a94;--rule:#36363c;--inset:#18181b;--main:#6fabf8;--tint:#131d2c;--ask:#f0b942;--askbg:#231c0e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:32px 24px 64px;container-type:inline-size}
+h1{font-size:30px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
+h2{font-size:21px;line-height:1.3;margin:52px 0 4px}
+h3,h4,p,ul,ol,dl,dd,figure{margin:0}
+.lede,.note{color:var(--mut);max-width:72ch}.note{margin-bottom:16px}
+figure{padding:0}figcaption{margin-top:12px;color:var(--mut);font-size:14px}
+.box{border:1.5px solid var(--line);border-radius:6px;background:var(--bg);padding:12px 14px}
+.box h4{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;font-size:15px;line-height:1.35}
+.box p{margin-top:4px;color:var(--mut);font-size:14px;line-height:1.45}
+.plan{border-style:dashed}
+.solo{max-width:440px;margin:0 auto}
+.you{border-color:var(--ask);background:var(--askbg)}
+.main{border-color:var(--main);background:var(--tint)}
+.tag{flex:none;border:1px dashed var(--line);border-radius:3px;padding:0 6px;color:var(--mut);font-size:12px;font-weight:500;line-height:18px;white-space:nowrap}
+.tag.now{border:1px solid var(--main);color:var(--main)}
+.zone{border:1px solid var(--rule);border-radius:8px;background:var(--inset);padding:14px}
+.zone h3{margin-bottom:10px;font-size:14px;color:var(--mut)}.zone small{font-weight:400;font-size:13px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.people{padding:0;margin-top:8px;list-style:none}
+.people li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;padding:5px 0;border-top:1px solid var(--rule);font-size:14px;line-height:1.4}
+.link{position:relative;height:44px;width:0;margin:0 auto;border-left:2px solid var(--line)}
+.link::after,.link.both::before{content:"";position:absolute;left:-6px;border:5px solid transparent}
+.link::after{bottom:-1px;border-top:8px solid var(--line);border-bottom:0}
+.link.both::before{top:-1px;border-bottom:8px solid var(--line);border-top:0}
+.link span{position:absolute;left:14px;top:50%;transform:translateY(-50%);white-space:nowrap;color:var(--mut);font-size:13px}
+.flow,.road{display:grid;gap:26px;padding:0;list-style:none}
+.flow{grid-template-columns:repeat(7,minmax(0,1fr))}.road{grid-template-columns:repeat(5,minmax(0,1fr))}
+.flow li,.road li{position:relative}
+.flow li{border:1.5px solid var(--main);border-radius:6px;padding:10px 12px;font-size:14px;line-height:1.4}
+.flow li.you{border-color:var(--ask)}.flow li.guard{border-color:var(--line)}
+.flow b,.flow span{display:block}.flow span{color:var(--mut)}
+.flow li+li::before,.road li+li::before{content:"";position:absolute;left:-22px;top:50%;width:11px;border-top:2px solid var(--line)}
+.flow li+li::after,.road li+li::after{content:"";position:absolute;left:-12px;top:calc(50% - 4px);border:5px solid transparent;border-left:8px solid var(--line);border-right:0}
+.road a{display:flex;flex-direction:column;height:100%;border:1.5px solid var(--line);border-radius:6px;padding:14px;color:inherit;text-decoration:none}
+.road a:hover{border-color:var(--main)}a:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+.road li:first-child a{border-color:var(--main);background:var(--tint)}
+i{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--main);color:var(--bg);font-style:normal;font-weight:700;font-size:13px}
+.road b{margin-top:8px;font-size:16px}.road span{color:var(--mut);font-size:14px;line-height:1.4}
+.road em{margin-top:auto;padding-top:12px;font-style:normal;font-size:14px;line-height:1.4}.road small{display:block;color:var(--mut);font-size:12px}
+.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.parts{margin-top:20px}.parts ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin:0;padding:0;list-style:none}
+.parts li{display:grid;grid-template-columns:92px 1fr;gap:12px;margin:0;padding:9px 0;border-top:1px solid var(--rule);font-size:14px;line-height:1.45}.parts li span{color:var(--mut)}
+.sub{margin:32px 0 4px;font-size:17px}td:first-child{font-weight:600}
+.step{margin-top:20px;border-top:1px solid var(--rule);padding-top:20px;scroll-margin-top:12px}
+.step h3{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:18px}
+.step h4{font-size:14px;color:var(--mut)}
+.cols{display:grid;gap:16px 32px;grid-template-columns:1.25fr 1fr}
+ul{padding-left:18px}li{margin-top:5px}.people li,.flow li,.road li{margin-top:0}
+dl{display:grid;grid-template-columns:128px 1fr;gap:8px 16px;margin-top:16px}dt{color:var(--mut);font-weight:600;font-size:14px;line-height:24px}dd{max-width:78ch}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 16px 9px 0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}th{color:var(--mut);font-size:14px}
+@container(max-width:900px){.parts ol{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.flow,.flow.four,.road{grid-template-columns:minmax(0,1fr);max-width:520px;margin:0 auto}
+.flow li+li::before,.road li+li::before{left:50%;top:-23px;width:0;height:13px;border-top:0;border-left:2px solid var(--line)}
+.flow li+li::after,.road li+li::after{left:calc(50% - 4px);top:-11px;border:5px solid transparent;border-top:8px solid var(--line);border-bottom:0}
+.flow li{display:flex;flex-wrap:wrap;gap:0 10px}.cols{grid-template-columns:1fr}}
+@container(max-width:480px){.grid{grid-template-columns:minmax(0,1fr)}.parts li{grid-template-columns:1fr;gap:0}table{min-width:520px}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:10px}h1{font-size:26px}}
+@media print{main{max-width:none}.step,.box{break-inside:avoid}}
+
+.ten{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.ten .box h4{display:block}.ten small{display:block;margin-top:8px;color:var(--mut);font-size:12.5px;line-height:1.4}.ten small b{font-weight:600}
+.starts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.starts .box{padding:9px 12px;font-weight:600;font-size:14px;text-align:center}
+.flow.five{grid-template-columns:repeat(5,minmax(0,1fr))}.flow.five em{display:block;margin-top:6px;font-style:normal;font-size:13px;color:var(--ink)}
+.bars{display:grid;grid-template-columns:auto 1fr auto;gap:7px 14px;align-items:center;font-size:14px}.bars span:nth-child(3n+2){display:block;height:12px;border-radius:2px;background:var(--inset);border:1px solid var(--rule)}.bars i{display:block;width:auto;height:100%;border-radius:1px;background:var(--main)}.bars span:nth-child(3n){font-variant-numeric:tabular-nums;color:var(--mut)}
+.steps{margin:0;padding:0;list-style:none;border-top:1px solid var(--rule)}.steps li{display:grid;grid-template-columns:24px 150px 1.3fr 1fr;gap:16px;margin:0;padding:12px 0;border-bottom:1px solid var(--rule);font-size:15px;line-height:1.45}.steps span{color:var(--mut)}.steps small{display:block;color:var(--mut);font-size:12.5px}
+.box-list{display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:0;list-style:none}.box-list li{margin:0;padding:6px 12px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg);font-size:14px}
+.ask{border:1.5px solid var(--ask);background:var(--askbg);border-radius:6px;padding:16px 18px}.ask p+p{margin-top:8px}
+@container(max-width:900px){.ten{grid-template-columns:repeat(2,minmax(0,1fr))}.starts{grid-template-columns:repeat(2,minmax(0,1fr))}.flow.five{grid-template-columns:minmax(0,1fr);max-width:520px;margin:0 auto}.flow.five li{display:block}.steps li{grid-template-columns:24px 1fr;gap:4px 14px}.steps li>*:nth-child(n+3){grid-column:2}}
+@container(max-width:480px){.ten{grid-template-columns:minmax(0,1fr)}}
+.push{grid-template-columns:220px 1fr}@container(max-width:700px){.push{grid-template-columns:1fr;gap:0}.push dd{margin-bottom:12px}}</style></head><body><main>
+<h1>Corpo: the big picture</h1>
+<p class="lede">A place you own, organised like a company, where work goes on while you are away, and only decisions reach you. This is a brainstorm from 30 December 2026. The order of work is approved. Each step still gets its own plan first.</p>
+
+<h2>The whole company</h2>
+<p class="note">Ten parts. A solid box already has something that works. A dashed box is new.</p>
+<figure id="parts"><div class="zone"><h3>Four things can start work</h3><div class="starts"><div class="box you">You</div><div class="box plan">The clock</div><div class="box plan">An event, such as a new issue</div><div class="box">A handoff from an agent</div></div></div>
+<div class="link" aria-hidden="true"><span>then all runs alike</span></div>
+<div class="zone"><div class="ten"><div class="box "><h4>People</h4><p>Departments, agents, skills, and a model with a backup for each agent.</p><small><b>Today:</b> Four agents. A model can be chosen for each one</small></div><div class="box "><h4>Project rooms</h4><p>Chat, threads, board, files and decisions. Some rooms have a goal and end. Others go on, such as News.</p><small><b>Today:</b> Chat, threads, files, picks</small></div><div class="box plan"><h4>Knowledge</h4><p>What the company knows, and what each project knows.</p><small><b>Today:</b> Missing</small></div><div class="box "><h4>Facilities</h4><p>Plugins, and your own marketplace to get them from.</p><small><b>Today:</b> One plugin, web search</small></div><div class="box plan"><h4>Workshop</h4><p>A closed-off place to run programs and write code.</p><small><b>Today:</b> Missing</small></div><div class="box plan"><h4>Clock</h4><p>Schedules, and events such as a new GitHub issue.</p><small><b>Today:</b> Missing</small></div><div class="box plan"><h4>Procedures</h4><p>Saved ways of working, with your approval points.</p><small><b>Today:</b> Missing</small></div><div class="box "><h4>Control</h4><p>Limits, rights, approvals, one Needs you list, and a full history.</p><small><b>Today:</b> Limits, Needs you, crash recovery</small></div><div class="box plan"><h4>Quality</h4><p>Reviews by a second agent, your ratings, and try-outs before a change.</p><small><b>Today:</b> Missing</small></div><div class="box "><h4>Reach</h4><p>Server, phone, messages, backup, and a door for other tools.</p><small><b>Today:</b> Works on this Mac only</small></div></div></div></figure>
+
+<h2>A plugin is a box, and it can bring more than tools</h2>
+<p class="note">Every box follows one open standard, so all of them are installed, set up and controlled in the same way. A box can bring:</p>
+<ul class="box-list" id="box"><li>Tools</li><li>Skills</li><li>Ready-made agents or a whole department</li><li>A schedule, switched off until you allow it</li><li>A procedure</li><li>A display</li><li>A settings form</li></ul>
+<p class="note" style="margin-top:14px">Rights, approvals, limits, keys, the clock and the history always stay in Corpo. No plugin can bring or change them.</p>
+
+<h2>Your example: the morning brief</h2>
+<p class="note">It is a good first job. It is small, you would use it every day, and it tests plugins, clock and display together.</p>
+<figure id="brief"><ol class="flow five"><li class=""><b>06:00</b><em>The clock starts it</em><span>Your time zone. If the Mac sleeps, it runs once when it wakes up, and says that it is late.</span></li><li class=""><b>Gather</b><em>An agent reads your sources</em><span>Feeds, sites and web search. A source that fails is named and never hidden.</span></li><li class=""><b>Compare</b><em>It checks what you already saw</em><span>The memory of this room stops the same story from coming back.</span></li><li class=""><b>Write</b><em>A short brief with links</em><span>In the language and length that you set. On a day with little news it is short.</span></li><li class="you"><b>Deliver</b><em>On Home, and a message to your phone</em><span>With &quot;more like this&quot; and &quot;less of this&quot;, which change the next brief.</span></li></ol>
+<figcaption>It also showed a gap: today every project ends. News never ends. So Corpo needs ongoing rooms too.</figcaption></figure>
+
+<h2>A model for each agent, and combos</h2>
+<p class="note">You can already choose a model for each agent, under Settings, AI models. New are combos:</p>
+<div class="scroll"><table><thead><tr><th>Combo</th><th>What it does</th><th>My advice</th></tr></thead><tbody><tr><td>Backup</td><td>Try the first model. If it is down or out of credit, use the next one.</td><td>First. With a second account behind it, it could have avoided your 7 credit stops</td></tr><tr><td>Right one for the job</td><td>A question with a picture goes to a model that can see.</td><td>First, together with Backup</td></tr><tr><td>Panel</td><td>Several models answer, and a judge writes one answer.</td><td>Later, for important decisions only. It costs several times more</td></tr><tr><td>Taking turns</td><td>Spread the calls over several accounts.</td><td>No. It saves nothing for one owner, and provider terms can forbid it</td></tr></tbody></table></div>
+<p class="note" style="margin-top:12px">The thread always shows which model answered. Corpo asks before it moves to a more expensive one.</p>
+
+<h2>Knowledge for each project</h2>
+<p class="note">Plus a small one for the whole company: who you are, your style and your rules. A project never reads the knowledge of another project.</p>
+<div class="scroll"><table><thead><tr><th>Where it comes from</th><th>Examples</th><th>When agents use it</th></tr></thead><tbody><tr><td>You add</td><td>Notes, files, links, rules and examples.</td><td>Used at once</td></tr><tr><td>Accepted work</td><td>A brief you approved, a direction you picked.</td><td>Used at once, with its version</td></tr><tr><td>Agents suggest</td><td>At most three facts after a task, with their source.</td><td>Used only after you accept them</td></tr></tbody></table></div>
+
+<h2>Your own marketplace</h2>
+<p class="note">It holds whole boxes. So you can also get a ready-made agent, or a whole department.</p>
+<div class="scroll"><table><thead><tr><th>Stage</th><th>What it is</th><th>When</th></tr></thead><tbody><tr><td>1. Your shelf</td><td>A private catalogue that you own. Corpo lists it, checks it and installs a fixed version.</td><td>With the first plugins</td></tr><tr><td>2. Your factory</td><td>Publish, automatic checks, your signature, updates that show new rights, and a recall button.</td><td>When there are about five plugins</td></tr><tr><td>3. Open doors</td><td>Other people send plugins in. Needs review, waiting time, reports, licences and legal terms.</td><td>Only if Corpo becomes a product</td></tr></tbody></table></div>
+
+<h2>What different work needs</h2>
+<p class="note">I compared 14 kinds of work, from the morning brief to penetration testing. The number says how many of them need each part. It is my judgement, so please correct it.</p>
+<div class="bars" id="bars"><span>Skills</span><span><i style="width:93%"></i></span><span>13</span><span>Knowledge</span><span><i style="width:86%"></i></span><span>12</span><span>Own display</span><span><i style="width:79%"></i></span><span>11</span><span>Results beyond text</span><span><i style="width:71%"></i></span><span>10</span><span>Backup model</span><span><i style="width:64%"></i></span><span>9</span><span>Connected plugin</span><span><i style="width:64%"></i></span><span>9</span><span>Procedure</span><span><i style="width:57%"></i></span><span>8</span><span>Approval for outside changes</span><span><i style="width:50%"></i></span><span>7</span><span>Long jobs</span><span><i style="width:50%"></i></span><span>7</span><span>Phone notice</span><span><i style="width:50%"></i></span><span>7</span><span>Workshop</span><span><i style="width:50%"></i></span><span>7</span><span>Schedule or event</span><span><i style="width:36%"></i></span><span>5</span><span>Helper on your Mac</span><span><i style="width:7%"></i></span><span>1</span></div>
+
+<h2>The order of work</h2>
+<p class="note">Every step ends with real work that you use. The next step waits for it.</p>
+<ol class="steps" id="steps"><li><i>1</i><b>Agents and skills</b><span>Agents page, skills, a model and a backup for each agent. The screens are already approved.</span><div><small>Proof</small>A Copywriter with two skills finishes real work, also when the first model is down</div></li><li><i>2</i><b>Morning brief</b><span>The plugin standard, your shelf, the clock and one display, as small as this one job needs.</span><div><small>Proof</small>Seven useful briefs in a row</div></li><li><i>3</i><b>Knowledge</b><span>Knowledge for each project, and a small one for the company.</span><div><small>Proof</small>A second project starts without you explaining things again</div></li><li><i>4</i><b>Server and phone</b><span>Runs without the Mac, with backups and messages.</span><div><small>Proof</small>The brief arrives while the Mac is off</div></li><li><i>5</i><b>Workshop</b><span>Closed-off code space and an agent that builds.</span><div><small>Proof</small>Your landing page arrives as a pull request</div></li><li><i>6</i><b>Procedures</b><span>Saved processes, a second pair of eyes, GitHub with approvals.</span><div><small>Proof</small>Three real changes to Corpo go through Corpo</div></li><li><i>7</i><b>Your marketplace</b><span>Publish, sign, update and recall. Testing, content, motion and CI/CD plugins.</span><div><small>Proof</small>A new kind of work is added without changing Corpo</div></li><li><i>8</i><b>The big move</b><span>iOS app work, videos, and the rest of your Hermes work, one process at a time.</span><div><small>Proof</small>Hermes is no longer needed for a process that moved</div></li></ol>
+
+<h2>Your second round of ideas</h2>
+<p class="note">Stored, not planned yet. "Today" was checked in the code.</p>
+<div class="scroll"><table><thead><tr><th>Idea</th><th>Today</th><th>My proposal</th><th>When</th></tr></thead><tbody><tr><td>Speed with many projects and agents</td><td>Several agents already run at once, under one shared limit. The queue is first come, first served, so one busy project can hold up the others.</td><td>Fair turns between projects, a limit for each project and AI account, and a load test with a fixed target.</td><td>Measure at Morning brief, before the server step</td></tr><tr><td>Agents that talk to each other</td><td>Agents in the same step work side by side but cannot ask each other anything. Only the Coordinator passes work on.</td><td>An agent can ask a colleague one clear question. You see it in the thread, it counts toward the task limit, the number of questions is capped, and two agents can never wait for each other.</td><td>With Procedures, or earlier if real work needs it</td></tr><tr><td>More people: invite, approval, roles</td><td>Corpo has exactly one account. The database allows no second one.</td><td>An invite link that expires and works once, then your approval. Roles for the company and for each project. An agent never gets more rights than the person who gave it the work.</td><td>Record who did what from People on. Invites after the server step</td></tr><tr><td>Phone apps</td><td>The web app works on phones. Sign-in uses a browser cookie, and live updates stop when the app is closed.</td><td>One versioned API for web and phone, a sign-in for each device that you can revoke, push notices without private text, and safe repeats on a bad connection.</td><td>API with the server step, apps after it</td></tr><tr><td>Isolated projects</td><td>No agent can run programs yet, so nothing is isolated yet.</td><td>You choose it when you create a project. Two kinds: no internet, for unknown files; or only approved targets, for penetration testing. No company keys or knowledge inside, results leave only after a check, and everything can be wiped.</td><td>With the Workshop</td></tr></tbody></table></div>
+
+<h2>More ideas</h2>
+<p class="note">You did not ask for these. Tell me which ones you like, and which ones to drop.</p>
+<div class="scroll"><table><thead><tr><th>Idea</th><th>What it is</th><th>When</th></tr></thead><tbody><tr><td>While you were away</td><td>One short summary on Home: finished, stuck, spent, and what needs you.</td><td>Soon</td></tr><tr><td>Corrections that stick</td><td>When you say &quot;not like this&quot;, Corpo offers to save it as knowledge or as a change to a skill.</td><td>Soon</td></tr><tr><td>Quick drop</td><td>Send an idea, link or photo from your phone. It lands in the right project.</td><td>With the phone</td></tr><tr><td>A door for other tools</td><td>Hermes or Claude Code can give work to Corpo, and get results back. This makes the move easier.</td><td>Before the big move</td></tr><tr><td>Outside contractors</td><td>Claude Code or Codex works for a department, inside your limits.</td><td>To compare in the workshop step</td></tr><tr><td>Try-outs</td><td>Give the same task to two versions of an agent, or two models, and compare the results and cost.</td><td>After People</td></tr><tr><td>Report card</td><td>For each agent: cost, rework, stops and your ratings.</td><td>After People</td></tr><tr><td>Budgets</td><td>For each project and month, with a forecast before you switch on a schedule.</td><td>With the clock</td></tr><tr><td>Meetings</td><td>Three agents discuss one question for a limited time, and write one conclusion.</td><td>Later</td></tr><tr><td>Project templates</td><td>Start &quot;new website&quot; or &quot;video series&quot; with the team, knowledge and procedures already there.</td><td>After Procedures</td></tr><tr><td>Shared shelf of materials</td><td>Logos, fonts, pictures and music, each with its licence.</td><td>With content work</td></tr><tr><td>Quiet hours and one stop button</td><td>No messages at night, and one button that pauses the whole company.</td><td>With the clock</td></tr></tbody></table></div>
+
+<h2>Where I push back</h2>
+<dl class="push"><dt>This is several products in one</dt><dd>A platform, a marketplace, an automation tool and a knowledge tool. Building each one fully before using it would repeat what went wrong so far: a strong engine and little finished work. So every step ends with a real job that you use.</dd><dt>More agents do not mean better work</dt><dd>The research from 28 December found that job titles alone do not improve results. Clear ownership, a fresh reviewer and a real test of &quot;done&quot; do. So a department is a bundle of skills, knowledge, rights and budget, and not extra managers.</dd><dt>A marketplace is mostly a safety job</dt><dd>In 2025, 91% of new security holes around WordPress were in plugins. A 2026 check by Snyk found critical problems in 13.4% of public agent skills. Both companies sell protection, but the pattern is clear. Your shelf stays private until the checks are proven.</dd><dt>Knowledge can rot</dt><dd>If agents save whatever they believe, one mistake spreads to every later task. So their facts wait for you, and every fact has a source and a date.</dd><dt>Schedules spend money while you sleep</dt><dd>Each one has its own limit, never overlaps with itself, and pauses after three failures in a row.</dd><dt>Your AI account</dt><dd>The rules of the z.ai Coding Plan do not allow use from your own app without a written agreement. You know this and chose it. Schedules make the use regular and unattended, so a pay-as-you-go account should at least be the backup.</dd></dl>
+
+<h2>What comes next</h2>
+<div class="ask"><p><b>The plan for step 1, agents and skills.</b></p><p>Nothing is built before that plan is approved. Decided on 30 December: Corpo is one shared space, with people you invite. The company is only a way to organise it.</p></div>
+</main></body></html>

@@ -115,7 +115,7 @@ export async function runTrial({ dir, model: { p, m, key }, tavily, search, prin
       if (t.files) putFiles(engine, dir, projectId, agent('product-manager'), t.files)
       const before = store.get<{ n: number }>('select coalesce(max(rowid),0) n from task')!.n
       const from = Date.now()
-      if (t.to === 'chat') engine.owner.postToProject(`trial-chat-${i}`, projectId, t.text)
+      if (t.to === 'chat') engine.owner(null).postToProject(`trial-chat-${i}`, projectId, t.text)
       else engine.createTasks(projectId, [{ key: 'a', agentId: agent(t.to), title: t.name, instructions: t.text }])
       if (i === 0) engine.start()
 

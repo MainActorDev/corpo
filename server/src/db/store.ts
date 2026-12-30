@@ -29,6 +29,7 @@ export class Store {
   #pending: EngineEvent[] = []
   #outbox: EngineEvent[] = []
   #sending = false
+  #by: string | null = null
   #statements = new Map<string, Database.Statement>()
 
   constructor(db: Db, now: () => number) {
@@ -55,16 +56,23 @@ export class Store {
     if (!this.db.inTransaction) throw new Error('This change needs a transaction: call it inside write().')
   }
 
-  /** Everything in fn is saved, or nothing. Listeners run right after the commit, before this returns. */
-  write<T>(fn: () => T): T {
+  /** The person whose change is being saved now. Empty for what Corpo does itself. */
+  get by(): string | null { return this.#by }
+
+  /**
+   * Everything in fn is saved, or nothing. Listeners run right after the commit, before this returns. `by` is the person who
+   * asked for the change: every event of this transaction carries it, and nothing that a listener does after it.
+   */
+  write<T>(fn: () => T, by: string | null = null): T {
     if (this.db.inTransaction) throw new Error('write() must not be nested.')
     let out: T
+    this.#by = by
     try {
       out = this.db.transaction(fn).immediate()
     } catch (e) {
       this.#pending = []
       throw e
-    }
+    } finally { this.#by = null }
     this.#outbox.push(...this.#pending)
     this.#pending = []
     this.#send()
@@ -99,8 +107,8 @@ export class Store {
     const at = this.now()
     const projectId = ref.projectId ?? (ref.taskId ? this.get<{ p: string }>('select project_id p from task where id=?', ref.taskId)?.p : undefined) ?? null
     const row = { at, type, projectId, taskId: ref.taskId ?? null, runId: ref.runId ?? null, data }
-    const { lastInsertRowid } = this.#prepare('insert into event(at,type,project_id,task_id,run_id,data) values(?,?,?,?,?,?)')
-      .run(at, type, projectId, row.taskId, row.runId, JSON.stringify(data))
+    const { lastInsertRowid } = this.#prepare('insert into event(at,type,project_id,task_id,run_id,data,person_id) values(?,?,?,?,?,?,?)')
+      .run(at, type, projectId, row.taskId, row.runId, JSON.stringify(data), this.#by)
     this.#pending.push({ id: Number(lastInsertRowid), ...row })
   }
 

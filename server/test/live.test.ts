@@ -300,7 +300,7 @@ describe('a page that follows live updates', () => {
     ])
     const page = new Page(s.port, b)
     const threads = Object.values(t).map(x => `/api/threads/${x.threadId}`)
-    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', ...threads]
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/agents', `/api/agents/${agentId}`, ...threads]
     // Work already goes on while the page loads, one answer after the other.
     s.engine.start()
     for (const url of urls) await page.load(url)
@@ -311,7 +311,8 @@ describe('a page that follows live updates', () => {
       for (const url of urls) {
         const { asOf: _fresh, ...fresh } = (await b.get(url)).json()
         const { asOf: _kept, ...kept } = page.answers.get(url)!
-        expect(kept, `${when}: ${url}`).toEqual(fresh)
+        // The clock of the server is read with the page only.
+        expect({ ...kept, day: null }, `${when}: ${url}`).toEqual({ ...fresh, day: null })
       }
     }
 
@@ -354,7 +355,7 @@ describe('a page that follows live updates', () => {
     const b = await c.owner()
     const { projectId } = (await b.post('/api/projects', { requestId: 'request-1', name: 'p', goal: 'g' })).json()
     const page = new Page(port, b)
-    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins']
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins', '/api/agents', ...[c.coordinator, c.researcher, c.manager].map(id => `/api/agents/${id}`)]
     c.engine.start()
     for (const url of urls) await page.load(url)
     page.connect()
@@ -363,8 +364,8 @@ describe('a page that follows live updates', () => {
       for (const url of urls) {
         const { asOf: _fresh, ...fresh } = (await b.get(url)).json()
         const { asOf: _kept, ...kept } = page.answers.get(url)!
-        // When a key was last used is read with the page only.
-        const plain = (x: object) => JSON.parse(JSON.stringify(x, (k, v: unknown) => k === 'lastUsedAt' || k === 'keyUsedAt' ? null : v)) as unknown
+        // When a key was last used, and the clock of the server, are read with the page only.
+        const plain = (x: object) => JSON.parse(JSON.stringify(x, (k, v: unknown) => k === 'lastUsedAt' || k === 'keyUsedAt' || (k === 'day' && typeof v === 'object') ? null : v)) as unknown
         expect(plain(kept), `${when}: ${url}`).toEqual(plain(fresh))
       }
     }
@@ -388,6 +389,9 @@ describe('a page that follows live updates', () => {
       ['/api/models', { providerId: c.first().provider, model: { ...PLAIN, price: null } }], ['/api/models/choose', { agentId: researcher, modelId: 'the second' }], ['/api/keys/tavily/remove', {}], ['/api/limits', { limits: { atOnce: 2, timeZone: 'Asia/Jakarta' } }],
       ['/api/plugins/web-search/access', { agentId: researcher, allowed: false }],
       ['/api/plugins/web-search/service', { service: 'searxng', address: 'http://127.0.0.1:9' }], ['/api/plugins/web-search/service/test', {}],
+      ['/api/agents', { name: 'Copywriter', about: 'Writes.', prompt: 'Write.', department: 'Marketing', modelId: null, plugins: ['web-search'], limits: { ms: null, tokens: null, micros: null } }],
+      [`/api/agents/${researcher}`, { basedOn: 1, name: 'Analyst', about: 'Finds.', prompt: 'Find.', department: '', maxOutputTokens: 5000, limits: { ms: 60_000, tokens: null, micros: null } }],
+      [`/api/agents/${researcher}/restore`, { basedOn: 2, version: 1 }], [`/api/agents/${researcher}/pause`, { paused: true }],
     ] as const) {
       const second = 'modelId' in body ? { modelId: c.models.models()[1]!.id } : {}
       expect((await b.post(url, { requestId: `request-${url.replace(/\W/g, '-')}`, ...body, ...second })).statusCode).toBe(200)

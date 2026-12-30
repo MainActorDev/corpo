@@ -107,3 +107,10 @@ export const testResults: Record<ModelTestResult, { status: State, word: string,
 /** An amount as it may be shown. Without a price there is no amount, and never a zero that looks like one. */
 export const amount = (micros: number, measured: Measured, write: (n: number) => string): string =>
   measured === 'none' || measured === 'some' && micros === 0 ? 'not measured' : measured === 'some' ? `${write(micros)} and more` : write(micros)
+
+/** The saved models to choose from for one agent. The first one is no choice of its own. */
+export function modelOptions(a: ModelsAnswer): [id: string, name: string][] {
+  const many = a.providers.length > 1
+  const name = (m: ModelInfo) => many ? `${m.name}, ${a.providers.find(p => p.id === m.providerId)?.name}` : m.name
+  return [['', `The same as everyone (${a.models.find(m => m.id === a.defaultModel)?.name ?? 'none'})`], ...a.models.map((m): [string, string] => [m.id, name(m)])]
+}

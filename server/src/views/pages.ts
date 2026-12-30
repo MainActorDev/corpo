@@ -6,6 +6,7 @@ import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
 import { resultFiles } from '../engine/results.ts'
 import { getTask } from '../engine/state.ts'
+import { mustAgent } from '../engine/agents.ts'
 import { decisionOf } from './design.ts'
 import { lineOf, stepsOf } from './steps.ts'
 import { agentOf as agentById, taskInfo as infoOfTask, type TaskRow } from './tasks.ts'
@@ -102,7 +103,10 @@ export function pages(engine: Engine) {
       return {
         project: { id: p.id, name: p.name },
         thread: { id: row.id, title: row.title, createdAt: row.created_at, isProjectChat: p.chat_thread_id === row.id },
-        task: task ? { ...taskInfo(task), instructions: task.instructions } : null,
+        task: task ? {
+          ...taskInfo(task), instructions: task.instructions, agentVersionNow: mustAgent(store, task.agent_id).version,
+          agentVersion: store.get<{ nr: number }>('select v.nr from task t join agent_version v on v.id=t.agent_version_id where t.id=?', task.id)?.nr ?? null,
+        } : null,
         inputs: task ? store.all<Row<InputInfo>>(
           `select v.id versionId, f.path, v.version, v.size, v.created_at createdAt, v.untrusted, i.from_task_id fromTaskId, t.thread_id fromThreadId, i.arrived_at arrivedAt
            from task_input i join file_version v on v.id=i.file_version_id join file f on f.id=v.file_id join task t on t.id=i.from_task_id

@@ -8,6 +8,8 @@ import { hashPassword } from './passwords.ts'
 
 const PURPOSE = 'account.authenticator'
 const BACKUP_CODES = 10
+/** The id of the one person there is. */
+export const OWNER = 'owner'
 
 export interface Account { name: string; password_hash: string; totp_key: string; last_step: number }
 
@@ -42,6 +44,7 @@ export async function saveAccount(store: Store, vault: Vault, a: { name: string;
        on conflict(id) do update set name=excluded.name, password_hash=excluded.password_hash, totp_key=excluded.totp_key,
          last_step=excluded.last_step, updated_at=excluded.updated_at`,
       a.name, hash, vault.seal(PURPOSE, a.key), a.usedStep, now, now)
+    store.run(`insert into person(id,name,role,created_at) values(?,?,'owner',?) on conflict(id) do update set name=excluded.name`, OWNER, a.name, now)
     store.run('delete from backup_code')
     for (const code of codes) store.run('insert into backup_code(hash) values(?)', sha256(cleanCode(code)))
     store.run('delete from session')

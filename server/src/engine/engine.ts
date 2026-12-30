@@ -5,9 +5,10 @@ import { folderCamera, type PageCamera } from '../camera.ts'
 import { openFileStore, type FileStore } from '../files.ts'
 import type { ModelAnswer } from '../models/connect.ts'
 import type { Plugin } from '../plugins/plugin.ts'
+import { makeAgent, type NewAgent } from './agents.ts'
 import { getLimits, saveLimits, type Limits } from './limits.ts'
 import { CameraDesk } from './looks.ts'
-import { makeAgent, makeProject, type NewAgent } from './make.ts'
+import { makeProject } from './make.ts'
 import { ownerActions, savePost } from './owner.ts'
 import { closeQuestion, openQuestions, stopTask, type Question } from './questions.ts'
 import { recoverRuns } from './queue.ts'
@@ -129,8 +130,8 @@ export function openEngine(options: EngineOptions) {
     sendOwnerMessage: (threadId: string, text: string): 'agent' | 'thread' =>
       store.write(() => savePost(store, threadId, text)).delivery === 'waiting' ? 'agent' : 'thread',
 
-    /** The same actions for a browser: each has a request id and is done at most once. */
-    owner: ownerActions(store),
+    /** The same actions for a browser: each has a request id and is done at most once. `by` is the person who is signed in. */
+    owner: (by: string | null) => ownerActions(store, by),
 
     /** True only while this process really works on the run. */
     isLive: (runId: string): boolean =>

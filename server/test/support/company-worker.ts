@@ -31,9 +31,9 @@ c.engine.subscribe(e => {
   if (Object.entries(k.data ?? {}).some(([key, v]) => e.data[key] !== v)) return
   if (--left === 0) process.kill(process.pid, 'SIGKILL')
 })
-if (plan.post) c.engine.owner.postToProject('request-post', plan.post.project, plan.post.text)
+if (plan.post) c.engine.owner(null).postToProject('request-post', plan.post.project, plan.post.text)
 if (plan.answer) for (const q of c.engine.openQuestions()) c.engine.answerQuestion(q.id, plan.answer)
-if (plan.pick) for (const q of c.engine.openQuestions()) if (q.kind === 'decision') c.engine.owner.decide(`request-pick-${q.id}`, q.id, plan.pick, '')
+if (plan.pick) for (const q of c.engine.openQuestions()) if (q.kind === 'decision') c.engine.owner(null).decide(`request-pick-${q.id}`, q.id, plan.pick, '')
 c.engine.start()
 while (c.store.get(`select 1 from run where state in ('queued','working') union all select 1 from look where state='open'`)) await new Promise(r => setTimeout(r, 5))
 await c.close()
