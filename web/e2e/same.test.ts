@@ -55,7 +55,7 @@ async function restart(page: Page, site: Site, signal: 'SIGTERM' | 'SIGKILL'): P
 
 for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) {
   test.describe(name, () => {
-    test.use({ pace: 2, viewport })
+    test.use({ pace: 2, hold: 2, viewport })
     test('same as fresh after every cut of the whole story', async ({ page, site, browser }) => {
       test.setTimeout(240_000)
       await signIn(page, site)
@@ -71,6 +71,7 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       const steps = (await first.answer()).steps.length
       await page.context().setOffline(true)
       await expect(page.locator('[data-offline]')).toBeVisible()
+      site.go()
       await expect.poll(async () => (await first.answer()).steps.length).toBeGreaterThan(steps)
       await page.context().setOffline(false)
       await expect(page.locator('[data-offline]')).toHaveCount(0)
@@ -186,7 +187,7 @@ test('after a reset everything is loaded again, also when the numbers start lowe
 })
 
 test.describe(() => {
-  test.use({ pace: 3 })
+  test.use({ hold: 1 })
   test('a device with a wrong clock shows the right running time', async ({ page, site }) => {
     await page.addInitScript(() => { const real = Date.now; Date.now = () => real() + 3_600_000 })
     await signIn(page, site)

@@ -1,4 +1,5 @@
 // The same server as src/main.ts, with its own data folder, a scripted model and one project to watch.
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeFirstAgents } from '../src/agents/first.ts'
 import { readConfig } from '../src/config.ts'
@@ -30,7 +31,9 @@ function seed(engine: Engine): void {
 }
 
 const pace = Number(process.env.CORPO_DEMO_PACE || 1)
-const model = demoProvider(pace)
+/** Only for tests: while this file is there, no agent goes past the number of steps in it. */
+const holdFile = process.env.CORPO_DEMO_HOLD
+const model = demoProvider(pace, done => !!holdFile && existsSync(holdFile) && done >= Number(readFileSync(holdFile, 'utf8')))
 const { dataDir } = demoPaths()
 const keyFile = join(dataDir, 'master.key')
 stayHere()

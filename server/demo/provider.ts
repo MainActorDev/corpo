@@ -97,15 +97,20 @@ export function nextTurn(messages: readonly ProviderMessage[]): Turn {
 
 const tokensIn = (value: unknown): number => Math.ceil(JSON.stringify(value).length / 4)
 
-/** `pace` 1 waits 1 to 4 seconds before each answer; tests use less. */
-export function demoProvider(pace = 1): Provider {
+/** `pace` 1 waits 1 to 4 seconds before each answer; tests use less. A test can also hold an agent after so many steps, until it lets go. */
+export function demoProvider(pace = 1, isHeld: (stepsDone: number) => boolean = () => false): Provider {
   return {
     model: DEMO_MODEL,
     async complete(messages, _tools, { signal }) {
       const turn = nextTurn(messages)
       await new Promise<void>((resolve, reject) => {
         const stop = () => { clearTimeout(timer); reject(new Error('stopped')) }
-        const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve() }, turn.seconds * 1000 * pace)
+        const answer = () => {
+          if (isHeld(turnsDone(messages))) { timer = setTimeout(answer, 50); return }
+          signal?.removeEventListener('abort', stop)
+          resolve()
+        }
+        let timer = setTimeout(answer, turn.seconds * 1000 * pace)
         signal?.addEventListener('abort', stop, { once: true })
       })
       const id = `call_${messages.filter(m => m.role === 'assistant').length + 1}`

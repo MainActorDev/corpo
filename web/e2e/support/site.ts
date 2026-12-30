@@ -1,6 +1,6 @@
 // A real server on a folder of its own, that a test can stop and start again.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,10 +29,11 @@ export class Site {
   readonly #pace: number
   readonly #services: Services | undefined
 
-  constructor(port: number, { program = 'demo', pace = 0.15, account = true, services }: { program?: Program; pace?: number; account?: boolean; services?: Services | undefined } = {}) {
+  constructor(port: number, { program = 'demo', pace = 0.15, hold, account = true, services }: { program?: Program; pace?: number; hold?: number | undefined; account?: boolean; services?: Services | undefined } = {}) {
     this.#port = port
     this.#program = program
     this.#pace = pace
+    if (hold !== undefined) writeFileSync(this.#holdFile, String(hold))
     this.#services = services
     this.origin = `http://127.0.0.1:${port}`
     this.account = account ? JSON.parse(execFileSync(process.execPath, [join(HERE, 'account.ts'), this.dir], { encoding: 'utf8' })) as Account : null
@@ -40,13 +41,16 @@ export class Site {
 
   /** Where the pages of the Designer are. Far from the ports of the other test servers, so that none is taken twice. */
   get pagesPort(): number { return this.#port - 10_000 }
+  get #holdFile(): string { return join(this.dir, 'hold') }
+  /** Lets the agents of the demo go on after the option `hold`. */
+  go(): void { rmSync(this.#holdFile) }
   get pid(): number | undefined { return this.#child?.pid }
 
   async start(): Promise<void> {
     const child = spawn(process.execPath, ['--import', join(HERE, 'leash.ts'), PROGRAMS[this.#program]], {
       cwd: SERVER, stdio: ['pipe', 'pipe', 'pipe'],
       env: {
-        PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PORT: String(this.#port), CORPO_ORIGIN: this.origin, CORPO_PAGES_PORT: String(this.pagesPort), CORPO_DEMO_PACE: String(this.#pace),
+        PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PORT: String(this.#port), CORPO_ORIGIN: this.origin, CORPO_PAGES_PORT: String(this.pagesPort), CORPO_DEMO_PACE: String(this.#pace), CORPO_DEMO_HOLD: this.#holdFile,
         CORPO_DEMO_DIR: this.dir, CORPO_DATA_DIR: this.dir, CORPO_E2E_DIR: this.dir, CORPO_E2E_ZAI: this.#services?.zai, CORPO_E2E_OPENAI: this.#services?.openai, CORPO_E2E_ANTHROPIC: this.#services?.anthropic, CORPO_E2E_TAVILY: this.#services?.tavily, CORPO_E2E_SEARXNG: this.#services?.searxng,
       },
     })

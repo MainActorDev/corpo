@@ -28,10 +28,12 @@ export async function watchTrouble(context: BrowserContext, origin: string): Pro
   return t
 }
 
-interface Options { program: Program; pace: number; account: boolean; strict: boolean }
+interface Options { program: Program; pace: number; hold: number | undefined; account: boolean; strict: boolean }
 export const test = base.extend<Options & { outside: Outside | undefined; site: Site; trouble: Trouble }>({
   program: ['demo', { option: true }],
   pace: [0.15, { option: true }],
+  /** The agents of the demo stop after so many steps, until `site.go()`. For tests that need one at work: the browser may be slow. */
+  hold: [undefined, { option: true }],
   account: [true, { option: true }],
   /** Also fails on a request that failed. Off for tests that stop the server or type a wrong password. */
   strict: [false, { option: true }],
@@ -41,8 +43,8 @@ export const test = base.extend<Options & { outside: Outside | undefined; site: 
     await use(outside)
     await outside?.close()
   },
-  site: async ({ browser, program, pace, account, outside }, use, info) => {
-    const site = new Site(await freePort(info.parallelIndex), { program, pace, account, services: outside?.services })
+  site: async ({ browser, program, pace, hold, account, outside }, use, info) => {
+    const site = new Site(await freePort(info.parallelIndex), { program, pace, hold, account, services: outside?.services })
     try {
       // The agents start with the server, so the browser must be ready before.
       await (await browser.newPage()).close()
