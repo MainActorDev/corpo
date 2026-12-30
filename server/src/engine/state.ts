@@ -7,11 +7,14 @@ export type Actor = 'runner' | 'owner' | 'engine'
 export interface Task {
   id: string; project_id: string; thread_id: string; agent_id: string; title: string; instructions: string
   state: TaskState; limit_ms: number; limit_tokens: number; limit_micros: number
+  /** The request and the step of the coordinator that it belongs to. Empty for work that was given without it. */
+  request_id: string | null; step_id: string | null
 }
 
 const ALLOWED: Record<TaskState, readonly TaskState[]> = {
   waiting: ['queued', 'needs_you', 'stopped'],
-  queued: ['working', 'stopped'],
+  // Needs you: a turn of the coordinator that starts at the limit of decisions.
+  queued: ['working', 'needs_you', 'stopped'],
   // Waiting: for the page camera.
   working: ['queued', 'waiting', 'needs_you', 'stopped', 'done'],
   needs_you: ['queued', 'waiting', 'stopped', 'done'],

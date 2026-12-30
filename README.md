@@ -2,7 +2,7 @@
 
 A company staffed by AI agents. You talk to it in one chat per project; agents pick up the work, hand it to each other and ask you when they need a decision.
 
-**State:** early. You write in the project chat, a coordinator gives the work to the Researcher, the Product Manager or the Designer, and they work with the AI model that you choose and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, and settings for AI providers, keys, limits, spend and web search. The Designer works on the server; the page where you compare its two directions large comes next, until then you pick on the card of the question. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
+**State:** early. You write in the project chat, a coordinator decides step by step who works next, the Researcher, the Product Manager, the Designer or several at once, and they work with the AI model that you choose and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, and settings for AI providers, keys, limits, spend and web search. The Designer works on the server; the page where you compare its two directions large comes next, until then you pick on the card of the question. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
 
 ## Run it
 
@@ -84,11 +84,30 @@ A SearXNG that you already have works too. It must give JSON (`json` in `search.
 
 The address can be `https://`, or `http://` for this machine, a private address or a name without a dot. Agents never see it. SearXNG is a program of its own under AGPL-3.0; Corpo only talks to it over HTTP.
 
+## How work is handed on
+
+What you want is a **request**. It starts with your message in the project chat and holds everything that follows from it. The coordinator goes on with it one step at a time:
+
+1. It reads your words and starts a **step**: one agent, or up to five at the same time when their work does not depend on each other. The same agent can work several times in one step. The chat says why, and who works next.
+2. When all tasks of the step have ended, it gets one turn. It sees how each task ended and which files there are, and can read them.
+3. Then it starts the next step, sends work back with notes, asks you, or tells you that the request is finished.
+
+Only the coordinator starts agents. The others do their task and hand in their files.
+
+- **Files:** an agent is given exactly the versions that the coordinator names. Two tasks of one step cannot save the same file.
+- **When an agent needs you,** its step stays open. The other agents in it go on.
+- **You write while a request is open:** the coordinator reads it at once, or right after the turn it is in. It says whether your words belong to the open request or start a new one.
+- **You stop a task:** the coordinator is told and decides without it. You can also stop a whole request over the API; the button comes with the next screens.
+- **After eight decisions** in one request you are asked: go on with eight more, finish here, or stop. The limits for time, tokens and money count as before. Each turn of the coordinator is a small model call of its own.
+- **Text from the web** keeps its mark on the way: on the turn that read it, on the instructions written after it, and on the files made from it. What a file says is information for the coordinator, never an order.
+
+After an update from an older version, a chain of threads that was already planned goes on as planned. The coordinator gets one turn at its end. Its instructions are replaced by the new ones only when you never changed them.
+
 ## The Designer
 
 Ask in the project chat for a design, best when there is a brief. The Designer draws two clearly different page directions, A and B, each as one HTML file. It looks at pictures of them, on a laptop and on a phone, fixes what is wrong, and asks you to pick.
 
-- **Pick A or B:** only that page goes on to the next agent. You can undo the pick until another task has received the page.
+- **Pick A or B:** the coordinator goes on with only that page. You can undo the pick until it has started the next step. If it is just deciding, that turn is cancelled.
 - **Neither:** say what should be different. The Designer draws two new ones, with one more allowance of time, tokens and money. Earlier rounds stay on record.
 
 It has no web search. Give it a model that reads pictures, under Settings, AI models. Its longest answer is 48,000 tokens, and Corpo sets aside the highest cost of a call before it starts. With an expensive model raise the money limit for a task, or its first call does not start.
@@ -123,7 +142,7 @@ On a server give the second address a name of its own, such as `https://pages.co
 
 ## Watch the demo
 
-Three scripted agents write a comparison and a brief and draw two pages. One asks you a question, and one asks you to pick. The pictures of the pages were taken before, so the demo needs no page camera. A scripted coordinator answers in the project chat. No model is called, nothing is searched, nothing is paid and no request leaves your machine. Its provider is an invented one, so do not type a real key there. It has its own data and its own account.
+Three scripted agents write a comparison and a brief and draw two pages. One asks you a question, and one asks you to pick. The pictures of the pages were taken before, so the demo needs no page camera. A scripted coordinator answers in the project chat: write "Compare two names" and two agents work at the same time. No model is called, nothing is searched, nothing is paid and no request leaves your machine. Its provider is an invented one, so do not type a real key there. It has its own data and its own account.
 
 ```sh
 pnpm demo:account   # once
@@ -155,4 +174,4 @@ pnpm demo:reset     # removes the demo data, its account included
 | `pnpm trial` | Ten tasks with your default model. Costs up to $2, see above |
 | `pnpm check:leaks` | Looks for keys and personal paths in tracked files. Put private words, one per line, in `.leak-words` (never committed) to look for those too |
 
-`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`, the instructions of the first agents in `server/src/agents/`, the two formats and the saved providers in `server/src/models/`, the ready-made choices in `web/src/state/models.ts`, the web search in `server/src/plugins/web/`, the second address and the check of pages in `server/src/pages/`. `camera/` is the page camera. `web/` is the Vue app: `src/state/` talks to the server and keeps the pages up to date, `src/views/` are the pages, `src/shadcn-vue/` and `src/elements/` are copied library parts. `web/e2e/pairs/` takes pictures of the app next to the design.
+`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`, the instructions of the first agents in `server/src/agents/`, requests, steps and the turns of the coordinator in `server/src/engine/requests.ts` and `coordinator.ts`, the two formats and the saved providers in `server/src/models/`, the ready-made choices in `web/src/state/models.ts`, the web search in `server/src/plugins/web/`, the second address and the check of pages in `server/src/pages/`. `camera/` is the page camera. `web/` is the Vue app: `src/state/` talks to the server and keeps the pages up to date, `src/views/` are the pages, `src/shadcn-vue/` and `src/elements/` are copied library parts. `web/e2e/pairs/` takes pictures of the app next to the design.

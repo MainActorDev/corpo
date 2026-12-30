@@ -33,10 +33,10 @@ const feed = computed((): (Item & { day?: string })[] => {
     ...threads.map(line => ({ id: line.id, at: line.createdAt, line })),
     ...(answer.data?.posts ?? []).map(post => ({ id: post.id, at: post.createdAt, post })),
   ].sort((a, b) => a.at - b.at)
-  // The coordinator says who does what in the same moment in which it opens the threads. Its message comes first.
+  // The coordinator says why and who works next in the same moment in which it starts them. Its message comes first.
   for (let i = 1; i < all.length; i++) {
     const x = all[i]!
-    if (!('post' in x) || x.post.author !== 'agent' || x.post.finished)
+    if (!('post' in x) || x.post.author !== 'agent' || x.post.finished || (x.post.decision && x.post.decision.kind !== 'step'))
       continue
     for (let k = i; k > 0 && 'line' in all[k - 1]! && x.at - all[k - 1]!.at < 1000; k--)
       [all[k - 1], all[k]] = [x, all[k - 1]!]

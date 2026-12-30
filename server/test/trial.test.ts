@@ -16,7 +16,7 @@ import { linksOf, MAX_MICROS, MAX_TOKENS, runTrial, zoneAtStartOfDay, type Trial
 import { TASKS, type TrialTask } from '../trial/tasks.ts'
 import { openSearchChoice } from '../src/plugins/web/service.ts'
 import { openCompany, TAVILY_KEY, ZAI_KEY } from './support/company.ts'
-import { call, closeFakes, fakeSearxng, fakeTavily, fakeZai, lead, plays, roleOf, type ModelRequest, type Reply } from './support/fakes.ts'
+import { call, closeFakes, fakeSearxng, fakeTavily, fakeZai, lead, finish, plays, roleOf, step, stepsBefore, work, type ModelRequest, type Reply } from './support/fakes.ts'
 import { GLM, PLAIN, ZAI, ZAI_ADDRESS } from './support/models.ts'
 import { oldFolder, OLD_ZAI_KEY } from './support/old.ts'
 import { tempDir } from './support/setup.ts'
@@ -52,8 +52,8 @@ const good = plays({
   researcher: [call('web_search', { query: 'x' }), call('web_read', { url: FOUND }), call('read_file', { path: 'none.md' }), ...write(`It is so ([source](${FOUND})), and [this](https://never-opened.example/x) too.`)],
   manager: write('A brief.'),
 })
-const chat = (r: ModelRequest): Reply => r.messages.at(-1)!.content!.includes('reading room open') ? call('answer', { message: 'Until 13:30.' })
-  : call('open_threads', { message: 'Go.', threads: [{ agent: 'Researcher', title: 'A', instructions: 'x' }, { agent: 'Product Manager', title: 'B', instructions: 'x', needs: ['A'] }] })
+const chat = (r: ModelRequest): Reply => r.messages.at(-1)!.content!.includes('reading room open') ? finish('Until 13:30.')
+  : [step(work('Researcher', 'A')), step(work('Product Manager', 'B', ['docs/x.md 1'])), finish()][stepsBefore(r)]!
 
 describe('the trial', () => {
   it('gives ten tasks and tells for each what came out', async () => {
@@ -63,7 +63,7 @@ describe('the trial', () => {
     // Five calls with 1,000 tokens in and 100 out. One tool call failed, and one of two links was opened.
     expect(results[0]).toEqual({ name: TASKS[0]!.name, done: true, note: '', failedCalls: 1, ms: expect.any(Number), tokens: 5500, micros: 9200, links: { all: 2, opened: 1 } })
     expect(results[7]).toMatchObject({ note: 'answered in the chat', links: { all: 0 } })
-    expect(results[9]).toMatchObject({ note: '2 threads', tokens: 8 * 1100 })
+    expect(results[9]).toMatchObject({ note: '2 threads', tokens: 10 * 1100 })
     expect(lines[0]).toBe(' 1. One fact with its source: done')
     expect(lines[1]).toMatch(/^ {4}failed tool calls 1, \d+ s, 5500 tokens, \$0\.0092, links opened 1 of 2$/)
     expect(lines.at(-1)).toContain('10 of 10 done.')

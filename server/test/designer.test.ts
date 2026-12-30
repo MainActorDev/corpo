@@ -120,7 +120,7 @@ describe('a design', () => {
 
   it('shows who was picked in list_files, and to the coordinator', async () => {
     let listed = ''
-    const s = await studio(plays({ designer: ROUND(), manager: [call('list_files'), r => { listed = toolSays(r); return later[1]! }, later[2]!], coordinator: [call('answer', { message: 'Yes.' })] }))
+    const s = await studio(plays({ designer: ROUND(), manager: [call('list_files'), r => { listed = toolSays(r); return later[1]! }, later[2]!], coordinator: [call('finish', { message: 'Yes.' })] }))
     s.engine.start()
     await s.decide((await s.asked()).id, 'A')
     const next = s.next()
@@ -396,7 +396,7 @@ it('comes once to a folder of layout 5, where the work in progress goes on', asy
   for (const start of [1, 2]) {
     const c = await openCompany({ dir: dataDir, zai, saveKeys: false })
     open.add(c)
-    expect(c.store.db.pragma('user_version', { simple: true })).toBe(6)
+    expect(c.store.db.pragma('user_version', { simple: true })).toBe(7)
     expect(c.store.db.pragma('foreign_key_check')).toEqual([])
     expect(c.store.all(`select builtin, prompt=? old from agent where builtin in ('designer','product-manager') order by rowid`, 'You are the Product Manager of before.')).toEqual([{ builtin: 'product-manager', old: 1 }, { builtin: 'designer', old: 0 }])
     if (start === 1) {

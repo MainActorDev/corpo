@@ -1,6 +1,6 @@
 // z.ai, OpenAI, Anthropic, Tavily and SearXNG as stand-ins on this machine, and a script that plays the whole company like the approved story.
 import { fakeAnthropic } from '../../../server/test/support/anthropic.ts'
-import { call, closeFakes, fakeOpenAI, fakeSearxng, fakeTavily, fakeZai, plays, roleOf, type ModelRequest, type Reply } from '../../../server/test/support/fakes.ts'
+import { call, closeFakes, fakeOpenAI, fakeSearxng, fakeTavily, fakeZai, plays, roleOf, turns, work, type ModelRequest, type Reply } from '../../../server/test/support/fakes.ts'
 
 export { call, plays, roleOf, type ModelRequest, type Reply }
 export type Answer = (r: ModelRequest) => Reply | Promise<Reply>
@@ -10,17 +10,15 @@ export const SECOND = 'Write the landing page brief'
 export const QUESTION = 'Who should the landing page speak to first?'
 export const COMPARISON = '# Three ways to build the landing page\n\nTake the static site. See https://tools.example/list.\n'
 
-const OPEN = {
-  message: 'The Researcher compares the tools. Then the Product Manager writes the brief.',
-  threads: [
-    { agent: 'Researcher', title: FIRST, instructions: 'Compare three ways and save docs/comparison.md.' },
-    { agent: 'Product Manager', title: SECOND, instructions: 'Write docs/brief.md from the comparison.', needs: [FIRST] },
-  ],
-}
+const open = (reason: string, agent: string, title: string, instructions: string, files: string[] = []) => call('start_step', { reason, tasks: [work(agent, title, files, instructions)] })
 const lastWords = (r: ModelRequest) => r.messages.findLast(m => m.role === 'user')?.content?.split(': ').at(-1) ?? ''
-/** One message makes two threads, one question and two files. */
+/** One message makes two threads, one after the other, one question and two files. The coordinator decides three times. */
 export const story = plays({
-  coordinator: [call('open_threads', OPEN)],
+  coordinator: turns(
+    [open('The Researcher compares the tools.', 'Researcher', FIRST, 'Compare three ways and save docs/comparison.md.')],
+    [open('The comparison is there, so the Product Manager writes the brief.', 'Product Manager', SECOND, 'Write docs/brief.md from the comparison.', ['docs/comparison.md 1'])],
+    [call('finish', { message: 'The brief is ready in docs/brief.md.' })],
+  ),
   researcher: [call('web_search', { query: 'ways to build a landing page' }), call('write_file', { path: 'docs/comparison.md', content: COMPARISON }), { ...call('hand_in'), text: 'The comparison is complete.' }],
   manager: [
     call('read_file', { path: 'docs/comparison.md' }), call('ask_owner', { question: QUESTION, choices: ['Owners of small companies', 'Developers'] }),

@@ -5,7 +5,7 @@ import type { ModelAnswer, ModelInUse } from '../models/connect.ts'
 import { isUnbilled, ModelRefusal, NotReached } from '../models/refusal.ts'
 import { mayUse } from '../plugins/access.ts'
 import type { Plugin } from '../plugins/plugin.ts'
-import { coordinatorTools, isLost, isRouting } from './coordinator.ts'
+import { COORDINATOR_GUIDE, coordinatorTools, isLost, isRouting } from './coordinator.ts'
 import { DESIGNER_GUIDE, designerTools, isDesigner } from './designer.ts'
 import { finishWord, problemOfFailure, problemOfFinish, type Problem } from './failures.ts'
 import { CUT_ANSWER, deliverPosts, prepareHistory, readHistory, saveStep, type NoStart } from './history.ts'
@@ -321,7 +321,7 @@ export class Runner {
     }
 
     try {
-      await runLoop(`${agent.prompt}\n\n${designs ? DESIGNER_GUIDE : GUIDE}`, start.userMessage, {
+      await runLoop(`${agent.prompt}\n\n${routing ? COORDINATOR_GUIDE : designs ? DESIGNER_GUIDE : GUIDE}`, start.userMessage, {
         // All pictures come through as they are saved: which of them the model gets is decided above.
         provider, tools, history: start.history, images: start.images, maxImagesPerTurn: Number.MAX_SAFE_INTEGER, signal: stop.signal,
         // The limits are ours, checked before every call. Steward only cuts a call that outlasts the run's time.

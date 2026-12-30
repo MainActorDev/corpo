@@ -1,6 +1,6 @@
 import { newId, type Store } from '../db/store.ts'
 import { OwnerError } from './errors.ts'
-import { isRouting, openForOwner, routePosts, workers } from './coordinator.ts'
+import { endTurn, isRouting, nextTurn, openForOwner, sayInChat, workers } from './coordinator.ts'
 import { decide } from './decision.ts'
 import { isDesigner } from './designer.ts'
 import { finishTask } from './handoff.ts'
@@ -8,12 +8,13 @@ import { answerOpenCalls, saveMessage } from './history.ts'
 import { addAllowance } from './limits.ts'
 import { lookAgain } from './looks.ts'
 import { endRun, queueRun } from './queue.ts'
+import { getRequest, MAX_DECISIONS, requestOf, setRequest, stopRequest, taskEnded, turnStopped } from './requests.ts'
 import { resultFiles } from './results.ts'
 import { getTask, setTaskState } from './state.ts'
 
 /** Why the engine itself asks. */
 export type Reason = 'time' | 'tokens' | 'money' | 'day' | 'no_progress' | 'no_hand_in' | 'provider' | 'config' | 'no_model' | 'internal'
-  | 'key' | 'credit' | 'busy' | 'too_long' | 'sensitive' | 'context' | 'routing' | 'camera'
+  | 'key' | 'credit' | 'busy' | 'too_long' | 'sensitive' | 'context' | 'routing' | 'camera' | 'decisions'
 
 export type QuestionKind = 'agent' | 'engine' | 'decision'
 export interface Question {
@@ -78,6 +79,30 @@ export function askAboutCamera(store: Store, runId: string, text: string): void 
   })
 }
 
+/** A turn that would be one decision too many. It asks before any model is called. */
+export function askAboutDecisions(store: Store, runId: string): void {
+  const { task_id: taskId } = store.get<{ task_id: string }>('select task_id from run where id=?', runId)!
+  ask(store, runId, {
+    kind: 'engine', reason: 'decisions', text: `The coordinator has made ${getRequest(store, requestOf(store, taskId)!)!.max_decisions} decisions in this request, and it is not finished yet. "Go on" allows ${MAX_DECISIONS} more.`,
+    choices: [{ id: 'more', label: 'Go on' }, { id: 'finish', label: 'Finish here' }, { id: 'stop', label: 'Stop' }],
+  })
+}
+
+/** What the owner says at the limit. His own words that this turn has not read yet go to the next one, unless he stops everything. */
+function atLimit(store: Store, taskId: string, answer: string): void {
+  const requestId = requestOf(store, taskId)!
+  if (answer === 'stop') stopRequest(store, requestId)
+  else if (answer === 'more') {
+    store.run('update work_request set max_decisions=max_decisions+?, updated_at=? where id=?', MAX_DECISIONS, store.now(), requestId)
+    queueRun(store, taskId, 'owner')
+  } else {
+    store.run('update post set task_id=null, request_id=null, unrouted=1 where task_id=? and delivered_seq is null', taskId)
+    setRequest(store, requestId, 'finished')
+    sayInChat(store, getTask(store, taskId).project_id, 'This request is finished here, as you chose.', taskId)
+    endTurn(store, taskId, 'owner')
+  }
+}
+
 export const ANSWERED = 'The owner answered your question: '
 
 /** Saves the answer and does what it says; only inside write(). Returns false when the question was already closed. */
@@ -95,6 +120,7 @@ export function closeQuestion(store: Store, questionId: string, answer: string, 
   store.event('question.answered', { taskId: q.task_id, runId: q.run_id }, { question: q.id })
   if (q.kind === 'agent') resume(store, q.task_id, ANSWERED + text)
   else if (q.kind === 'decision') decide(store, q.id, text as 'A' | 'B' | 'neither', feedback.trim())
+  else if (q.reason === 'decisions') atLimit(store, q.task_id, text)
   else if (q.reason === 'routing' && text !== 'stop') openForOwner(store, q.task_id, text)
   else if (text === 'accept') finishTask(store, q.task_id, 'owner')
   else if (text === 'stop') stopTask(store, q.task_id)
@@ -117,18 +143,22 @@ export function resume(store: Store, taskId: string, content: string): void {
 
 /** Stops a task in any open state. Returns false when it was already finished or stopped. */
 export function stopTask(store: Store, taskId: string): boolean {
-  const { state, project_id: projectId } = getTask(store, taskId)
+  const { state, project_id: projectId, step_id: stepId } = getTask(store, taskId)
   if (state === 'done' || state === 'stopped') return false
   setTaskState(store, taskId, 'stopped', 'owner')
   for (const { id } of store.all<{ id: string }>(`select id from run where task_id=? and state in ('queued','working')`, taskId)) endRun(store, id, 'stopped')
   store.run('update question set closed_at=? where task_id=? and closed_at is null', store.now(), taskId)
   store.run(`update look set state='stopped', closed_at=? where task_id=? and state='open'`, store.now(), taskId)
-  // Nothing will ever arrive for these, so each one says so.
+  // Nothing will ever arrive for these. In a request they end too, so that the coordinator hears of it. Else each one says so.
   for (const { id } of store.all<{ id: string }>(
     `select t.id from task_input i join task t on t.id=i.task_id where i.from_task_id=? and i.file_version_id is null and t.state='waiting'`, taskId)) {
     store.event('task.blocked', { taskId: id }, { by: taskId })
+    if (getTask(store, id).step_id) stopTask(store, id)
   }
-  if (isRouting(store, taskId)) routePosts(store, projectId)
+  if (isRouting(store, taskId)) {
+    turnStopped(store, taskId)
+    nextTurn(store, projectId)
+  } else if (stepId) taskEnded(store, taskId)
   return true
 }
 

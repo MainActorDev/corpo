@@ -7,7 +7,7 @@ import { pageProblems } from '../pages/check.ts'
 import { askToPick, lastDecision } from './decision.ts'
 import { startLook, wasSeen } from './looks.ts'
 import { mustOwn } from './queue.ts'
-import { commonTools, MAX_FILE_BYTES, saveVersion, tool, ToolRefusal, type ToolContext } from './tools.ts'
+import { commonTools, MAX_FILE_BYTES, mustBeFree, saveVersion, tool, ToolRefusal, type ToolContext } from './tools.ts'
 
 export type Letter = 'A' | 'B'
 export interface Direction { versionId: string; letter: Letter; name: string; line: string; path: string; version: number; size: number; lines: number; sha256: string; createdAt: number }
@@ -64,6 +64,7 @@ export function designerTools(ctx: ToolContext & { sees(): boolean }): LoopTool[
         const sha256 = files.put(content)
         return change(() => {
           const path = `design/direction-${args.direction.toLowerCase()}.html`
+          mustBeFree(store, claim.taskId, path)
           const { id, version } = saveVersion(store, { projectId, path, sha256, size: content.length, lines: args.html.split('\n').length, taskId: claim.taskId, runId: claim.runId })
           store.run('insert into direction(file_version_id,task_id,letter,name,line) values(?,?,?,?,?)', id, claim.taskId, args.direction, args.name, args.line)
           return `Saved direction ${args.direction} as ${JSON.stringify(path)} version ${version}.`

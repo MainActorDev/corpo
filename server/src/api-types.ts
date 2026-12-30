@@ -51,6 +51,9 @@ export interface TaskInfo {
   runningSince: number | null
   /** The Designer waits for pictures of its pages. The state is "waiting" then, and no time is counted. */
   waitsForCamera: boolean
+  /** The request and the decision that started it, see RequestInfo. Null for work that was given without the coordinator. */
+  requestId: string | null
+  decisionId: string | null
   createdAt: number
   updatedAt: number
 }
@@ -107,6 +110,7 @@ export interface QuestionInfo {
    * agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal;
    * key and credit (these two and no_model are solved under Settings, AI models), busy, too_long, sensitive, context;
    * routing: the coordinator could not decide, the choices are the agents;
+   * decisions: the limit of decisions in one request is reached, the choices are more, finish and stop;
    * camera: the page camera does not run or failed, the choices are more, without and stop; decision: see `decision`.
    */
   reason: string
@@ -151,7 +155,7 @@ export interface DecisionInfo {
   looked: boolean
   /** Null while the question is open, and when the task was stopped without an answer. */
   answer: { pick: DirectionLetter | 'neither'; feedback: string | null; at: number } | null
-  /** True while no other task has received the picked file. */
+  /** True until the coordinator has started the next step after the pick, and while no other task has received the picked file. */
   canUndo: boolean
 }
 /** For the page of one decision, open or answered. */
@@ -175,7 +179,7 @@ export interface DecisionAnswer extends Read {
 /** `feedback` is needed for "neither" and ignored for a pick. */
 export interface DecideRequest { requestId: string; pick: DirectionLetter | 'neither'; feedback?: string }
 export interface UndoPickRequest { requestId: string }
-/** After an undo the question is open again. Error in_use: the file was already handed on. */
+/** After an undo the question is open again, and a turn of the coordinator that was going to read the pick is cancelled. Error in_use: the next step was already started. */
 export interface UndoPickAnswer extends Read { undone: true }
 /** The address for the frame. It works until `until`; a page that is already shown stays. */
 export interface PageLinkAnswer { url: string; until: number }
@@ -210,7 +214,49 @@ export interface PostInfo {
   delivery: 'waiting' | 'delivered' | 'none'
   /** Set on the line that Corpo itself writes in the project chat when a thread is finished. No model wrote it. */
   finished: { taskId: string; threadId: string; title: string; files: FileInfo[] } | null
+  /** Set on a line that tells of a decision of the coordinator. The text holds the reason and who works next. */
+  decision: { id: string; requestId: string; kind: DecisionKind } | null
 }
+
+// Requests: what the owner wants, and how the coordinator goes on with it, one step at a time.
+
+/** "waiting": something in it needs the owner. */
+export type RequestState = 'open' | 'waiting' | 'finished' | 'stopped'
+/** step: it started agents. finish: it told the owner something, usually the end. ask: it asked the owner. */
+export type DecisionKind = 'step' | 'finish' | 'ask'
+export interface StepTaskInfo { taskId: string; threadId: string; title: string; state: TaskState; agent: AgentInfo; /** Exactly these file versions were handed to it. */ given: FileInfo[] }
+export interface DecidedInfo {
+  id: string
+  /** From 1, in the order of the request. */
+  nr: number
+  kind: DecisionKind
+  /** The reason of a step, the message or the question, in the words of the coordinator. */
+  text: string
+  at: number
+  /** Its line in the project chat. Null for a question, and for work from before there were requests. */
+  postId: string | null
+  /** The coordinator had read text from the web when it decided. */
+  untrusted: boolean
+  /** For a step: who works at the same time, one to five. Empty for the other kinds. */
+  tasks: StepTaskInfo[]
+  /** For a step: when its last task had ended. */
+  endedAt: number | null
+}
+export interface RequestInfo {
+  id: string
+  state: RequestState
+  createdAt: number
+  updatedAt: number
+  /** The posts of the owner that belong to it, oldest first. */
+  posts: { id: string; text: string; createdAt: number }[]
+  /** Oldest first. */
+  decisions: DecidedInfo[]
+  /** After this many decisions the owner is asked. Questions do not count. */
+  maxDecisions: number
+  /** The coordinator, while it decides or waits for an answer. */
+  turn: { taskId: string; state: TaskState } | null
+}
+export interface RequestsAnswer extends Read { requests: RequestInfo[] }
 
 export interface ProjectLine {
   id: string
@@ -268,6 +314,9 @@ export interface AnswerAnswer extends Read { answered: true }
 export interface StopRequest { requestId: string }
 /** `stopped` is false when the task had already ended; `state` says how. */
 export interface StopAnswer extends Read { stopped: boolean; state: TaskState }
+
+/** For a whole request with all its open tasks. `stopped` is false when it had already ended. */
+export interface StopRequestAnswer extends Read { stopped: boolean; state: Exclude<RequestState, 'waiting'> }
 
 export interface NewProjectRequest { requestId: string; /** 1 to 100 characters. */ name: string; /** Up to 4,000 characters; may be empty. */ goal: string }
 export interface NewProjectAnswer extends Read { projectId: string }

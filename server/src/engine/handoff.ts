@@ -1,14 +1,19 @@
 import { newId, type Store } from '../db/store.ts'
 import { queueRun } from './queue.ts'
 import { resultFiles } from './results.ts'
+import { taskEnded } from './requests.ts'
 import { getTask, setTaskState, type Actor } from './state.ts'
 
-/** Finishes a task and hands its files to every task that waits for it. Must run in one transaction, with whatever led to it. */
+/**
+ * Finishes a task. The last one of a step brings the coordinator's turn. A chain from before the coordinator decided every
+ * handoff goes on by itself: its waiting tasks get the files here. Must run in one transaction, with whatever led to it.
+ */
 export function finishTask(store: Store, taskId: string, by: Actor): void {
   if (resultFiles(store, taskId).length === 0) throw new Error('A task without a file cannot be finished.')
   setTaskState(store, taskId, 'done', by)
   tellProject(store, taskId)
   passOn(store, taskId)
+  taskEnded(store, taskId)
 }
 
 /** One line in the project chat, made without a model. */
@@ -28,7 +33,7 @@ export function tellChat(store: Store, taskId: string, text: string): void {
   store.event('post.created', { projectId: task.project_id, taskId }, { post: id, thread: chat })
 }
 
-export function passOn(store: Store, fromTaskId: string): void {
+function passOn(store: Store, fromTaskId: string): void {
   for (const { id } of store.all<{ id: string }>(
     'select task_id id from task_input where from_task_id=? and file_version_id is null and arrived_at is null order by rowid', fromTaskId)) {
     arrive(store, id, fromTaskId)
@@ -44,6 +49,19 @@ export function arrive(store: Store, taskId: string, fromTaskId: string): void {
   const files = resultFiles(store, fromTaskId)
   for (const f of files) store.run('insert into task_input(task_id,from_task_id,file_version_id,arrived_at) values(?,?,?,?)', taskId, fromTaskId, f.id, now)
   store.event('task.input_arrived', { taskId }, { from: fromTaskId, files: files.length })
+}
+
+/** Gives a new task exactly these file versions. */
+export function giveFiles(store: Store, taskId: string, versionIds: readonly string[]): void {
+  const now = store.now()
+  const from = new Map<string, number>()
+  for (const id of new Set(versionIds)) {
+    const { task_id: fromTaskId } = store.get<{ task_id: string }>('select task_id from file_version where id=?', id)!
+    if (!from.has(fromTaskId)) store.run('insert into task_input(task_id,from_task_id,arrived_at) values(?,?,?)', taskId, fromTaskId, now)
+    store.run('insert into task_input(task_id,from_task_id,file_version_id,arrived_at) values(?,?,?,?)', taskId, fromTaskId, id, now)
+    from.set(fromTaskId, (from.get(fromTaskId) ?? 0) + 1)
+  }
+  for (const [id, files] of from) store.event('task.input_arrived', { taskId }, { from: id, files })
 }
 
 /** Queues a waiting task once its last input is there. */

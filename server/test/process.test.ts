@@ -10,7 +10,7 @@ import { demoPage } from '../demo/camera.ts'
 import { brief, COMPARISON } from '../demo/texts.ts'
 import { newAuthenticatorKey, openAccountVault, saveAccount } from '../src/accounts/account.ts'
 import { codeAt, timeStep } from '../src/accounts/codes.ts'
-import type { PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
+import type { PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, RequestsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openEngine } from '../src/engine/engine.ts'
 import { NO_MODEL } from './support/models.ts'
 import { seedChain, tempDir, until } from './support/setup.ts'
@@ -156,6 +156,23 @@ describe('the server', () => {
     third.child.kill('SIGTERM')
     expect((await third.exit).code).toBe(0)
     expect(peek(dir).files).toHaveLength(4)
+  })
+
+  it('shows in the demo how two agents work at the same time after one message', async () => {
+    const dir = tempDir()
+    const codes = await withAccount(dir)
+    const demo = await startDemo(dir)
+    const owner = await client(demo.port, codes[0]!)
+    const { projects: [p] } = await owner.get<ProjectsAnswer>('/api/projects')
+    await owner.post(`/api/projects/${p!.id}/posts`, { requestId: 'request-chat', text: 'Compare two names' })
+    let requests: RequestsAnswer['requests'] = []
+    for (let i = 0; i < 1000 && requests[0]?.state !== 'finished'; i++) {
+      ({ requests } = await owner.get<RequestsAnswer>(`/api/projects/${p!.id}/requests`))
+      await new Promise(r => setTimeout(r, 20))
+    }
+    expect(requests).toMatchObject([{ state: 'finished', decisions: [{ kind: 'step', tasks: [{ agent: { name: 'Researcher' }, state: 'done' }, { agent: { name: 'Product Manager' }, state: 'done' }] }, { kind: 'finish' }] }])
+    demo.child.kill('SIGTERM')
+    expect((await demo.exit).code).toBe(0)
   })
 
   it('without a key asks the owner, for the thread and for a post in the chat', async () => {

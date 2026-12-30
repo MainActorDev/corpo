@@ -6,6 +6,7 @@ import { finishTask, tellChat } from './handoff.ts'
 import { addAllowance } from './limits.ts'
 import { ask, resume } from './questions.ts'
 import type { Claim } from './queue.ts'
+import { getRequest, reopenStep, requestOf, wentOn } from './requests.ts'
 import { getTask, setTaskState } from './state.ts'
 
 export interface DecisionRow { question_id: string; task_id: string; round: number; version_a: string; version_b: string; looked: number }
@@ -44,8 +45,14 @@ export function decide(store: Store, questionId: string, answer: Letter | 'neith
 const receivers = (store: Store, taskId: string): string[] =>
   store.all<{ title: string }>('select distinct t.title from task_input i join task t on t.id=i.task_id where i.from_task_id=? and i.file_version_id is not null order by t.rowid', taskId).map(t => t.title)
 
+const isStopped = (store: Store, taskId: string): boolean => {
+  const id = requestOf(store, taskId)
+  return id !== null && getRequest(store, id)!.state === 'stopped'
+}
+
 export const canUndo = (store: Store, d: Pick<DecisionRow, 'question_id' | 'task_id'>): boolean =>
   getTask(store, d.task_id).state === 'done' && lastDecision(store, d.task_id)?.question_id === d.question_id && receivers(store, d.task_id).length === 0
+  && !wentOn(store, d.task_id) && !isStopped(store, d.task_id)
 
 /** Opens the question again; only inside write(). */
 export function undoPick(store: Store, questionId: string): void {
@@ -55,10 +62,13 @@ export function undoPick(store: Store, questionId: string): void {
   if (task.state !== 'done' || lastDecision(store, d.task_id)?.question_id !== questionId) throw new OwnerError('bad_input', 'There is no pick to undo here.')
   const got = receivers(store, d.task_id)
   if (got.length) throw new OwnerError('in_use', `The picked page was already handed on to ${got.map(t => JSON.stringify(t)).join(', ')}, so the pick cannot be undone. Write in the project chat what should change.`)
+  if (wentOn(store, d.task_id)) throw new OwnerError('in_use', 'The coordinator has already started the next step after your pick, so the pick cannot be undone. Write in the project chat what should change.')
+  if (isStopped(store, d.task_id)) throw new OwnerError('bad_input', 'The request of this pick was stopped, so the pick cannot be undone. Write in the project chat what should happen.')
   store.run('update decision_answer set undone_at=? where question_id=? and undone_at is null', store.now(), questionId)
   store.run('update task set picked_version_id=null where id=?', d.task_id)
   store.run('update question set answer=null, closed_at=null where id=?', questionId)
   setTaskState(store, d.task_id, 'needs_you', 'owner')
+  reopenStep(store, d.task_id)
   store.event('decision.undone', { taskId: d.task_id }, { question: questionId })
   tellChat(store, d.task_id, `You took back your pick for "${task.title}". The question is open again.`)
 }

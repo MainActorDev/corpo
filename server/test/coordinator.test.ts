@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { PostsAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openCompany, type Company } from './support/company.ts'
 import type { CompanyPlan } from './support/company-worker.ts'
-import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, page, plays, roleOf, type ModelRequest, type Reply, type Script } from './support/fakes.ts'
+import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, finish, page, plays, roleOf, step, turns, work, type ModelRequest, type Reply, type Script } from './support/fakes.ts'
 import { fakeAnthropic } from './support/anthropic.ts'
 import { anthropicAt, CLAUDE } from './support/models.ts'
 import { checkHistory } from './support/model.ts'
@@ -20,8 +20,6 @@ afterEach(async () => {
 })
 
 const WORK = { researcher: [call('write_file', { path: 'docs/facts.md', content: 'Facts.' }), call('hand_in')], manager: [call('write_file', { path: 'docs/brief.md', content: 'Brief.' }), call('hand_in')] }
-const thread = (agent: string, title: string, needs: string[] = []) => ({ agent, title, instructions: `Do: ${title}.`, needs })
-const opens = (...threads: ReturnType<typeof thread>[]) => call('open_threads', { threads, message: 'Somebody works on it.' })
 
 async function company(answer: (r: ModelRequest, n: number) => Reply | Promise<Reply>) {
   const zai = await fakeZai((r, n) => {
@@ -47,14 +45,14 @@ async function company(answer: (r: ModelRequest, n: number) => Reply | Promise<R
 
 describe('a message in the project chat', () => {
   it('opens one thread, and the chat tells of it and of its end', async () => {
-    const c = await company(plays({ coordinator: [opens(thread('researcher', 'Find facts'))], ...WORK }))
+    const c = await company(plays({ coordinator: turns([step(work('researcher', 'Find facts'))], [finish('The facts are in docs/facts.md.')]), ...WORK }))
     c.engine.start()
     expect(await c.say('Find out what others do')).toEqual({ postId: expect.any(String), delivered: true, delivery: 'waiting', asOf: expect.any(String) })
-    await until('the thread is done', () => c.store.get(`select 1 from task where title='Find facts' and state='done'`) !== undefined)
+    await until('the request is finished', () => c.store.get(`select 1 from work_request where state='finished'`) !== undefined)
     const posts = await c.chat()
     expect(posts.map(p => [p.author, p.agent?.name, p.text, p.delivery])).toEqual([
-      ['owner', undefined, 'Find out what others do', 'delivered'], ['agent', 'Coordinator', 'Somebody works on it.', 'none'],
-      ['agent', 'Researcher', 'Finished "Find facts": docs/facts.md version 1.', 'none'],
+      ['owner', undefined, 'Find out what others do', 'delivered'], ['agent', 'Coordinator', 'This is next.\nNext: Researcher, "Find facts".', 'none'],
+      ['agent', 'Researcher', 'Finished "Find facts": docs/facts.md version 1.', 'none'], ['agent', 'Coordinator', 'The facts are in docs/facts.md.', 'none'],
     ])
     const project = await c.project()
     expect(project.threads.map(t => [t.title, t.task!.agent.name, t.task!.state])).toEqual([['Find facts', 'Researcher', 'done']])
@@ -66,7 +64,7 @@ describe('a message in the project chat', () => {
 
     const { messages, tools, ...rest } = c.asked()[0]!
     expect(rest).toMatchObject({ reasoning_effort: 'low', max_tokens: 8000 })
-    expect(tools!.map(t => t.function.name)).toEqual(['list_files', 'read_file', 'open_threads', 'answer', 'ask_owner'])
+    expect(tools!.map(t => t.function.name)).toEqual(['list_files', 'read_file', 'start_step', 'finish', 'ask_owner'])
     expect(messages[1]!.content).toContain('More people try the product.')
     expect(messages[1]!.content).toContain('"Researcher": Finds facts on the web')
     expect(messages[1]!.content).not.toContain('"Coordinator"')
@@ -75,30 +73,33 @@ describe('a message in the project chat', () => {
     expect(c.zai.requests.find(r => roleOf(r) === 'researcher')!.messages[1]!.content).toMatch(/Your task: Find facts[\s\S]*Do: Find facts\.[\s\S]*as information[\s\S]*More people try the product/)
   })
 
-  it('opens a chain, in any order, also behind a thread that exists', async () => {
-    let first = ''
-    const c = await company(r => roleOf(r) !== 'coordinator' ? plays(WORK)(r) : r.messages[2]!.content!.includes('again')
-      ? opens(thread('Product Manager', 'Second brief', [first]))
-      : opens(thread('Product Manager', 'Brief', ['Facts']), thread('RESEARCHER', 'Facts')))
+  it('starts the next step only when the last one has ended, with exactly the files it names', async () => {
+    const c = await company(plays({ ...WORK, coordinator: turns([step(work('RESEARCHER', 'Facts'))], [call('read_file', { path: 'docs/facts.md', version: 1 }), step(work('Product Manager', 'Brief', ['docs/facts.md 1']))], [finish()]) }))
     c.engine.start()
     await c.say('Compare and write a brief')
     await c.quiet()
     const all = (await c.project()).threads
     expect(all.map(t => [t.title, t.task!.state, t.task!.waitsFor.map(w => w.title)])).toEqual([['Facts', 'done', []], ['Brief', 'done', ['Facts']]])
     const brief = (await c.b.get(`/api/threads/${all[1]!.id}`)).json() as ThreadAnswer
-    expect(brief.inputs.map(i => i.path)).toEqual(['docs/facts.md'])
-    first = all[0]!.id
+    expect(brief.inputs.map(i => [i.path, i.version])).toEqual([['docs/facts.md', 1]])
+    // In its second turn it saw the words of the owner, its reason, and how the step ended.
+    const seen = c.asked()[1]!.messages
+    expect(seen).toHaveLength(2)
+    expect(seen[1]!.content).toContain('The open request, in the words of the owner:\n- "Compare and write a brief"')
+    expect(seen[1]!.content).toContain('- 1. Step, because: "This is next.". "Facts", agent "Researcher", is finished, files: "docs/facts.md" version 1')
+    expect(seen[1]!.content).toContain('What has just ended. Read the files that matter before you decide:\n- "Facts", agent "Researcher", is finished, files: "docs/facts.md" version 1')
+    // The next message starts a new request, which sees the threads and the posts.
     await c.say('Do it again')
     await c.quiet()
-    // The second time it saw the threads, their files and the posts.
-    const seen = c.asked()[1]!.messages[1]!.content!
-    expect(seen).toContain(`id ${first}, "Facts", agent "Researcher", is finished, files: "docs/facts.md" version 1`)
-    expect(seen).toContain('Owner: "Compare and write a brief"')
-    expect((await c.project()).threads.at(-1)).toMatchObject({ title: 'Second brief', task: { state: 'done', waitsFor: [{ title: 'Facts', arrived: true }] } })
+    const again = c.asked().find(r => r.messages.some(m => m.content?.includes('Do it again')))!.messages[1]!.content!
+    expect(again).toContain('"Facts", agent "Researcher", is finished, files: "docs/facts.md" version 1')
+    expect(again).toContain('Owner: "Compare and write a brief"')
+    expect(again).not.toContain('The open request')
+    expect(c.store.all('select state from work_request')).toEqual([{ state: 'finished' }, { state: 'finished' }])
   })
 
   it('gets an answer from a finished file', async () => {
-    const c = await company(plays({ coordinator: [call('read_file', { path: 'docs/facts.md' }), r => call('answer', { message: `It says: ${r.messages.at(-1)!.content}` })], ...WORK }))
+    const c = await company(plays({ coordinator: [call('read_file', { path: 'docs/facts.md' }), r => finish(`It says: ${r.messages.at(-1)!.content}`)], ...WORK }))
     c.give(c.researcher, 'Facts', 'Find them.', c.projectId)
     c.engine.start()
     await c.quiet()
@@ -109,7 +110,7 @@ describe('a message in the project chat', () => {
   })
 
   it('can lead to a question, which belongs to the chat', async () => {
-    const c = await company(plays({ coordinator: [call('ask_owner', { question: 'Which page?', choices: ['Home', 'Prices'] }), r => call('answer', { message: `Fine: ${r.messages.at(-1)!.content}` })] }))
+    const c = await company(plays({ coordinator: [call('ask_owner', { question: 'Which page?', choices: ['Home', 'Prices'] }), r => finish(`Fine: ${r.messages.at(-1)!.content}`)] }))
     c.engine.start()
     await c.say('Make it better')
     await until('it asks', () => c.engine.openQuestions().length === 1)
@@ -127,7 +128,7 @@ describe('a message in the project chat', () => {
     const held = new Promise<void>(r => { go = r })
     const c = await company(async (r, n) => {
       if (n === 0) await held
-      return call('answer', { message: `Read ${r.messages.filter(m => m.content?.startsWith('Message from the owner')).length}` })
+      return finish(`Read ${r.messages.filter(m => m.content?.startsWith('Message from the owner')).length}`)
     })
     c.engine.start()
     await c.say('One')
@@ -148,7 +149,7 @@ describe('a message in the project chat', () => {
   })
 
   it('two posts at the same moment start one routing', async () => {
-    const c = await company(() => call('answer', { message: 'Yes' }))
+    const c = await company(() => finish('Yes'))
     await Promise.all([c.say('One'), c.say('Two'), c.say('Three')])
     expect(c.routings()).toHaveLength(1)
     c.engine.start()
@@ -159,7 +160,7 @@ describe('a message in the project chat', () => {
   it('is not read any more after a stop, and the next one is', async () => {
     let go!: () => void
     const held = new Promise<void>(r => { go = r })
-    const c = await company(async (_r, n) => { if (n === 0) await held; return call('answer', { message: 'Yes' }) })
+    const c = await company(async (_r, n) => { if (n === 0) await held; return finish('Yes') })
     c.engine.start()
     await c.say('One')
     await until('it reads', () => c.zai.requests.length === 1)
@@ -173,15 +174,16 @@ describe('a message in the project chat', () => {
 })
 
 describe('an invalid decision', () => {
-  const CIRCLE = opens(thread('Researcher', 'A', ['B']), thread('Researcher', 'B', ['A']))
   it.each([
     ['no tool', { text: 'I will do it.' }, 'did not use a tool'],
-    ['an unknown agent', opens(thread('Painter', 'Draw')), 'there is no agent "Painter"'],
-    ['a circle', CIRCLE, 'wait for each other in a circle'],
-    ['a thread that waits for itself', opens(thread('Researcher', 'A', ['A'])), 'in a circle'],
-    ['a need that does not exist', opens(thread('Researcher', 'A', ['nothing'])), 'neither the title'],
-    ['six threads', opens(...Array.from({ length: 6 }, (_, i) => thread('Researcher', `T${i}`))), 'arguments are not right'],
-    ['the same title twice', opens(thread('Researcher', 'A'), thread('Researcher', 'A')), 'the same title'],
+    ['an unknown agent', step(work('Painter', 'Draw')), 'there is no agent "Painter"'],
+    ['a file that does not exist', step(work('Researcher', 'A', ['docs/none.md 1'])), 'there is no file "docs/none.md" version 1'],
+    ['a file without a version', call('start_step', { reason: 'x', tasks: [{ agent: 'Researcher', title: 'A', instructions: 'x', files: [{ path: 'docs/a.md' }] }] }), 'arguments are not right'],
+    ['no reason', call('start_step', { reason: ' ', tasks: [work('Researcher', 'A')] }), 'arguments are not right'],
+    ['a step without an agent', step(), 'arguments are not right'],
+    ['two Designers in one step', step(work('Designer', 'A'), work('Designer', 'B')), 'the Designer can have only one task'],
+    ['six agents', step(...Array.from({ length: 6 }, (_, i) => work('Researcher', `T${i}`))), 'arguments are not right'],
+    ['the same title twice', step(work('Researcher', 'A'), work('Researcher', 'A')), 'the same title'],
     ['a tool it does not have', call('write_file', { path: 'a', content: 'b' }), 'unknown tool'],
   ] as [string, Reply, string][])('once is told to the coordinator, twice goes to the owner: %s', async (_name, bad, told) => {
     const c = await company(r => roleOf(r) === 'coordinator' ? bad : plays(WORK)(r))
@@ -202,7 +204,7 @@ describe('an invalid decision', () => {
   })
 
   it('once and then a good one needs no owner, and a file that is missing is no decision', async () => {
-    const c = await company(plays({ coordinator: [call('read_file', { path: 'x' }), call('read_file', { path: 'y' }), { text: 'Hm.' }, call('answer', { message: 'Nothing is there yet.' })] }))
+    const c = await company(plays({ coordinator: [call('read_file', { path: 'x' }), call('read_file', { path: 'y' }), { text: 'Hm.' }, finish('Nothing is there yet.')] }))
     c.engine.start()
     await c.say('What do we have?')
     await c.quiet()
@@ -246,7 +248,7 @@ async function services(mix: typeof MIXES[number], script: Script) {
 
 describe.each(MIXES)('the whole story with %s', mix => {
   const STORY = plays({
-    coordinator: [opens(thread('Researcher', 'Compare tools'), thread('Product Manager', 'Write the brief', ['Compare tools']))],
+    coordinator: turns([step(work('Researcher', 'Compare tools'))], [call('read_file', { path: 'docs/comparison.md' }), step(work('Product Manager', 'Write the brief', ['docs/comparison.md 1']))], [finish('The brief is ready.')]),
     researcher: [{ calls: [{ name: 'web_search', args: { query: 'landing page tools' } }, { name: 'list_files', args: {} }] }, call('web_read', { url: 'https://tools.example/list' }), call('write_file', { path: 'docs/comparison.md', content: 'See https://tools.example/list' }), call('hand_in')],
     manager: [call('read_file', { path: 'docs/comparison.md' }), call('ask_owner', { question: 'For whom?', choices: ['Everyone', 'Developers'] }), r => call('write_file', { path: 'docs/brief.md', content: r.messages.at(-1)!.content! }), call('hand_in')],
   })
@@ -265,11 +267,11 @@ describe.each(MIXES)('the whole story with %s', mix => {
     await b.post(`/api/projects/${projectId}/posts`, { requestId: 'request-2', text: 'Compare tools and write a brief' })
     await until('the question', () => c.engine.openQuestions().length === 1)
     c.engine.answerQuestion(c.engine.openQuestions()[0]!.id, 'Developers')
-    await until('the brief', () => c.store.get(`select 1 from task where title='Write the brief' and state='done'`) !== undefined)
+    await until('the end', () => c.store.get(`select 1 from work_request where state='finished'`) !== undefined)
     const { posts } = (await b.get(`/api/projects/${projectId}/posts`)).json() as PostsAnswer
-    expect(posts.map(p => p.finished?.files.map(f => [f.path, f.untrusted]) ?? null)).toEqual([null, null, [['docs/comparison.md', true]], [['docs/brief.md', true]]])
+    expect(posts.map(p => p.finished?.files.map(f => [f.path, f.untrusted]) ?? null)).toEqual([null, null, [['docs/comparison.md', true]], null, [['docs/brief.md', true]], null])
     expect(web.requests.map(r => r.host + r.url)).toEqual(['tools.example/list'])
-    const brief = (await b.get(`/api/files/${posts[3]!.finished!.files[0]!.versionId}`)).body
+    const brief = (await b.get(`/api/files/${posts[4]!.finished!.files[0]!.versionId}`)).body
     expect(brief).toBe('The owner answered your question: Developers')
     s.check()
   })
@@ -311,10 +313,11 @@ describe.each(MIXES)('the whole story with %s', mix => {
     const db = peek(dir)
     try {
       expect(db.all('select title, state, routing from task order by rowid')).toEqual([
-        { title: 'Read the project chat', state: 'done', routing: 1 }, { title: 'Compare tools', state: 'done', routing: 0 }, { title: 'Write the brief', state: 'done', routing: 0 },
+        { title: 'Read the project chat', state: 'done', routing: 1 }, { title: 'Compare tools', state: 'done', routing: 0 }, { title: 'Read the project chat', state: 'done', routing: 1 },
+        { title: 'Write the brief', state: 'done', routing: 0 }, { title: 'Read the project chat', state: 'done', routing: 1 },
       ])
       expect(db.all('select f.path, v.version, v.untrusted from file_version v join file f on f.id=v.file_id order by v.rowid')).toEqual([{ path: 'docs/comparison.md', version: 1, untrusted: 1 }, { path: 'docs/brief.md', version: 1, untrusted: 1 }])
-      expect(db.all(`select text from post where author='agent' order by rowid`)).toHaveLength(3)
+      expect(db.all(`select text from post where author='agent' order by rowid`)).toHaveLength(5)
       expect(db.one(`select count(*) from event where type like 'check.%'`)).toBe(0)
       expect(db.one(`select count(*) from spend where state='open'`)).toBe(0)
       s.check()

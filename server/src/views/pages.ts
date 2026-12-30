@@ -1,6 +1,6 @@
 // What each page of the web app shows, read from the database at one moment.
 import type {
-  AgentInfo, FileInfo, InputInfo, PostInfo, PostsAnswer, ProjectAnswer, ProjectLine, ProjectsAnswer, QuestionInfo, QuestionsAnswer, TaskInfo, TaskState, ThreadAnswer, ThreadLine,
+  AgentInfo, DecisionKind, FileInfo, InputInfo, PostInfo, PostsAnswer, ProjectAnswer, ProjectLine, ProjectsAnswer, QuestionInfo, QuestionsAnswer, TaskInfo, TaskState, ThreadAnswer, ThreadLine,
 } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
@@ -50,11 +50,11 @@ export function pages(engine: Engine) {
   }
 
   const postsIn = (threadId: string): PostInfo[] =>
-    store.all<{ id: string; author: 'owner' | 'agent'; agent_id: string | null; text: string; created_at: number; delivery: PostInfo['delivery']; about_task_id: string | null }>(
-      `select p.id, p.author, p.agent_id, p.text, p.created_at, p.about_task_id,
+    store.all<{ id: string; author: 'owner' | 'agent'; agent_id: string | null; text: string; created_at: number; delivery: PostInfo['delivery']; about_task_id: string | null; decision: string | null; request: string | null; kind: DecisionKind | null }>(
+      `select p.id, p.author, p.agent_id, p.text, p.created_at, p.about_task_id, d.id decision, d.request_id request, d.kind,
          case when p.delivered_seq is not null then 'delivered' when p.unrouted=1 then 'waiting' when t.state not in ('done','stopped') then 'waiting' else 'none' end delivery
-       from post p left join task t on t.id=p.task_id where p.thread_id=? order by p.created_at, p.rowid`, threadId)
-      .map(p => ({ id: p.id, author: p.author, agent: p.agent_id ? agentOf(p.agent_id) : null, text: p.text, createdAt: p.created_at, delivery: p.delivery, finished: p.about_task_id ? finishedOf(p.about_task_id) : null }))
+       from post p left join task t on t.id=p.task_id left join handoff d on d.post_id=p.id where p.thread_id=? order by p.created_at, p.rowid`, threadId)
+      .map(p => ({ id: p.id, author: p.author, agent: p.agent_id ? agentOf(p.agent_id) : null, text: p.text, createdAt: p.created_at, delivery: p.delivery, finished: p.about_task_id ? finishedOf(p.about_task_id) : null, decision: p.decision ? { id: p.decision, requestId: p.request!, kind: p.kind! } : null }))
 
   function questions(taskId?: string): QuestionInfo[] {
     return engine.openQuestions().filter(q => taskId === undefined || q.taskId === taskId).map(q => {

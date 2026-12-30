@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { newId, type Store } from '../db/store.ts'
-import { hasCoordinator, routePosts } from './coordinator.ts'
+import { hasCoordinator, nextTurn } from './coordinator.ts'
 import { OwnerError } from './errors.ts'
 import { undoPick } from './decision.ts'
 import { closeQuestion, stopTask } from './questions.ts'
+import { getRequest, stopRequest } from './requests.ts'
 import { getTask, type TaskState } from './state.ts'
 
 /** "waiting": the agent reads it after its current step. "none": it is only saved, nobody acts on it. */
@@ -21,7 +22,7 @@ export function savePost(store: Store, threadId: string, text: string): { postId
     const postId = newId()
     store.run(`insert into post(id,thread_id,author,text,created_at,unrouted) values(?,?,'owner',?,?,1)`, postId, threadId, text, store.now())
     store.event('post.created', { projectId: thread.project_id }, { post: postId, thread: threadId })
-    routePosts(store, thread.project_id)
+    nextTurn(store, thread.project_id)
     return { postId, delivery: 'waiting' }
   }
   const reaches = task !== undefined && task.state !== 'done' && task.state !== 'stopped'
@@ -92,5 +93,13 @@ export const ownerActions = (store: Store) => ({
       if (!store.get('select 1 from task where id=?', taskId)) throw new OwnerError('not_found', 'There is no such task.')
       const stopped = stopTask(store, taskId)
       return { stopped, state: getTask(store, taskId).state }
+    }),
+
+  /** The whole request, with all its open tasks. No turn of the coordinator comes for it any more. */
+  stopRequest: (requestId: string, id: string) =>
+    once(store, requestId, ['stop-request', id], () => {
+      if (!getRequest(store, id)) throw new OwnerError('not_found', 'There is no such request.')
+      const stopped = stopRequest(store, id)
+      return { stopped, state: getRequest(store, id)!.state }
     }),
 })

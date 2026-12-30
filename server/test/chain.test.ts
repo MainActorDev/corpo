@@ -3,12 +3,12 @@ import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import type { DecisionAnswer, LiveChange, PostsAnswer, ProjectAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
+import type { DecisionAnswer, LiveChange, PostsAnswer, ProjectAnswer, QuestionsAnswer, RequestsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { folderCamera } from '../src/camera.ts'
 import { fakeAnthropic } from './support/anthropic.ts'
 import { fakeCamera } from './support/camera.ts'
 import { openCompany, type CompanyOptions } from './support/company.ts'
-import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, page, plays, roleOf } from './support/fakes.ts'
+import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, finish, page, plays, roleOf, step, turns, work } from './support/fakes.ts'
 import { checkHistory } from './support/model.ts'
 import { anthropicAt, CLAUDE } from './support/models.ts'
 import { peek, tempDir, until } from './support/setup.ts'
@@ -23,13 +23,11 @@ afterEach(async () => {
 
 const html = (text: string) => `<!doctype html><html lang="en"><body><h1>${text}</h1></body></html>`
 const save = (direction: string) => call('save_direction', { direction, name: `Idea ${direction}`, line: 'x', html: html(direction) })
-const thread = (agent: string, title: string, needs: string[] = []) => ({ agent, title, instructions: `Do: ${title}.`, needs })
 
 it.each(['openai', 'anthropic'] as const)('goes from a message over facts, a brief and two pages to work that gets only the picked page (%s)', async format => {
   const script = plays({
-    coordinator: [call('open_threads', { message: 'Four agents work on it.', threads: [
-      thread('Researcher', 'Facts'), thread('Product Manager', 'Brief', ['Facts']), thread('Designer', 'Pages', ['Brief']), thread('Researcher', 'Check', ['Pages']),
-    ] })],
+    coordinator: turns([step(work('Researcher', 'Facts'))], [call('read_file', { path: 'docs/facts.md' }), step(work('Product Manager', 'Brief', ['docs/facts.md 1']))],
+      [step(work('Designer', 'Pages', ['docs/brief.md 1']))], [step(work('Researcher', 'Check', ['design/direction-b.html 1']))], [finish('The page is checked.')]),
     researcher: [
       r => r.messages[1]!.content!.includes('Your task: Check') ? call('read_file', { path: 'design/direction-b.html' }) : call('web_search', { query: 'pages' }),
       r => r.messages[1]!.content!.includes('Your task: Check') ? call('write_file', { path: 'docs/check.md', content: r.messages.at(-1)!.content! }) : call('write_file', { path: 'docs/facts.md', content: 'Facts.' }),
@@ -68,16 +66,19 @@ it.each(['openai', 'anthropic'] as const)('goes from a message over facts, a bri
   const { questions: [q] } = await get<QuestionsAnswer>('/api/questions')
   // The search made the facts, the brief and the pages "from the web".
   expect(q!.decision!.directions.map(d => [d.letter, d.untrusted, d.pictures.length])).toEqual([['A', true, 2], ['B', true, 2]])
-  expect((await get<DecisionAnswer>(`/api/decisions/${q!.id}`)).next.map(n => [n.title, n.agent.name, n.state, n.received])).toEqual([['Check', 'Researcher', 'waiting', false]])
+  expect((await get<DecisionAnswer>(`/api/decisions/${q!.id}`)).next).toEqual([])
   await b.post(`/api/decisions/${q!.id}/answer`, { requestId: 'request-pick', pick: 'B' })
   await until('all is done', () => c.store.get(`select 1 from task where state<>'done'`) === undefined)
+  expect((await get<DecisionAnswer>(`/api/decisions/${q!.id}`)).next.map(n => [n.title, n.agent.name, n.state, n.received])).toEqual([['Check', 'Researcher', 'done', true]])
+  expect((await get<RequestsAnswer>(`/api/projects/${projectId}/requests`)).requests).toMatchObject([{ state: 'finished', decisions: [1, 2, 3, 4].map(nr => ({ nr, kind: 'step' })).concat({ nr: 5, kind: 'finish' } as never) }])
 
   const { threads } = await get<ProjectAnswer>(`/api/projects/${projectId}`)
   const check = await get<ThreadAnswer>(`/api/threads/${threads.find(t => t.title === 'Check')!.id}`)
   expect(check.inputs.map(i => i.path)).toEqual(['design/direction-b.html'])
   expect((await b.get(`/api/files/${check.files[0]!.versionId}`)).body).toContain(html('B'))
   expect((await get<PostsAnswer>(`/api/projects/${projectId}/posts`)).posts.map(p => [p.agent?.name, p.text.slice(0, 20)])).toEqual([
-    [undefined, 'Make a page'], ['Coordinator', 'Four agents work on '], ['Researcher', 'Finished "Facts": do'], ['Product Manager', 'Finished "Brief": do'], ['Designer', 'You picked direction'], ['Researcher', 'Finished "Check": do'],
+    [undefined, 'Make a page'], ['Coordinator', 'This is next.\nNext: '], ['Researcher', 'Finished "Facts": do'], ['Coordinator', 'This is next.\nNext: '], ['Product Manager', 'Finished "Brief": do'],
+    ['Coordinator', 'This is next.\nNext: '], ['Designer', 'You picked direction'], ['Coordinator', 'This is next.\nNext: '], ['Researcher', 'Finished "Check": do'], ['Coordinator', 'The page is checked.'],
   ])
   expect(new Set(service.requests.map(roleOf))).toEqual(new Set(['coordinator', 'researcher', 'manager', 'designer']))
   if ('wrong' in service) expect(service.wrong).toEqual([])

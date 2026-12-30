@@ -6,7 +6,7 @@ import type { Price } from '../src/engine/limits.ts'
 import { ANSWERED } from '../src/engine/questions.ts'
 import type { Letter } from '../src/engine/designer.ts'
 import { demoPage } from './camera.ts'
-import { BRIEF_TASK, CHAT_ANSWER, CHAT_NOTE, CHAT_TASK, COMPARISON, COMPARISON_TASK, DESIGN_QUESTION, DESIGN_TASK, DIRECTIONS, SAME_AGAIN, brief } from './texts.ts'
+import { BRIEF_TASK, CHAT_ANSWER, CHAT_LIST, CHAT_NOTE, CHAT_POINTS, CHAT_READY, CHAT_REASON, CHAT_TASK, COMPARISON, COMPARISON_TASK, DESIGN_QUESTION, DESIGN_TASK, DIRECTIONS, SAME_AGAIN, brief } from './texts.ts'
 
 export const DEMO_MODEL = 'demo-script'
 export const DEMO_PRICE: Price = { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 }
@@ -62,12 +62,22 @@ const CHAT_RESEARCHER: Turn[] = [
   { say: 'The answer is complete.', tool: 'hand_in', args: {}, seconds: 1 },
 ]
 
-/** Work goes to the Researcher, everything else gets an answer. The real coordinator understands what is meant; this one looks for words. */
+const CHAT_MANAGER: Turn[] = [
+  { say: 'I see what this project already has.', tool: 'list_files', args: {}, seconds: 2 },
+  { say: 'Now I write the list.', tool: 'write_file', args: { path: 'docs/open-points.md', content: CHAT_POINTS }, seconds: 3 },
+  { say: 'The list is complete.', tool: 'hand_in', args: {}, seconds: 1 },
+]
+
+/** Work goes to two agents at the same time, and their results bring the end. Everything else gets an answer. The real coordinator understands what is meant; this one looks for words. */
 function coordinator(messages: readonly ProviderMessage[]): Turn {
+  const opening = messages.find(m => m.role === 'user')?.content ?? ''
   const words = messages.filter(m => m.role === 'user').slice(1).map(m => m.content ?? '').join(' ')
+  // New words while a request is open belong to it, because a script cannot tell.
+  const request = opening.includes('Say with "request"') ? { request: 'same' } : {}
+  if (!words) return { say: '', tool: 'finish', args: { message: CHAT_READY }, seconds: 2 }
   return /\b(compare|find|look|research|search|write)\b/i.test(words)
-    ? { say: '', tool: 'open_threads', args: { threads: [{ agent: 'Researcher', ...CHAT_TASK, needs: [] }], message: 'The Researcher looks into it. This is the demo, so a script does the work.' }, seconds: 2 }
-    : { say: '', tool: 'answer', args: { message: CHAT_ANSWER }, seconds: 2 }
+    ? { say: '', tool: 'start_step', args: { reason: CHAT_REASON, tasks: [{ agent: 'Researcher', ...CHAT_TASK }, { agent: 'Product Manager', ...CHAT_LIST }], ...request }, seconds: 2 }
+    : { say: '', tool: 'finish', args: { message: CHAT_ANSWER, ...request }, seconds: 2 }
 }
 
 /** A turn that was cut by a restart is played again. A failed one is not: the agent has read the error. */
@@ -81,7 +91,7 @@ export function nextTurn(messages: readonly ProviderMessage[]): Turn {
   if (opening.startsWith('You look after the chat')) return coordinator(messages)
   const answer = messages.findLast(m => m.role === 'user' && m.content?.startsWith(ANSWERED))?.content?.slice(ANSWERED.length) ?? ''
   if (opening.includes(DESIGN_TASK.title)) return designer(turnsDone(messages))
-  const turns = opening.includes(BRIEF_TASK.title) ? productManager(answer) : opening.includes(COMPARISON_TASK.title) ? RESEARCHER : opening.includes(CHAT_TASK.title) ? CHAT_RESEARCHER : []
+  const turns = opening.includes(BRIEF_TASK.title) ? productManager(answer) : opening.includes(COMPARISON_TASK.title) ? RESEARCHER : opening.includes(CHAT_TASK.title) ? CHAT_RESEARCHER : opening.includes(CHAT_LIST.title) ? CHAT_MANAGER : []
   return turns[turnsDone(messages)] ?? { say: 'My work is complete.', tool: 'hand_in', args: {}, seconds: 1 }
 }
 

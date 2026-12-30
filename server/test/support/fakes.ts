@@ -173,6 +173,19 @@ export function plays(scripts: Partial<Record<Role, (Reply | ((r: ModelRequest) 
     return typeof step === 'function' ? step(r) : step
   }
 }
+/** The coordinator has a new turn after each step. How many steps the request of this turn has already had. */
+export const stepsBefore = (r: ModelRequest): number => r.messages[1]!.content!.match(/^- \d+\. Step, because/gm)?.length ?? 0
+/** What the coordinator does in its first turn, in the turn after the first step, and so on. The last list also serves every later turn. */
+export const turns = (...all: (Reply | ((r: ModelRequest) => Reply | Promise<Reply>))[][]) => Array.from({ length: 12 }, (_, i) => (r: ModelRequest) => {
+  const step = (all[stepsBefore(r)] ?? all.at(-1)!)[i] ?? { text: 'I have nothing more to say.' }
+  return typeof step === 'function' ? step(r) : step
+})
+export interface Work { agent: string; title: string; instructions: string; files: { path: string; version: number }[] }
+/** A task of a step. Files are written as "docs/a.md 1". */
+export const work = (agent: string, title: string, files: string[] = [], instructions = `Do: ${title}.`): Work =>
+  ({ agent, title, instructions, files: files.map(f => ({ path: f.slice(0, f.lastIndexOf(' ')), version: Number(f.slice(f.lastIndexOf(' ') + 1)) })) })
+export const step = (...tasks: Work[]): Say => call('start_step', { reason: 'This is next.', tasks })
+export const finish = (message = 'It is ready.'): Say => call('finish', { message })
 export const call = (name: string, args: object = {}): Say => ({ calls: [{ name, args }] })
 
 // Tavily

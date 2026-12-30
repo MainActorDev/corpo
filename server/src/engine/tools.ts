@@ -44,7 +44,7 @@ export function tool<S extends z.ZodType>(name: string, description: string, sch
 }
 
 /** The tools that every kind of agent has, and the way to change something. */
-export function commonTools(ctx: ToolContext) {
+export function commonTools(ctx: ToolContext, onAsk: (question: string) => void = () => {}) {
   const { store, files, claim } = ctx
   const { project_id: projectId } = getTask(store, claim.taskId)
 
@@ -109,11 +109,25 @@ export function commonTools(ctx: ToolContext) {
       question: z.string().trim().min(1).max(4000),
       choices: z.array(z.string().trim().min(1).max(200)).max(8).optional().describe('Short answers to pick from'),
     }), args => change(
-      () => 'The question was sent to the owner. The answer comes in a later message.',
+      () => {
+        onAsk(args.question)
+        return 'The question was sent to the owner. The answer comes in a later message.'
+      },
       () => askForAgent(store, claim.runId, args.question, [...new Set(args.choices ?? [])]),
     ))
 
   return { read, list, ask, change, safePath, projectId }
+}
+
+/**
+ * Two tasks of one step work at the same time and know nothing of each other, so they never write the same file. Steps from
+ * before this rule are left alone. Only inside write().
+ */
+export function mustBeFree(store: Store, taskId: string, path: string): void {
+  const other = store.get<{ title: string }>(
+    `select o.title from task me join handoff s on s.id=me.step_id and s.one_writer=1 join task o on o.step_id=s.id and o.id<>me.id join file_version v on v.task_id=o.id join file f on f.id=v.file_id
+     where me.id=? and f.path=? limit 1`, taskId, path)
+  if (other) throw new ToolRefusal(`another agent that works at the same time as you has already saved ${JSON.stringify(path)}, for ${JSON.stringify(other.title)}, so nothing was saved. Save your work under another file name`)
 }
 
 /** Records a new version of a file whose content is already on the disk; only inside write(). It gets the mark of its task. */
@@ -142,6 +156,7 @@ export function makeTools(ctx: ToolContext): LoopTool[] {
         // The content first, then its record: a crash in between leaves content nobody knows, which is cleaned up later.
         const sha256 = files.put(content)
         return change(() => {
+          mustBeFree(store, claim.taskId, name)
           const { version } = saveVersion(store, { projectId, path: name, sha256, size: content.length, lines: args.content.split('\n').length, taskId: claim.taskId, runId: claim.runId })
           return `Saved ${JSON.stringify(name)} version ${version}.`
         })

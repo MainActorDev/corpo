@@ -2,7 +2,7 @@
 import type { ChangeLimitsAnswer } from '../../../../server/src/api-types.ts'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { Input } from '@repo/shadcn-vue/components/ui/input'
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { announce } from '../../state/announce'
 import { dollars, grouped, microsOf } from '../../state/format'
 import { changed } from '../../state/live'
@@ -23,6 +23,13 @@ const wrong = ref('')
 const { busy, problem, send } = useSending(() => `limit:${props.field}`)
 const read = (text: string): number | undefined => isMoney.value ? microsOf(text) : /^(\d+|\d{1,3}(,\d{3})+)$/.test(text.trim()) ? Number(text.replaceAll(',', '')) : undefined
 const differs = computed(() => read(typed.value) !== props.value)
+/** What was saved, until the server's answer has it. Without this the field would show the old value for a moment. */
+const saved = ref('')
+watch(() => props.value, () => {
+  if (saved.value && draft.value === saved.value)
+    draft.value = ''
+  saved.value = ''
+}, { flush: 'sync' })
 
 async function save() {
   const n = read(typed.value)
@@ -36,7 +43,9 @@ async function save() {
   if (!answer)
     return
   // What was typed while it was on its way stays.
-  if (draft.value === sent)
+  if (props.value !== n)
+    saved.value = sent
+  else if (draft.value === sent)
     draft.value = ''
   announce(`${props.name}: ${word(n)} saved`)
   changed(['/api/limits', '/api/spend'], answer.asOf)
@@ -49,7 +58,7 @@ async function save() {
       <form class="flex items-center gap-2" novalidate :data-limit="field" @submit.prevent="save">
         <span v-if="isMoney" class="data text-muted-foreground" aria-hidden="true">$</span>
         <Input :id="id" v-model="typed" :aria-label="isMoney ? `${name}, in dollars` : `${name}, in tokens`" :inputmode="isMoney ? 'decimal' : 'numeric'" autocomplete="off" maxlength="20" :class="['text-right font-mono text-[13px] max-md:text-base', isMoney ? 'w-28' : 'w-32']" :aria-invalid="!!wrong || undefined" :aria-describedby="wrong ? `${id}-wrong` : undefined" />
-        <Button type="submit" size="sm" variant="outline" :disabled="busy || !differs">Save</Button>
+        <Button type="submit" size="sm" variant="outline" :disabled="busy || !differs || (!!saved && saved === draft)">Save</Button>
       </form>
     </SettingRow>
     <p v-if="wrong" :id="`${id}-wrong`" role="alert" class="px-4 pb-2 text-right text-[13px] text-bad">{{ wrong }}</p>

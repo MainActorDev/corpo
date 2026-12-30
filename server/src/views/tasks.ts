@@ -25,6 +25,7 @@ export function taskInfo(engine: Engine, t: TaskRow): TaskInfo {
     limit: { ms: t.limit_ms, tokens: t.limit_tokens, costMicros: t.limit_micros },
     runningSince: run && engine.isLive(run.id) ? run.marked_at : null,
     waitsForCamera: store.get(`select 1 from look where task_id=? and state='open'`, t.id) !== undefined,
+    requestId: t.request_id, decisionId: t.step_id,
     createdAt: t.created_at, updatedAt: t.updated_at,
   }
 }

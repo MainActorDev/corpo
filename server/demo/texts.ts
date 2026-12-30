@@ -26,14 +26,29 @@ export const CHAT_TASK = {
   title: 'Answer a question from the chat',
   instructions: 'The owner asked something in the project chat. Find an answer and save it as docs/answer.md.',
 }
+/** Works at the same time as the one above. Neither needs the other. */
+export const CHAT_LIST = {
+  title: 'List what is still open',
+  instructions: 'The owner asked something in the project chat. List what he has to decide himself and save it as docs/open-points.md.',
+}
+export const CHAT_REASON = 'An answer and a list of open points do not depend on each other, so two agents work at the same time. This is the demo, so a script does the work.'
+export const CHAT_READY = 'Both are ready: docs/answer.md and docs/open-points.md. This is the demo, so a script wrote them.'
 
-export const CHAT_ANSWER = 'This is the demo, so a script answers and not a model. The real coordinator reads your message, gives work to an agent, or answers from finished files. Ask me to compare something and I open a thread.'
+export const CHAT_ANSWER = 'This is the demo, so a script answers and not a model. The real coordinator reads your message, gives work to an agent, or answers from finished files. Ask me to compare something, and two agents start at the same time.'
 
 export const CHAT_NOTE = `# An answer from the demo
 
 *This text comes from the Corpo demo. No model wrote it and nothing was researched.*
 
 With a real model the Researcher would search the web here, open the pages and give a link for each claim.
+`
+
+export const CHAT_POINTS = `# Open points
+
+*This text comes from the Corpo demo. No model wrote it.*
+
+- Which of the options fits your budget.
+- Until when it has to be ready.
 `
 
 export const COMPARISON = `# Three ways to build the landing page
