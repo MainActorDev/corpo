@@ -1,7 +1,7 @@
 import type { ImagePart, ProviderMessage } from '@mainactordev/steward'
 import type { Store } from '../db/store.ts'
 import { DECIDE, isLost, isRouting, routingText } from './coordinator.ts'
-import { DESIGNER_NUDGE, DESIGNER_TOO_LONG, isDesigner } from './designer.ts'
+import { DESIGNER_NUDGE, DESIGNER_TOO_LONG, isDesigner, lettersNote } from './designer.ts'
 import { mustOwn, markTime, type Claim } from './queue.ts'
 import { PICK_OF_VERSION, type Pick } from './results.ts'
 import { getTask } from './state.ts'
@@ -54,7 +54,7 @@ export function answerOpenCalls(store: Store, taskId: string, note: 'cut' | 'not
     if (answered.has(call.id)) continue
     const effect = store.get<{ result: string }>('select result from effect where run_id=? and call_id=?', model.run_id, call.id)
     saveMessage(store, taskId, model.run_id, 'repair',
-      { role: 'tool', tool_call_id: call.id, content: effect?.result ?? (note === 'cut' ? CUT : NOT_RUN) }, effect === undefined)
+      { role: 'tool', tool_call_id: call.id, content: effect?.result ?? (note === 'cut' ? CUT : NOT_RUN) }, effect === undefined || effect.result.startsWith('error: '))
   }
 }
 
@@ -130,6 +130,7 @@ function openingText(store: Store, taskId: string): string {
   return [
     `Your task: ${task.title}`,
     task.instructions,
+    isDesigner(store, taskId) ? lettersNote(store, taskId, `${task.title}\n${task.instructions}`) : '',
     goal ? `The goal of the whole project, as information. Do only your task:\n${goal}` : '',
     inputs.length ? `Files you were given. Open them with read_file:\n${inputs.map(i => `- ${JSON.stringify(i.path)} version ${i.version}${i.pick === 'picked' ? ' (the page direction that the owner picked)' : ''}${i.untrusted ? ' (written from text of the web)' : ''}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n')

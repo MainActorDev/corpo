@@ -205,6 +205,83 @@ describe('a design', () => {
   })
 })
 
+describe('a second pair of pages', () => {
+  const C_TASK = 'Draw two new directions. Write direction B to design/direction-b.html and direction C to design/direction-c.html.'
+  const textOf = (r: ModelRequest) => r.messages[1]!.content!
+
+  it('is A and B again, whatever letters the task uses, and the earlier pick stays', async () => {
+    const said: string[] = []
+    const wrong = call('save_direction', { direction: 'C', name: 'Idea', line: 'x', html: html('c') })
+    const second = [save('B', 2), (r: ModelRequest) => { said.push(toolSays(r)); return wrong }, (r: ModelRequest) => { said.push(toolSays(r)); return save('A', 2) }, (r: ModelRequest) => { said.push(toolSays(r)); return LOOK }, SHOW]
+    const s = await studio(r => (textOf(r).includes('direction C') ? designer(second) : designer(ROUND()))(r))
+    s.engine.start()
+    const first = await s.asked()
+    await s.decide(first.id, 'A')
+    const again = s.engine.createTasks(s.design.projectId, [{ key: 'again', agentId: s.designer, title: 'Two new ones', instructions: C_TASK }]).again!
+    const q = await s.asked()
+    expect(q).toMatchObject({ kind: 'decision', taskId: again.taskId })
+    expect(q.decision!.directions.map(d => [d.letter, d.name, d.version])).toEqual([['A', 'Idea A2', 2], ['B', 'Idea B2', 2]])
+    expect(said).toEqual([
+      'Saved direction B as "design/direction-b.html" version 2. Direction A is not saved yet. Save it next, as a different page, with "direction": "A".',
+      expect.stringContaining('there are only "A" and "B". Your first page is "A"'),
+      'Saved direction A as "design/direction-a.html" version 2.',
+    ])
+    const openings = s.service.requests.map(textOf)
+    expect(openings[0]).not.toContain('There is no other letter.')
+    expect(openings.at(-1)).toContain('This project already has page directions from an earlier task. They stay saved as older versions. Save your own two pages as direction "A" and direction "B"')
+    // The first pick is still the first page.
+    expect((await s.decision(first.id)).decision).toMatchObject({ answer: { pick: 'A' }, directions: [{ version: 1, name: 'Idea A1' }, { version: 1 }] })
+    await s.decide(q.id, 'B')
+    expect(s.store.all('select f.path, v.version from task t join file_version v on v.id=t.picked_version_id join file f on f.id=v.file_id order by t.rowid')).toEqual([{ path: 'design/direction-a.html', version: 1 }, { path: 'design/direction-b.html', version: 2 }])
+    const steps = (await s.get<ThreadAnswer>(`/api/threads/${again.threadId}`)).steps
+    expect(steps.filter(x => x.tool === 'save_direction' && x.state === 'ok').map(x => x.target)).toEqual(['design/direction-b.html version 2', 'design/direction-a.html version 2'])
+  })
+
+  it('the coordinator is told so too, also when the owner wrote its instructions', async () => {
+    const s = await studio(plays({ coordinator: [call('finish', { message: 'Yes.' })] }))
+    s.store.write(() => s.store.run(`update agent set prompt='You are the coordinator. My own words.' where builtin='coordinator'`))
+    s.engine.start()
+    await s.b.post(`/api/projects/${s.design.projectId}/posts`, { requestId: 'request-chat', text: 'Two new ones' })
+    await until('it was read', () => s.service.requests.some(r => roleOf(r) === 'coordinator'))
+    expect(s.service.requests.find(r => roleOf(r) === 'coordinator')!.messages[0]!.content).toContain('never give it other letters or file names')
+  })
+})
+
+describe('the same page again and again', () => {
+  const saves = (s: Studio) => s.files().filter(f => f.startsWith('design/direction-b')).length
+
+  it('ends with a question after four times, and "Try again" says what is missing', async () => {
+    let told = ''
+    const s = await studio(designer([save('B', 1), save('B', 2), save('B', 3), save('B', 4), save('B', 5), r => { told = r.messages.at(-1)!.content!; return save('A') }, LOOK, SHOW]))
+    s.engine.start()
+    const q = await s.asked()
+    expect(q).toMatchObject({ kind: 'engine', reason: 'repeats', choices: [{ id: 'more', label: 'Try again' }, { id: 'stop', label: 'Stop' }] })
+    expect(q.text).toBe('The Designer tried to save direction B 5 times in a row and does not get on, so it was stopped. Saved so far: design/direction-b.html (version 4).')
+    expect([saves(s), s.service.requests.length]).toEqual([4, 5])
+    expect((await s.thread()).steps.filter(x => x.tool === 'save_direction').map(x => x.state)).toEqual(['ok', 'ok', 'ok', 'ok', 'failed'])
+    expect((await s.thread()).steps.at(-1)).toMatchObject({ kind: 'question' })
+    s.engine.answerQuestion(q.id, 'more')
+    await until('it asks to pick', () => s.engine.openQuestions().some(x => x.kind === 'decision'))
+    expect(told).toContain('Do not save that one again now. Direction A is not saved yet.')
+  })
+
+  it('also counts saves that were refused, and letters that do not exist', async () => {
+    const bad = call('save_direction', { direction: 'B', name: 'x', line: 'x', html: '<p>not a page' })
+    const c = call('save_direction', { direction: 'C', name: 'x', line: 'x', html: html('c') })
+    const s = await studio(designer([save('B'), c, bad, c, bad]))
+    s.engine.start()
+    expect((await s.asked()).reason).toBe('repeats')
+    expect(saves(s)).toBe(1)
+  })
+
+  it('does not count pages in turn, or after a look', async () => {
+    const s = await studio(designer([save('A'), save('B'), save('A', 2), save('B', 2), LOOK, save('B', 3), save('B', 4), save('B', 5), save('B', 6), LOOK, save('B', 7), LOOK, SHOW]))
+    s.engine.start()
+    expect((await s.asked()).kind).toBe('decision')
+    expect(saves(s)).toBe(7)
+  })
+})
+
 describe('a pick', () => {
   const picked = async (): Promise<[Studio, string]> => {
     const s = await studio(designer(ROUND()))

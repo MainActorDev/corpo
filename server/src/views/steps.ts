@@ -163,7 +163,8 @@ function describeCall(tool: string, json: string, result: string | null, fileVer
   const clean = projectPath(args.path)
   const path = 'path' in clean ? clean.path : args.path
   // read_file without a number does not say which version it got, so none is claimed.
-  const saved = tool === 'write_file' || tool === 'save_direction' ? / version (\d+)\.$/.exec(result ?? '')?.[1] : tool === 'read_file' ? args.version : undefined
+  // After the version, the Designer is told what is missing.
+  const saved = tool === 'save_direction' ? /^Saved direction [AB] as "[^"]+" version (\d+)\./.exec(result ?? '')?.[1] : tool === 'write_file' ? / version (\d+)\.$/.exec(result ?? '')?.[1] : tool === 'read_file' ? args.version : undefined
   const version = saved === undefined ? undefined : Number(saved)
   return {
     target: oneLine(version ? `${path} version ${version}` : path),

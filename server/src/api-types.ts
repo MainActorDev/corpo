@@ -109,6 +109,7 @@ export interface QuestionInfo {
   /**
    * agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal;
    * key and credit (these two and no_model are solved under Settings, AI models), busy, too_long, sensitive, context;
+   * repeats (the Designer saved one page again and again);
    * routing: the coordinator could not decide, the choices are the agents;
    * decisions: the limit of decisions in one request is reached, the choices are more, finish and stop;
    * camera: the page camera does not run or failed, the choices are more, without and stop; decision: see `decision`.
