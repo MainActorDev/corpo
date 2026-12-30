@@ -82,16 +82,18 @@ test('the frame alone stops a page, also when the second address has lost its he
   expect(stranger.heard).toEqual([])
   expect([new URL(page.url()).pathname, await page.title()]).toEqual([d.path, title])
 
-  // The control: the same page in a frame of the same app, without the sandbox. Its script runs, and its link takes the whole window.
+  // The control: the same page in a frame of the same app, without the sandbox. Its script or its link takes the whole window.
   what = link
   await page.evaluate(src => {
     const free = Object.assign(document.createElement('iframe'), { src, id: 'free' })
     free.style.cssText = 'position:fixed;inset:0;width:600px;height:400px;z-index:9999;background:white'
     document.body.append(free)
   }, `${site.pagesOrigin}/page/x`)
-  await expect(page.frameLocator('#free').locator('html[data-ran]')).toHaveCount(1)
-  await page.mouse.click(300, 200)
-  await expect.poll(() => stranger.heard.join()).toMatch(/\/(top|takeover)/)
+  // Its script may take the window at once, before anybody can look into the frame. Where the browser stops that, the click does it.
+  await expect(async () => {
+    if (stranger.heard.length === 0) await page.mouse.click(300, 200)
+    await expect.poll(() => stranger.heard.join(), { timeout: 2000 }).toMatch(/\/(top|takeover)/)
+  }).toPass({ timeout: 30_000 })
 })
 
 test('a link that no longer works is renewed by itself', async ({ page, site, outside }) => {
