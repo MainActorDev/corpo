@@ -12,14 +12,18 @@ function chunk(type: string, data: Buffer): Buffer {
   return out
 }
 
+type Colour = readonly [number, number, number]
 /** A picture in one colour. */
-export function plainPng(width: number, height: number, [r, g, b]: readonly [number, number, number]): Buffer {
+export const plainPng = (width: number, height: number, colour: Colour): Buffer => stripedPng(width, height, [colour])
+
+/** A picture with upright stripes of the same width, from left to right. */
+export function stripedPng(width: number, height: number, colours: readonly Colour[]): Buffer {
   const head = Buffer.alloc(13)
   head.writeUInt32BE(width, 0)
   head.writeUInt32BE(height, 4)
   head.set([8, 2, 0, 0, 0], 8)
   const line = Buffer.alloc(1 + width * 3)
-  for (let x = 0; x < width; x++) line.set([r, g, b], 1 + x * 3)
+  for (let x = 0; x < width; x++) line.set(colours[Math.floor(x * colours.length / width)]!, 1 + x * 3)
   return Buffer.concat([SIGNATURE, chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array<Buffer>(height).fill(line)))), chunk('IEND', Buffer.alloc(0))])
 }
 

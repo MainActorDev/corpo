@@ -111,7 +111,7 @@ export async function fakeAnthropic(answer: Script, kind: AnthropicKind = {}) {
   const requests: ModelRequest[] = []
   const bodies: AnthropicBody[] = []
   const headers: IncomingMessage['headers'][] = []
-  const state = { ping: pong as Reply, colour: { text: 'Green.' } as Reply, noPictures: 0 }
+  const state = { ping: pong as Reply, colour: { text: 'Yellow, blue, red.' } as Reply, /** The same question without the picture. */ colourless: { text: 'I see no picture.' } as Reply, noPictures: 0 }
   const pings: ModelRequest[] = []
   /** What was wrong with a request. Tests expect this to stay empty. */
   const wrong: string[] = []
@@ -135,7 +135,7 @@ export async function fakeAnthropic(answer: Script, kind: AnthropicKind = {}) {
     const test = isPing(request)
     const colour = isColour(request)
     if (!colour) (test ? pings : requests).push(request)
-    const reply = colour ? state.colour : test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
+    const reply = colour ? hasParts(request) ? state.colour : state.colourless : test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
     if ('status' in reply) return no(reply)
     await stream(res, reply)
   })

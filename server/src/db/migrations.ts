@@ -348,4 +348,9 @@ export const MIGRATIONS: readonly string[] = [
   update task set request_id='given-' || project_id, step_id='given-step-' || project_id where routing=0 and opened_by is null;
   update post set request_id='old-' || task_id where task_id in (select id from task where routing=1);
   `,
+  `
+  -- How the last test with a picture went. The test before this one said "cannot read pictures" too easily, so that is asked again.
+  alter table model add column images_test text;
+  update model set images=null where images=0;
+  `,
 ]

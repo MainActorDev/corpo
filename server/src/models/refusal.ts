@@ -1,6 +1,6 @@
 import { ProviderError } from '@mainactordev/steward'
 
-/** What the model service said no to. Only these words and the status leave this module, never the text of the service. */
+/** What the model service said no to. The text of the service is not in here: it may repeat the key. */
 export type RefusalKind = 'key' | 'credit' | 'busy' | 'sensitive' | 'context' | 'missing' | 'moved' | 'request'
 
 /** What the text of the service was about, for the test of a model. The text itself is not kept. */
@@ -10,13 +10,27 @@ export class ModelRefusal extends ProviderError {
   readonly kind: RefusalKind
   readonly retryAfterMs: number
   readonly about: About
-  constructor(kind: RefusalKind, status: number, retryAfterMs = 0, about: About = { model: false, thinking: false }) {
+  /** Private, so that no log and no answer gets it by accident. */
+  readonly #text: string
+  constructor(kind: RefusalKind, status: number, retryAfterMs = 0, about: About = { model: false, thinking: false }, text = '') {
     super(`the model service refused (${kind})`, kind === 'busy' ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_BAD_REQUEST', status, kind === 'busy')
     this.name = 'ModelRefusal'
     this.kind = kind
     this.retryAfterMs = retryAfterMs
     this.about = about
+    this.#text = text
   }
+
+  /** What the service wrote, made safe to show to the owner. Only for the test of a model. */
+  said(key: string | null): string | null { return shownWords(this.#text, key) }
+}
+
+const MOST_WORDS = 200
+/** Words from outside in one short line, without the key and without anything that looks like one, whole or half hidden. */
+export function shownWords(text: string, key: string | null): string | null {
+  const clean = (key ? text.replaceAll(key, '[hidden]') : text).replace(/[\p{C}\s]+/gu, ' ')
+    .replace(/\S*(?:\w\*{2,}\w|\*{3,})\S*/g, '[hidden]').replace(/[\w.+/=~-]{20,}/g, '[hidden]').trim()
+  return clean.length > MOST_WORDS ? `${clean.slice(0, MOST_WORDS)}…` : clean || null
 }
 
 /** No connection was made, so the service never got the call and nothing was billed. */

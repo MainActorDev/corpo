@@ -17,6 +17,8 @@ export interface ModelRow {
   answer_limit: OpenAIWays['answerLimit']; usage_asked: number; thinking_field: number; reports_usage: number | null
   /** Whether it reads pictures. Null: not known. */
   images: number | null
+  /** How the last test of that went, as JSON. */
+  images_test: string | null
   tested_at: number | null; test_result: string | null; test_status: number | null; rev: number; created_at: number
 }
 

@@ -85,11 +85,11 @@ export class Runner {
   constructor(options: RunnerOptions) { this.#o = options }
 
   /** Only inside write(). */
-  #setSees(model: ModelInUse, sees: false | null): void {
+  #setSees(model: ModelInUse, sees: false | null, status: number | null = null): void {
     const { store } = this.#o
     if (model.id === null) {
       if (sees === false) this.#cannotSee.add(model.model); else this.#cannotSee.delete(model.model)
-    } else if (store.run('update model set images=? where id=?', sees === false ? 0 : null, model.id)) store.event('model.changed', {}, { model: model.id })
+    } else if (store.run('update model set images=?, images_test=? where id=?', sees === false ? 0 : null, sees === false ? JSON.stringify({ kind: 'refused', status, said: null }) : null, model.id)) store.event('model.changed', {}, { model: model.id })
   }
 
   get running(): boolean { return this.#state === 'running' }
@@ -279,7 +279,7 @@ export class Runner {
               if (e instanceof NotReached) release(store, claim, reservation.spendId, 0)
               else if (isUnbilled(status)) release(store, claim, reservation.spendId, status as number)
               else keepOpenCalls(store, claim.runId)
-              if (maybePictures) this.#setSees(model, false)
+              if (maybePictures) this.#setSees(model, false, status as number)
               // Without the pictures it is refused too, so they were not the reason and nothing is known about them.
               else if (aboutRequest && withoutPictures) {
                 this.#setSees(model, null)

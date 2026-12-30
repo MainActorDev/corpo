@@ -6,6 +6,17 @@ import { dollars, grouped, microsOf } from './format.ts'
 export const formats: Record<ProviderFormat, string> = { openai: 'OpenAI format', anthropic: 'Anthropic format' }
 export const efforts: readonly Effort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
+/** Why it is not known, or not true, that a model reads pictures. */
+export function pictureSays(m: ModelInfo, who: string): string {
+  const t = m.pictureTest
+  if (!t || m.readsPictures === 'yes') return ''
+  const code = t.status ? ` (code ${t.status})` : ''
+  const said = t.said ? `: "${t.said}"` : '.'
+  if (t.kind === 'refused') return m.readsPictures === 'no' ? `${who} refused a picture${code}${said}` : `${who} refused the question with the picture and also without it${code}${said}`
+  if (t.kind === 'answered') return `It was shown yellow, blue and red stripes, and answered${said}`
+  return t.said || code ? `The last test with a picture failed${code}${said}` : 'The last test with a picture got no whole answer.'
+}
+
 /** Nobody can think: no model is chosen, or the key of the chosen one was removed. */
 export function noModel(d: ModelsAnswer): boolean {
   const m = d.models.find(x => x.id === d.defaultModel)
