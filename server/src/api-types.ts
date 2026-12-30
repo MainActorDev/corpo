@@ -390,6 +390,8 @@ export interface AgentDetail extends AgentLine, AgentFields {
   plugins: { id: string; name: string; allowed: boolean }[]
   /** Every skill, also those that are off, oldest first. `values` are only its own, the start values are in `settings`. Empty for the Coordinator, who never gets one. */
   skills: ({ id: string; name: string; description: string; settings: SkillSetting[] } & AgentUse)[]
+  /** Characters that the skills with the use "always" have together, and how many they may have. */
+  always: { used: number; max: number }
   /** The newest 20. `ms` of one that works is counted up to this answer. `version` is null for work from before Corpo kept it. */
   runs: { runId: string; taskId: string; threadId: string; projectId: string; title: string; state: RunState; startedAt: number; ms: number; tokensIn: number; tokensOut: number; calls: number; version: number | null }[]
 }

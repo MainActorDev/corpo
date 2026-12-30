@@ -5,7 +5,7 @@ import { differences, fieldsOf, hasWorked, mustAgent, mustVersion, versionsOf, t
 import type { Engine } from '../engine/engine.ts'
 import { dayOf, getLimits, startOfDay, used } from '../engine/limits.ts'
 import { guideFor } from '../engine/runner.ts'
-import { OPEN_SKILL } from '../engine/skills.ts'
+import { alwaysOf, MAX_ALWAYS, OPEN_SKILL } from '../engine/skills.ts'
 import { OWN_TOOLS, TOOLS } from '../engine/tools.ts'
 import type { Models } from '../models/store.ts'
 import { mayUse } from '../plugins/access.ts'
@@ -108,6 +108,7 @@ export function agentPages(engine: Engine, models: Models) {
           })),
           plugins: pluginsOf(a).map(p => ({ id: p.manifest.id, name: p.manifest.name, allowed: p.allowed })),
           skills: a.builtin === 'coordinator' ? [] : skillsFor(store, id),
+          always: { used: alwaysOf(store, id), max: MAX_ALWAYS },
           runs: store.all<RunRow>(`${RUNS} where t.agent_id=? and r.started_at is not null group by r.id order by r.started_at desc, r.rowid desc limit ?`, id, LAST_RUNS)
             .map(r => ({ runId: r.runId, taskId: r.taskId, threadId: r.threadId, projectId: r.projectId, title: r.title, state: r.state, startedAt: r.startedAt, ms: msOf(r), tokensIn: r.tokensIn, tokensOut: r.tokensOut, calls: r.calls, version: r.version })),
         },

@@ -38,11 +38,15 @@ export const knownTools = (store: Store, plugins: readonly Plugin[]): Set<string
 
 // What the owner does. All of it only inside write().
 
-function mustFitAlways(store: Store, agentId: string): void {
+/** How many characters of its instructions the skills with the use "always" take. */
+export function alwaysOf(store: Store, agentId: string): number {
   const texts = store.all<{ text: string }>(
     `select f.text from agent_skill a join skill s on s.id=a.skill_id join skill_version v on v.skill_id=s.id and v.nr=s.version join skill_file f on f.skill_version_id=v.id and f.path='${MAIN}'
      where a.agent_id=? and a."on"=1 and a.use='always'`, agentId)
-  if (texts.reduce((sum, t) => sum + bodyOf(t.text).length, 0) <= MAX_ALWAYS) return
+  return texts.reduce((sum, t) => sum + bodyOf(t.text).length, 0)
+}
+function mustFitAlways(store: Store, agentId: string): void {
+  if (alwaysOf(store, agentId) <= MAX_ALWAYS) return
   throw new OwnerError('bad_input', `All skills that are always used may have 60,000 characters together. With this one it would be more for the agent ${JSON.stringify(mustAgent(store, agentId).name)}.`)
 }
 

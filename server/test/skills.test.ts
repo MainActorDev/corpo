@@ -547,6 +547,8 @@ describe('60,000 characters that are always there', () => {
     const tooMuch = (res: Awaited<ReturnType<Site['post']>>, name = 'Researcher') => expect([...refused(res), res.json().message]).toEqual([...BAD, expect.stringMatching(new RegExp(`60,000 characters.*"${name}"`))])
     await c.use(a, c.researcher, { use: 'always' })
     expect((await c.use(b, c.researcher, { use: 'always' })).statusCode).toBe(200)
+    expect((await c.agent(c.researcher)).always).toEqual({ used: 60_000, max: 60_000 })
+    expect((await c.agent(c.manager)).always.used).toBe(0)
     const more = await c.write({ name: 'c', body: 'x' })
     const versions = c.versions()
     const events = c.store.lastEventId()
