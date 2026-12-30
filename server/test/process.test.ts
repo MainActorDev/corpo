@@ -6,11 +6,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
+import { demoPage } from '../demo/camera.ts'
 import { brief, COMPARISON } from '../demo/texts.ts'
 import { newAuthenticatorKey, openAccountVault, saveAccount } from '../src/accounts/account.ts'
 import { codeAt, timeStep } from '../src/accounts/codes.ts'
-import type { PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
+import type { PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, RequestsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openEngine } from '../src/engine/engine.ts'
+import { SHOWN_MARK } from '../src/pages/address.ts'
 import { NO_MODEL } from './support/models.ts'
 import { seedChain, tempDir, until } from './support/setup.ts'
 import { NAME, PASSWORD } from './support/web.ts'
@@ -47,7 +49,7 @@ function run(args: string[], env: Record<string, string>) {
 
 async function serve(program: string, env: Record<string, string>) {
   const port = await freePort()
-  const p = run([program], { PORT: String(port), ...env })
+  const p = run([program], { PORT: String(port), CORPO_PAGES_PORT: String(await freePort()), ...env })
   await until('the server answers', () => p.ended || p.output.includes(`Open http://127.0.0.1:${port}`))
   if (p.ended) throw new Error(`The server did not start: ${p.output}`)
   return Object.assign(p, { port })
@@ -96,13 +98,21 @@ async function finishDemo(dir: string, port: number, code: string): Promise<void
   const { questions: [q] } = await owner.get<QuestionsAnswer>('/api/questions')
   expect(q).toMatchObject({ projectName: 'Landing page', agent: { name: 'Product Manager' }, text: 'Who should the landing page speak to first?' })
   expect(await owner.post(`/api/questions/${q!.id}/answer`, { requestId: 'request-1', answer: 'Developers' })).toMatchObject({ answered: true })
+  await until('the Designer asks to pick', () => peek(dir).reasons.includes('decision'))
+  const { questions: [d] } = await owner.get<QuestionsAnswer>('/api/questions')
+  expect(d!.decision).toMatchObject({ looked: true, directions: [{ letter: 'A', pictures: [{ view: 'laptop' }, { view: 'phone' }] }, { letter: 'B' }] })
+  // The page itself comes from the other address.
+  const { url } = await owner.get<PageLinkAnswer>(`/api/pages/${d!.decision!.directions[1].versionId}`)
+  expect(new URL(url).port).not.toBe(String(port))
+  expect(await (await fetch(url)).text()).toBe(demoPage('B') + SHOWN_MARK)
+  expect(await owner.post(`/api/decisions/${d!.id}/answer`, { requestId: 'request-2', pick: 'B' })).toMatchObject({ answered: true })
   await until('the project is done', () => peek(dir).tasks.every(state => state === 'done'))
 
   const { projects } = await owner.get<ProjectsAnswer>('/api/projects')
   expect(projects.map(p => p.name)).toEqual(['Landing page'])
   const { threads } = await owner.get<ProjectAnswer>(`/api/projects/${projects[0]!.id}`)
   const [compare, write] = await Promise.all(threads.map(t => owner.get<ThreadAnswer>(`/api/threads/${t.id}`)))
-  expect(peek(dir).files.map(f => [f.path, f.version])).toEqual([['docs/comparison.md', 1], ['docs/brief.md', 1]])
+  expect(peek(dir).files.map(f => [f.path, f.version])).toEqual([['docs/comparison.md', 1], ['docs/brief.md', 1], ['design/direction-a.html', 1], ['design/direction-b.html', 1]])
   expect(compare!.steps.some(s => s.tool === 'read_file' && s.target === 'docs/notes.md' && s.state === 'failed')).toBe(true)
   expect(compare!.steps.at(-1)).toMatchObject({ kind: 'result', target: 'docs/comparison.md version 1' })
   expect(write!.inputs.map(i => i.versionId)).toEqual(compare!.files.map(f => f.versionId))
@@ -123,7 +133,7 @@ describe('the server', () => {
     expect(await first.exit, first.output).toEqual({ code: 0, signal: null })
     // The server ended the stream itself: reading it to its end does not fail.
     expect(await stream.text()).toMatch(/^retry: 2000\n/)
-    expect(peek(dir).tasks).toEqual(['queued', 'waiting'])
+    expect(peek(dir).tasks).toEqual(['queued', 'waiting', 'waiting'])
 
     const second = await startDemo(dir)
     await finishDemo(dir, second.port, codes[1]!)
@@ -131,7 +141,7 @@ describe('the server', () => {
     expect((await second.exit).code).toBe(0)
   })
 
-  it.each([1, 3, 4, 7])('ends with exactly the two files after SIGKILL in model call %i of the demo', async nth => {
+  it.each([1, 3, 4, 7])('ends with exactly the four files after SIGKILL in model call %i of the demo', async nth => {
     const dir = tempDir()
     const codes = await withAccount(dir)
     const first = await startDemo(dir)
@@ -146,7 +156,24 @@ describe('the server', () => {
     const third = await startDemo(dir)
     third.child.kill('SIGTERM')
     expect((await third.exit).code).toBe(0)
-    expect(peek(dir).files).toHaveLength(2)
+    expect(peek(dir).files).toHaveLength(4)
+  })
+
+  it('shows in the demo how two agents work at the same time after one message', async () => {
+    const dir = tempDir()
+    const codes = await withAccount(dir)
+    const demo = await startDemo(dir)
+    const owner = await client(demo.port, codes[0]!)
+    const { projects: [p] } = await owner.get<ProjectsAnswer>('/api/projects')
+    await owner.post(`/api/projects/${p!.id}/posts`, { requestId: 'request-chat', text: 'Compare two names' })
+    let requests: RequestsAnswer['requests'] = []
+    for (let i = 0; i < 1000 && requests[0]?.state !== 'finished'; i++) {
+      ({ requests } = await owner.get<RequestsAnswer>(`/api/projects/${p!.id}/requests`))
+      await new Promise(r => setTimeout(r, 20))
+    }
+    expect(requests).toMatchObject([{ state: 'finished', decisions: [{ kind: 'step', tasks: [{ agent: { name: 'Researcher' }, state: 'done' }, { agent: { name: 'Product Manager' }, state: 'done' }] }, { kind: 'finish' }] }])
+    demo.child.kill('SIGTERM')
+    expect((await demo.exit).code).toBe(0)
   })
 
   it('without a key asks the owner, for the thread and for a post in the chat', async () => {
@@ -196,6 +223,7 @@ describe('the server', () => {
     const running = await serve('src/main.ts', { CORPO_DATA_DIR: dir })
     await fails({}, 'Another Corpo server is already using this database.')
     await fails({ CORPO_DATA_DIR: tempDir(), PORT: String(running.port) }, 'The port is already in use')
+    await fails({ CORPO_DATA_DIR: tempDir(), PORT: String(await freePort()), CORPO_PAGES_PORT: String(running.port) }, 'where the pages of the Designer are shown, is already in use')
     running.child.kill('SIGTERM')
     await running.exit
     writeFileSync(join(dir, 'master.key'), Buffer.alloc(32))

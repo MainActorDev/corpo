@@ -14,6 +14,8 @@
     "demo": "pnpm --filter @corpo/web build && pnpm --filter @corpo/server demo",
     "demo:account": "pnpm --silent --filter @corpo/server demo:account",
     "demo:reset": "pnpm --silent --filter @corpo/server demo:reset",
+    "camera": "node scripts/camera.ts start",
+    "camera:stop": "node scripts/camera.ts stop",
     "trial": "pnpm --silent --filter @corpo/server trial",
     "dev:server": "pnpm --filter @corpo/server dev",
     "dev:web": "pnpm --filter @corpo/web dev",

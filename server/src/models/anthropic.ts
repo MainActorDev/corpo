@@ -17,7 +17,8 @@ export const HIDDEN_TOKENS = 1000
 
 type Cache = { cache_control?: { type: 'ephemeral' } }
 type Text = { type: 'text'; text: string } & Cache
-type Block = Text | ({ type: 'tool_use'; id: string; name: string; input: object } & Cache) | ({ type: 'tool_result'; tool_use_id: string; content?: string } & Cache)
+interface Picture { type: 'image'; source: { type: 'base64'; media_type: string; data: string } }
+type Block = Text | (Picture & Cache) | ({ type: 'tool_use'; id: string; name: string; input: object } & Cache) | ({ type: 'tool_result'; tool_use_id: string; content?: string } & Cache)
 export interface Turn { role: 'user' | 'assistant'; content: Block[] }
 
 const MARK = { cache_control: { type: 'ephemeral' } } as const
@@ -60,7 +61,8 @@ export function turnsOf(messages: readonly ProviderMessage[]): Turn[] {
   // A block without a visible sign is refused.
   const text = (content: string | null): Block[] => content?.trim() ? [{ type: 'text', text: content }] : []
   for (const m of messages) {
-    if (m.role === 'user') add('user', text(m.content))
+    // The pictures before the text that is about them, as the documents advise.
+    if (m.role === 'user') add('user', [...(m.parts ?? []).map((p): Block => ({ type: 'image', source: { type: 'base64', media_type: p.mimeType, data: p.data } })), ...text(m.content)])
     else if (m.role === 'tool') add('user', [{ type: 'tool_result', tool_use_id: idOf(m.tool_call_id ?? ''), ...(m.content?.trim() ? { content: m.content } : {}) }])
     else if (m.role === 'assistant') {
       add('assistant', [...text(m.content), ...(m.tool_calls ?? []).map((c): Block => ({ type: 'tool_use', id: idOf(c.id), name: c.function.name, input: inputOf(c.function.arguments) }))])

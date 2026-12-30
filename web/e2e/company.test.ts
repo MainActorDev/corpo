@@ -102,8 +102,12 @@ for (const [name, viewport, service, brain, theme] of WAYS) {
     await expect(page.locator('[data-coordinator]')).toHaveCount(0)
     await expect(page.locator('[data-post-by], [data-entry]').nth(1)).toHaveAttribute('data-post-by', 'agent')
     await expect(entry(page, FIRST)).toHaveAttribute('data-state', 'working')
-    await expect(entry(page, SECOND)).toContainText(phone ? 'Waiting its turn' : `Waits for ${FIRST}`)
+    // The next step is not decided yet, so nothing of it is there.
+    await expect(entry(page, SECOND)).toHaveCount(0)
     researches.open()
+
+    // The coordinator reads the result and says why the next one works.
+    await expect(page.locator('[data-post-by=agent]').filter({ hasText: 'The comparison is there' })).toContainText(new RegExp(`Product Manager.*${SECOND}`))
 
     // The line of the finished thread has its file, and the file says where it comes from.
     const finished = page.locator('[data-finished-line]').filter({ hasText: FIRST })
@@ -118,6 +122,7 @@ for (const [name, viewport, service, brain, theme] of WAYS) {
     await expect(page.locator('[data-nothing]')).toBeVisible()
     await untilState(page, SECOND, 'done')
     await page.goto((await threadOf(page, SECOND)).project)
+    await expect(page.locator('[data-post-by=agent]').last()).toContainText('The brief is ready in docs/brief.md.')
     // Made from a file that came from the web, so the brief has the mark too.
     await expect(entry(page, SECOND).locator('[data-file="docs/brief.md"] [data-web]')).toBeVisible()
     await entry(page, SECOND).locator('[data-file="docs/brief.md"]').click()
@@ -138,7 +143,7 @@ for (const place of ['the chat', 'Needs you'] as const) {
     outside!.answer = r => {
       if (roleOf(r) !== 'coordinator') return story(r)
       heard.push(r.messages.map(m => m.content).join('\n'))
-      return plays({ coordinator: heard.length === 1 ? [call('ask_owner', { question: 'For which country?', choices: ['Indonesia', 'Germany'] })] : [call('answer', { message: 'x' }), call('answer', { message: `Noted, answer ${heard.length}.` })] })(r)
+      return plays({ coordinator: heard.length === 1 ? [call('ask_owner', { question: 'For which country?', choices: ['Indonesia', 'Germany'] })] : [call('finish', { message: 'x' }), call('finish', { message: `Noted, answer ${heard.length}.` })] })(r)
     }
     const id = await ready(page, site)
     await page.goto(`/projects/${id}`)

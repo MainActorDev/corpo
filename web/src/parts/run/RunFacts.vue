@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Step, TaskInfo } from '../../../../server/src/api-types.ts'
 import { computed } from 'vue'
-import { doing, elapsed, ended, span } from '../../state/format'
+import { doing, elapsed, ended, span, wordOf } from '../../state/format'
 import { isCall } from '../../state/steps'
 import Amounts from './Amounts.vue'
 import StepNow from './StepNow.vue'
@@ -11,7 +11,7 @@ import StopTask from './StopTask.vue'
 const props = defineProps<{ task: TaskInfo, steps: Step[] }>()
 const running = computed(() => props.task.runningSince === null ? undefined : props.steps.findLast(s => s.state === 'running'))
 const said = computed(() => ({
-  working: props.task.runningSince === null ? 'Starts again soon' : doing(running.value), needs_you: 'Waits for your answer', stopped: 'Stopped by you', done: 'Finished', waiting: 'Not started', queued: 'Starts next',
+  working: props.task.runningSince === null ? 'Starts again soon' : doing(running.value), needs_you: 'Waits for your answer', stopped: 'Stopped by you', done: 'Finished', waiting: wordOf(props.task) ?? 'Not started', queued: 'Starts next',
 })[props.task.state])
 const calls = computed(() => props.steps.filter(isCall))
 const failed = computed(() => calls.value.filter(s => s.state === 'failed').length)

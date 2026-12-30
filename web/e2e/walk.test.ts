@@ -8,7 +8,8 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
   test.describe(size, () => {
     test.use({ viewport })
     test('every visible button and link does something', async ({ page, site }) => {
-      test.setTimeout(240_000)
+      // Thousands of requests: 90 seconds on a quiet machine, several times that on a busy one.
+      test.setTimeout(600_000)
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
       await signIn(page, site)
       await untilState(page, SECOND, 'needs_you')

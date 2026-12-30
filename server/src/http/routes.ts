@@ -4,11 +4,13 @@ import { backupCodesLeft, getAccount } from '../accounts/account.ts'
 import { PASSWORD_MAX } from '../accounts/passwords.ts'
 import { endOtherSessions, endSession, listSessions, type Session } from '../accounts/sessions.ts'
 import { signIn } from '../accounts/sign-in.ts'
-import type { AnswerAnswer, EndedAnswer, Me, PostAnswer, SessionsAnswer, SignInAnswer, StopAnswer } from '../api-types.ts'
+import type { AnswerAnswer, EndedAnswer, Me, PostAnswer, SessionsAnswer, SignInAnswer, StopAnswer, StopRequestAnswer } from '../api-types.ts'
 import type { Config } from '../config.ts'
 import type { Engine } from '../engine/engine.ts'
+import type { PageLinks } from '../pages/address.ts'
 import type { Vault } from '../secrets.ts'
 import { pages } from '../views/pages.ts'
+import { requestsOf } from '../views/requests.ts'
 import { cookieOptions } from './guard.ts'
 import { id, requestId } from './input.ts'
 import type { LiveStreams } from './live.ts'
@@ -22,7 +24,7 @@ const Answer = z.object({ requestId, answer: z.string().trim().min(1).max(20_000
 const Stop = z.object({ requestId })
 const eventId = z.string().regex(/^\d{1,15}$/, 'must be the number of an event').transform(Number)
 
-export interface RouteParts { config: Config; engine: Engine; vault: Vault; live: LiveStreams; headers: Record<string, string> }
+export interface RouteParts { config: Config; engine: Engine; vault: Vault; live: LiveStreams; headers: Record<string, string>; links: PageLinks }
 
 /** Signed in for certain: the guard lets nobody else through to a route that is not public. */
 const sessionOf = (req: FastifyRequest): Session => {
@@ -90,6 +92,7 @@ export function workRoutes(app: FastifyInstance, { engine, live, headers }: Rout
   app.get('/api/projects', async () => show.projects())
   app.get('/api/projects/:id', async req => show.project(Id.parse(req.params).id))
   app.get('/api/projects/:id/posts', async req => show.projectPosts(Id.parse(req.params).id))
+  app.get('/api/projects/:id/requests', async req => requestsOf(engine.store, Id.parse(req.params).id))
   app.get('/api/threads/:id', async req => show.thread(Id.parse(req.params).id))
   app.get('/api/questions', async () => show.questions())
 
@@ -122,6 +125,10 @@ export function workRoutes(app: FastifyInstance, { engine, live, headers }: Rout
   app.post('/api/tasks/:id/stop', async (req): Promise<StopAnswer> => {
     const { requestId } = Stop.parse(req.body)
     return engine.owner.stop(requestId, Id.parse(req.params).id)
+  })
+  app.post('/api/requests/:id/stop', async (req): Promise<StopRequestAnswer> => {
+    const { requestId } = Stop.parse(req.body)
+    return engine.owner.stopRequest(requestId, Id.parse(req.params).id)
   })
 
   app.get('/api/live', async (req, reply) => {

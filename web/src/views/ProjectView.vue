@@ -7,7 +7,7 @@ import { useTitle } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { announce } from '../state/announce'
-import { statusOf } from '../state/format'
+import { statusOf, wordOf } from '../state/format'
 import { useAnswer } from '../state/live'
 import Loading from '../parts/Loading.vue'
 import NotFound from '../parts/NotFound.vue'
@@ -55,7 +55,7 @@ watch(about, (now, before) => {
     return
   const moved = now.threads.filter(t => t.task && before.threads.some(b => b.id === t.id && b.task?.state !== t.task!.state))
   if (moved.length)
-    announce(moved.map(t => `${t.title}: ${words[statusOf[t.task!.state]]}`).join('. '))
+    announce(moved.map(t => `${t.title}: ${wordOf(t.task!) ?? words[statusOf[t.task!.state]]}`).join('. '))
 })
 </script>
 
@@ -68,7 +68,7 @@ watch(about, (now, before) => {
   <main v-else class="flex">
     <aside v-if="roomForSidebar" :class="['shrink-0 border-r', thread && roomForPanel ? 'w-58' : 'w-64']"><ProjectSidebar :projects="all.data?.projects ?? []" :about="about" :thread="thread" /></aside>
     <div v-if="!thread || roomForPanel || missing" class="flex flex-1 flex-col">
-      <ProjectBar :name="missing ? 'Project' : about?.project.name ?? ''">
+      <ProjectBar :project="missing ? undefined : project" tab="chat" :name="missing ? 'Project' : about?.project.name ?? ''">
         <Button v-if="!phone && !roomForSidebar" variant="ghost" size="icon-sm" class="-ml-2" aria-label="Show projects and threads" @click="menu = true"><PanelLeftIcon /></Button>
         <template v-if="!thread && members.length" #team><span class="mr-1 hidden gap-1 md:flex" role="img" :aria-label="`Agents in this project: ${members.map(a => a.name).join(', ')}`"><RoleMark v-for="a in members" :key="a.id" :name="a.name" class="size-6" /></span></template>
       </ProjectBar>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ThreadLine } from '../../../server/src/api-types.ts'
 import { ChevronRightIcon } from '@lucide/vue'
-import { statusOf } from '../state/format'
+import { statusOf, wordOf } from '../state/format'
 import StatusLabel from './StatusLabel.vue'
 
 /** The way from the project chat into a thread. */
@@ -15,7 +15,7 @@ defineProps<{ project: string, thread: ThreadLine, active?: boolean, note?: stri
   >
     <span class="flex-1 truncate font-medium">{{ thread.title }}</span>
     <span v-if="note" class="truncate text-muted-foreground text-xs max-sm:hidden">{{ note }}</span>
-    <StatusLabel v-if="thread.task" :status="statusOf[thread.task.state]" />
+    <StatusLabel v-if="thread.task" :status="statusOf[thread.task.state]" :word="wordOf(thread.task)" />
     <ChevronRightIcon class="size-3.5 shrink-0 text-muted-foreground" />
   </RouterLink>
 </template>

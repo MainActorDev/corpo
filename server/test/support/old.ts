@@ -4,13 +4,14 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MIGRATIONS } from '../../src/db/migrations.ts'
 import { openDatabase } from '../../src/db/open.ts'
+import { purposeOfProvider } from '../../src/models/store.ts'
 import { openVault } from '../../src/secrets.ts'
 import { tempDir } from './setup.ts'
 
 export const OLD_ZAI_KEY = 'planted-old-zai-key-77e1'
 
-/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers. */
-export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4; key?: boolean } = {}) {
+/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers, 5 the last one before the Designer. */
+export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5; key?: boolean } = {}) {
   const dataDir = tempDir()
   const keyFile = join(dataDir, 'master.key')
   writeFileSync(keyFile, randomBytes(32))
@@ -33,7 +34,21 @@ export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4; key?: bo
   message.run('t', 3, 'r', 'tool', json({ role: 'tool', tool_call_id: 'call_0', content: '{"given":[],"project":[]}' }), 7)
   db.exec(`insert into spend(run_id,task_id,model,day,state,micros,tokens,reserved_micros,tokens_in,tokens_cached,tokens_out,created_at,closed_at,after_seq,message_seq,finish)
     values('r','t','glm-5.4','2026-12-29','settled',1840,1100,5000,1000,0,100,5,6,1,2,'tool_calls')`)
-  if (key) db.prepare(`insert into secret(name,sealed,added_at,last_used_at) values('zai',?,3,4)`).run(vault.seal('secret.zai', Buffer.from(OLD_ZAI_KEY)))
+  if (layout === 5) {
+    const address = 'https://api.z.ai/api/paas/v4'
+    db.prepare(`insert into provider(id,name,format,address,key_header,sealed,key_added_at,created_at) values('zai','z.ai','openai',?,'bearer',?,3,3)`)
+      .run(address, vault.seal(purposeOfProvider({ id: 'zai', format: 'openai', address }), Buffer.from(OLD_ZAI_KEY)))
+    db.exec(`
+      insert into model(id,provider_id,model,name,context_tokens,max_output_tokens,price_in,price_cached,price_out,created_at) values('m','zai','glm-5.4','GLM-5.4',1000000,131072,1400000,260000,4400000,3);
+      insert into setting(key,value) values('default_model','"m"');
+      insert into thread(id,project_id,title,created_at) values('h2','p','Ask',3);
+      insert into task(id,project_id,thread_id,agent_id,title,instructions,state,limit_ms,limit_tokens,limit_micros,created_at,updated_at)
+        values('t2','p','h2','pm','Ask','Ask it.','needs_you',1800000,1000000,1000000,3,3);
+      insert into run(id,task_id,state,claims,queued_at,ended_at) values('r2','t2','asked',1,4,5);
+      insert into question(id,task_id,run_id,kind,reason,text,choices,detail,created_at,answer,closed_at) values
+        ('q1','t2','r2','agent','agent','First?','[]','{}',6,'Yes',7),('q2','t2','r2','agent','agent','Second?','[{"id":"Red","label":"Red"}]','{}',8,null,null);`)
+    message.run('t2', 1, 'r2', 'opening', json({ role: 'user', content: 'Your task: Ask\n\nAsk it.' }), 5)
+  } else if (key) db.prepare(`insert into secret(name,sealed,added_at,last_used_at) values('zai',?,3,4)`).run(vault.seal('secret.zai', Buffer.from(OLD_ZAI_KEY)))
   db.close()
   return { dataDir, keyFile }
 }

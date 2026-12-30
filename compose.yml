@@ -7,17 +7,41 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
-    ports: ['127.0.0.1:4180:4180']
+    # The second one shows only the pages of the Designer.
+    ports: ['127.0.0.1:4180:4180', '127.0.0.1:4181:4181']
     environment:
       CORPO_ORIGIN: ${CORPO_ORIGIN:-http://127.0.0.1:4180}
+      CORPO_PAGES_ORIGIN: ${CORPO_PAGES_ORIGIN:-http://127.0.0.1:4181}
       CORPO_TRUST_PROXY: ${CORPO_TRUST_PROXY:-}
       # Used until you save another address on the page of Web search.
       CORPO_SEARXNG_URL: ${CORPO_SEARXNG_URL:-http://searxng:8080}
       CORPO_SEARXNG_ENGINES: ${CORPO_SEARXNG_ENGINES:-}
     # The only place that can be written and stays. It holds the database, the files and the master key.
-    volumes: ['data:/data']
+    # The camera sees only the two folders below, and never this one.
+    volumes: ['data:/data', 'camera-in:/data/camera/in', 'camera-out:/data/camera/out']
     # SQLite puts large in-between results here.
     tmpfs: [/tmp]
+  # Takes the pictures that the Designer looks at. It opens pages that an AI wrote, so it has no network, no other data and no
+  # rights. Corpo works without it too: the Designer then asks you what to do.
+  camera:
+    build:
+      context: .
+      dockerfile: camera/Dockerfile
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    # The profile lets Chromium build its own sandbox. Everything else is as strict as Docker's own.
+    security_opt: ['no-new-privileges:true', 'seccomp=./camera/seccomp.json']
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 256
+    cpus: 2
+    environment:
+      HOME: /tmp
+      CAMERA_NO_SANDBOX: ${CAMERA_NO_SANDBOX:-}
+    volumes: ['camera-in:/camera/in:ro', 'camera-out:/camera/out']
+    tmpfs: ['/tmp:size=256m']
   # Finds the pages for Web search. Corpo works without it too: docker compose up app
   # A program of its own under AGPL-3.0. Corpo only talks to it over HTTP. It has no port on your machine.
   searxng:
@@ -39,3 +63,5 @@ services:
     tmpfs: ['/tmp', '/var/cache/searxng:uid=977,gid=977']
 volumes:
   data:
+  camera-in:
+  camera-out:

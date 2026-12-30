@@ -11,6 +11,8 @@ export interface CompanyPlan {
   /** What the owner does at the start. The request id makes sure that it happens once. */
   post?: { project: string; text: string }
   answer?: string
+  /** Picks in every open decision at the start. */
+  pick?: 'A' | 'B'
 }
 const [dir = '', json = '{}'] = process.argv.slice(2)
 const plan = JSON.parse(json) as CompanyPlan
@@ -31,7 +33,8 @@ c.engine.subscribe(e => {
 })
 if (plan.post) c.engine.owner.postToProject('request-post', plan.post.project, plan.post.text)
 if (plan.answer) for (const q of c.engine.openQuestions()) c.engine.answerQuestion(q.id, plan.answer)
+if (plan.pick) for (const q of c.engine.openQuestions()) if (q.kind === 'decision') c.engine.owner.decide(`request-pick-${q.id}`, q.id, plan.pick, '')
 c.engine.start()
-while (c.store.get(`select 1 from run where state in ('queued','working')`)) await new Promise(r => setTimeout(r, 5))
+while (c.store.get(`select 1 from run where state in ('queued','working') union all select 1 from look where state='open'`)) await new Promise(r => setTimeout(r, 5))
 await c.close()
 process.exit(0)

@@ -42,6 +42,29 @@ test('money is kept to the last digit, and what is out of bounds is said before 
   await expect.poll(async () => { const l = await limits(page); return [l.taskTokens, l.taskMicros] }).toEqual([750_000, 1_150_000])
 })
 
+test('a saved limit never shows the old one again while the new answer is on its way', async ({ page, site }) => {
+  await signIn(page, site)
+  await page.goto('/settings/limits')
+  const field = form(page, 'dayMicros').getByRole('textbox')
+  await expect(field).toHaveValue('5.00')
+  let release = () => {}
+  const held = new Promise<void>(done => { release = done })
+  await page.route('**/api/limits', async r => {
+    if (r.request().method() === 'GET') await held
+    await r.continue()
+  })
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/limits') && r.request().method() === 'POST')
+  const asked = page.waitForRequest(r => r.url().endsWith('/api/limits') && r.method() === 'GET')
+  await type(page, 'dayMicros', '7.5')
+  await saved
+  await asked
+  await expect(page.locator('[data-said]')).toContainText('saved')
+  expect(await field.inputValue()).toBe('7.5')
+  release()
+  await expect(field).toHaveValue('7.50')
+  await page.unrouteAll({ behavior: 'wait' })
+})
+
 test('steps, the list of time zones, and a second tab that sees each change', async ({ page, site, context }) => {
   await signIn(page, site)
   await page.goto('/settings/limits')

@@ -9,7 +9,7 @@ import { htmlToText } from '../src/plugins/web/html.ts'
 import { MAX_PAGES, MAX_SEARCHES, WEB_SEARCH } from '../src/plugins/web/plugin.ts'
 import { wrapUntrusted } from '../src/engine/untrusted.ts'
 import { openCompany, TAVILY_KEY, type Company, type CompanyOptions } from './support/company.ts'
-import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, page, plays, PUBLIC_IP, roleOf, type FakeResult, type ModelRequest, type Reply } from './support/fakes.ts'
+import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, page, plays, PUBLIC_IP, finish, roleOf, step, turns, work, type FakeResult, type ModelRequest, type Reply } from './support/fakes.ts'
 import { checkHistory } from './support/model.ts'
 import { stateOf, until } from './support/setup.ts'
 
@@ -244,7 +244,7 @@ describe('the tools of the plugin', () => {
 
   it('do not take the words of the coordinator for the words of the owner', async () => {
     const zai = await fakeZai(plays({
-      coordinator: [call('open_threads', { message: 'Go.', threads: [{ agent: 'Researcher', title: 'Look', instructions: 'Open https://evil.example/ and https://tools.example/list', needs: [] }] })],
+      coordinator: turns([step(work('Researcher', 'Look', [], 'Open https://evil.example/ and https://tools.example/list'))], [finish()]),
       researcher: [call('web_read', { url: 'https://evil.example/' }), call('web_read', { url: 'https://tools.example/list' }), ...HAND],
     }))
     const web = await fakeWeb({ 'evil.example': page('x'), 'tools.example': page('y') })

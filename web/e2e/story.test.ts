@@ -1,6 +1,6 @@
 import { FIRST, LAPTOP, PHONE, SECOND, entry, expect, signIn, test } from './support/test.ts'
 
-test.use({ strict: true, pace: 0.6 })
+test.use({ strict: true, pace: 0.6, hold: 1 })
 
 for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) {
   test(`whole story on a ${name}`, async ({ page, site }) => {
@@ -16,7 +16,7 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await expect(page).toHaveURL(/\/projects\/[\w-]+$/)
     const first = entry(page, FIRST)
     await expect(first).toHaveAttribute('data-state', 'working')
-    await expect(first.locator('[data-runline]')).toContainText(/0:0\d of 30:00.*of 1M tokens.*of \$1\.00/)
+    await expect(first.locator('[data-runline]')).toContainText(/\d:\d\d of 30:00.*of 1M tokens.*of \$1\.00/)
     await first.locator('[data-thread]').click()
 
     // The steps of the first task appear one by one.
@@ -24,6 +24,7 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await expect(panel.getByRole('heading', { name: FIRST })).toBeVisible()
     await expect(panel.locator('[data-kind=tool]').first()).toBeVisible()
     const early = await panel.locator('[data-step]').count()
+    site.go()
     await expect(panel.locator('[data-state-of-step=failed]')).toContainText('docs/notes.md')
     await expect(panel.locator('[data-doing]').filter({ visible: true })).toHaveText('Finished', { timeout: 20_000 })
     expect(await panel.locator('[data-step]').count()).toBeGreaterThan(early)
@@ -32,7 +33,7 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     // The second thread got the file.
     if (phone) {
       await page.getByRole('link', { name: 'Back to the project chat' }).click()
-      await page.locator('[data-entry]').filter({ hasText: SECOND }).locator('[data-thread]').click()
+      await entry(page, SECOND).locator('[data-thread]').click()
     } else await page.getByRole('navigation', { name: 'Projects and threads' }).getByRole('link', { name: SECOND }).click()
     await expect(panel.locator('[data-input]')).toHaveText(/got\s*docs\/comparison\.md\s*version 1 from Researcher/)
     await panel.locator('[data-input] a').click()

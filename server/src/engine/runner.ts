@@ -1,14 +1,16 @@
 import { runLoop, type LoopTool, type Provider, type ProviderMessage, type ProviderResponse, type ProviderTool } from '@mainactordev/steward'
 import { isStorageError, type Store } from '../db/store.ts'
 import type { FileStore } from '../files.ts'
-import type { ModelAnswer } from '../models/connect.ts'
+import type { ModelAnswer, ModelInUse } from '../models/connect.ts'
 import { isUnbilled, ModelRefusal, NotReached } from '../models/refusal.ts'
 import { mayUse } from '../plugins/access.ts'
 import type { Plugin } from '../plugins/plugin.ts'
-import { coordinatorTools, isLost, isRouting } from './coordinator.ts'
+import { COORDINATOR_GUIDE, coordinatorTools, isLost, isRouting } from './coordinator.ts'
+import { DESIGNER_GUIDE, designerTools, isDesigner } from './designer.ts'
 import { finishWord, problemOfFailure, problemOfFinish, type Problem } from './failures.ts'
 import { CUT_ANSWER, deliverPosts, prepareHistory, readHistory, saveStep, type NoStart } from './history.ts'
 import { getLimits, inputBound, keepOpenCalls, release, remainingMs, reserve, settle, type LimitName } from './limits.ts'
+import { hasPictures, isBlind, setBlind, withBytes, withNewestPictures } from './looks.ts'
 import { askAboutProblem } from './questions.ts'
 import { claimRun, isOwn, mustOwn, nextQueued, putBack, type Claim } from './queue.ts'
 import { getTask } from './state.ts'
@@ -77,7 +79,18 @@ export class Runner {
   #state: 'idle' | 'running' | 'closing' | 'halted' = 'idle'
   #unsubscribe: (() => void) | undefined
 
+  /** For models that are not in the database. */
+  readonly #cannotSee = new Set<string>()
+
   constructor(options: RunnerOptions) { this.#o = options }
+
+  /** Only inside write(). */
+  #setSees(model: ModelInUse, sees: false | null): void {
+    const { store } = this.#o
+    if (model.id === null) {
+      if (sees === false) this.#cannotSee.add(model.model); else this.#cannotSee.delete(model.model)
+    } else if (store.run('update model set images=? where id=?', sees === false ? 0 : null, model.id)) store.event('model.changed', {}, { model: model.id })
+  }
 
   get running(): boolean { return this.#state === 'running' }
   get hasFreePlace(): boolean { return this.#active.size < getLimits(this.#o.store).atOnce }
@@ -158,7 +171,7 @@ export class Runner {
   }
 
   /** One pass through Steward's loop. Returns what went wrong, or nothing when the run ended or the agent only sent text. */
-  async #attempt(claim: Claim, stop: AbortController, start: { history: ProviderMessage[]; userMessage: string }): Promise<Problem | undefined> {
+  async #attempt(claim: Claim, stop: AbortController, start: Exclude<ReturnType<typeof prepareHistory>, string>): Promise<Problem | undefined> {
     const { store, files } = this.#o
     const task = getTask(store, claim.taskId)
     const agent = store.get<{ prompt: string; max_output_tokens: number | null }>('select * from agent where id=?', task.agent_id)!
@@ -202,8 +215,11 @@ export class Runner {
       },
     })
     const context = { store, files, claim, callId: () => currentCall }
-    const own = (routing ? coordinatorTools(context) : makeTools(context)).map(guarded)
-    const added = routing ? [] : this.#o.plugins.map(p => ({ id: p.id, tools: p.tools(context).map(t => guarded({
+    const designs = isDesigner(store, task.id)
+    /** Not known counts as yes: the first request with a picture finds it out. */
+    const sees = (model: ModelInUse) => model.images !== false && !this.#cannotSee.has(model.model)
+    const own = (routing ? coordinatorTools(context) : designs ? designerTools({ ...context, sees: () => { const now = service(); return 'none' in now || sees(now) } }) : makeTools(context)).map(guarded)
+    const added = routing || designs ? [] : this.#o.plugins.map(p => ({ id: p.id, tools: p.tools(context).map(t => guarded({
       ...t,
       // Also here: the access can go away between the answer of the model and this call.
       execute: async (args, ctx) => {
@@ -227,6 +243,8 @@ export class Runner {
           throw new Error('no decision')
         }
         const toolDefs = refreshTools()
+        /** Set after a refusal that may have been about the pictures, until the same request went out without them. */
+        let withoutPictures = false
         for (let attempt = 0; ; attempt++) {
           // Lets a stop, a timer or another run in, also when a model service answers without any waiting.
           await new Promise(resolve => setImmediate(resolve))
@@ -238,23 +256,42 @@ export class Runner {
           }
           const { price, who } = model
           const maxOutput = Math.min(longest, model.maxOutputTokens)
-          const input = inputBound(store, task.id, model.model, messages, toolDefs, model.fields(maxOutput), model.id, model.hiddenTokens)
-          const reservation = guard(() => store.write(() => reserve(store, claim, { model: model.model, modelId: model.id, price, maxOutput, input })))
+          // Checksums stand for the pictures until the request goes out, so their bytes never count as text.
+          const shown = withNewestPictures(messages, sees(model) && !isBlind(store, task.id))
+          const input = inputBound(store, task.id, model.model, shown, toolDefs, model.fields(maxOutput), model.id, model.hiddenTokens)
+          const reservation = guard(() => store.write(() => {
+            if (hasPictures(messages) && !hasPictures(shown)) setBlind(store, task.id, true)
+            return reserve(store, claim, { model: model.model, modelId: model.id, price, maxOutput, input })
+          }))
           if (!reservation.ok) {
             problem = { reason: reservation.limit, text: LIMIT_TEXT[reservation.limit], detail: { limit: reservation.limit, day: reservation.day, dayLimit: reservation.dayLimit } }
             throw new Error('limit reached')
           }
           let res: ProviderResponse
           try {
-            res = await until(model.provider.complete(messages, toolDefs, { ...opts, params: { max_tokens: maxOutput } }), opts.signal)
+            const request = guard(() => withBytes(files, shown))
+            res = await until(model.provider.complete(request, toolDefs, { ...opts, params: { max_tokens: maxOutput } }), opts.signal)
           } catch (e) {
             const { retryable, status } = e as { retryable?: unknown; status?: unknown }
+            const aboutRequest = e instanceof ModelRefusal && e.kind === 'request' && !e.about.model && [400, 415, 422].includes(e.status ?? 0)
+            const maybePictures = aboutRequest && hasPictures(shown) && model.images === null
             guard(() => store.write(() => {
               if (e instanceof NotReached) release(store, claim, reservation.spendId, 0)
               else if (isUnbilled(status)) release(store, claim, reservation.spendId, status as number)
               else keepOpenCalls(store, claim.runId)
+              if (maybePictures) this.#setSees(model, false)
+              // Without the pictures it is refused too, so they were not the reason and nothing is known about them.
+              else if (aboutRequest && withoutPictures) {
+                this.#setSees(model, null)
+                setBlind(store, task.id, false)
+              }
             }))
             if (opts.signal?.aborted) throw e
+            if (maybePictures) {
+              withoutPictures = true
+              attempt--
+              continue
+            }
             const delay = this.#o.retryDelaysMs[attempt]
             if (retryable !== true || delay === undefined) {
               problem = problemOfFailure(e, attempt + 1, who)
@@ -284,8 +321,9 @@ export class Runner {
     }
 
     try {
-      await runLoop(`${agent.prompt}\n\n${GUIDE}`, start.userMessage, {
-        provider, tools, history: start.history, signal: stop.signal,
+      await runLoop(`${agent.prompt}\n\n${routing ? COORDINATOR_GUIDE : designs ? DESIGNER_GUIDE : GUIDE}`, start.userMessage, {
+        // All pictures come through as they are saved: which of them the model gets is decided above.
+        provider, tools, history: start.history, images: start.images, maxImagesPerTurn: Number.MAX_SAFE_INTEGER, signal: stop.signal,
         // The limits are ours, checked before every call. Steward only cuts a call that outlasts the run's time.
         budget: { maxHops: Number.MAX_SAFE_INTEGER, maxTokens: Number.MAX_SAFE_INTEGER, wallMs: Math.max(1, remainingMs(store, claim.taskId)) },
         onTool: e => {

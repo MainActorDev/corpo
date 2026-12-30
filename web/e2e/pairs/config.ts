@@ -1,4 +1,4 @@
 import { defineConfig } from '@playwright/test'
 import base from '../../playwright.config.ts'
 
-export default defineConfig({ ...base, testDir: '.', testMatch: /(pairs|settings|both|numbers)\.ts/, outputDir: '../../test-results/pairs', timeout: 120_000 })
+export default defineConfig({ ...base, testDir: '.', testMatch: /(pairs|settings|design|both|numbers)\.ts/, outputDir: '../../test-results/pairs', timeout: 120_000 })

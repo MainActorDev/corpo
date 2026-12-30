@@ -229,4 +229,123 @@ export const MIGRATIONS: readonly string[] = [
   update spend set model_id='zai-glm-5.4' where model='glm-5.4' and exists(select 1 from provider);
   update agent set model='' where model='glm-5.4';
   `,
+  `
+  -- The two directions of the Designer. A version that is not in here is never shown as a page.
+  create table direction(
+    file_version_id text primary key references file_version(id), task_id text not null references task(id),
+    letter text not null check(letter in ('A','B')), name text not null, line text not null
+  ) strict;
+  create index direction_task on direction(task_id, letter);
+  -- Empty for versions from before.
+  alter table file_version add column lines integer;
+
+  -- picked_version_id: the owner's pick. Only this file is handed on. without_pictures: the owner said to go on without them.
+  alter table task add column picked_version_id text references file_version(id);
+  alter table task add column without_pictures integer not null default 0;
+
+  -- One row for each time the Designer looks at its pages. While it is open, the task waits for the camera. tries: the ones
+  -- that failed. blind: the model could not see the pictures.
+  create table look(
+    id text primary key, task_id text not null references task(id), run_id text not null unique references run(id),
+    version_a text not null references file_version(id), version_b text not null references file_version(id),
+    state text not null check(state in ('open','done','failed','stopped')), tries integer not null default 0,
+    blind integer not null default 0, created_at integer not null, closed_at integer
+  ) strict;
+  create unique index look_one_open on look(task_id) where state='open';
+  create table picture(
+    id text primary key, look_id text not null references look(id), file_version_id text not null references file_version(id),
+    view text not null check(view in ('laptop','phone')), sha256 text not null, width integer not null, height integer not null,
+    unique(look_id, file_version_id, view)
+  ) strict;
+  create index picture_sha on picture(sha256);
+
+  -- Whether the model reads pictures. Empty: not known.
+  alter table model add column images integer check(images in (0,1));
+
+  -- SQLite cannot change a check, so these two are made again. Nothing refers to them.
+  create table message_new(
+    task_id text not null references task(id), seq integer not null, run_id text not null references run(id),
+    kind text not null check(kind in ('opening','continue','nudge','model','tool','repair','owner','answer','look')),
+    body text not null, created_at integer not null, failed integer not null default 0, primary key(task_id, seq)
+  ) strict;
+  insert into message_new(task_id,seq,run_id,kind,body,created_at,failed) select task_id,seq,run_id,kind,body,created_at,failed from message order by rowid;
+  drop table message;
+  alter table message_new rename to message;
+
+  create table question_new(
+    id text primary key, task_id text not null references task(id), run_id text not null references run(id),
+    kind text not null check(kind in ('agent','engine','decision')), reason text not null, text text not null,
+    choices text not null, detail text not null, created_at integer not null, answer text, closed_at integer
+  ) strict;
+  insert into question_new(id,task_id,run_id,kind,reason,text,choices,detail,created_at,answer,closed_at)
+    select id,task_id,run_id,kind,reason,text,choices,detail,created_at,answer,closed_at from question order by rowid;
+  drop table question;
+  alter table question_new rename to question;
+  create unique index question_one_open on question(task_id) where closed_at is null;
+
+  -- One row for each time the owner is asked to pick, and one for each of his answers. An answer that he took back stays.
+  create table decision(
+    question_id text primary key references question(id), task_id text not null references task(id), round integer not null,
+    version_a text not null references file_version(id), version_b text not null references file_version(id),
+    looked integer not null, unique(task_id, round)
+  ) strict;
+  create table decision_answer(
+    id integer primary key, question_id text not null references decision(question_id), answer text not null check(answer in ('A','B','neither')),
+    feedback text, at integer not null, undone_at integer
+  ) strict;
+  create index decision_answer_question on decision_answer(question_id);
+  `,
+  `
+  -- What the owner wants, with every decision and task that follows from it. "Waits for the owner" follows from its tasks.
+  create table work_request(
+    id text primary key, project_id text not null references project(id), state text not null check(state in ('open','finished','stopped')),
+    max_decisions integer not null, created_at integer not null, updated_at integer not null
+  ) strict;
+  create index work_request_project on work_request(project_id, state);
+
+  -- One row for each decision of the coordinator. text: its reason, message or question. Kind "step" starts tasks: ended_at is
+  -- set when all of them have ended, read_by is the turn that gets the results. turn_id is empty for work that nobody decided.
+  -- one_writer: a file belongs to one task of the step. 0 for steps from before, where tasks could wait for each other.
+  create table handoff(
+    id text primary key, request_id text not null references work_request(id), nr integer not null, turn_id text references task(id),
+    kind text not null check(kind in ('step','finish','ask')), text text not null, post_id text references post(id), created_at integer not null,
+    ended_at integer, read_by text references task(id), one_writer integer not null default 1, unique(request_id, nr), check(kind='step' or (ended_at is null and read_by is null))
+  ) strict;
+  create index handoff_turn on handoff(turn_id);
+  create index handoff_read_by on handoff(read_by);
+  create unique index handoff_post on handoff(post_id);
+
+  alter table task add column request_id text references work_request(id);
+  alter table task add column step_id text references handoff(id);
+  create index task_request on task(request_id);
+  create index task_step on task(step_id);
+  alter table post add column request_id text references work_request(id);
+
+  -- A task that waits for a stopped one can never start. It ends here, so that its request can end.
+  with recursive blocked(id) as (
+    select i.task_id from task_input i join task f on f.id=i.from_task_id join task t on t.id=i.task_id
+      where i.file_version_id is null and i.arrived_at is null and f.state='stopped' and t.state='waiting'
+    union select i.task_id from blocked b join task_input i on i.from_task_id=b.id join task t on t.id=i.task_id
+      where i.file_version_id is null and i.arrived_at is null and t.state='waiting')
+  update task set state='stopped' where id in (select id from blocked);
+
+  -- Each earlier turn becomes a request, with the threads it opened as its one step. A chain in it goes on by itself as
+  -- planned. The end of its last task brings a turn. Work that no coordinator opened is one request for each project.
+  insert into work_request(id,project_id,state,max_decisions,created_at,updated_at)
+    select 'old-' || t.id, t.project_id, case when t.state not in ('done','stopped') or exists(select 1 from task o where o.opened_by=t.id and o.state not in ('done','stopped')) then 'open'
+      when t.state='stopped' then 'stopped' else 'finished' end, 8, t.created_at, t.updated_at from task t where t.routing=1 order by t.rowid;
+  insert into work_request(id,project_id,state,max_decisions,created_at,updated_at)
+    select 'given-' || project_id, project_id, case when sum(state not in ('done','stopped')) then 'open' else 'finished' end, 8, min(created_at), max(updated_at)
+    from task where routing=0 and opened_by is null group by project_id;
+  insert into handoff(id,request_id,nr,turn_id,kind,text,one_writer,created_at,ended_at)
+    select 'old-step-' || opened_by, 'old-' || opened_by, 1, opened_by, 'step', 'Started before Corpo kept the reasons.', 0, min(created_at), case when sum(state not in ('done','stopped')) then null else max(updated_at) end
+    from task where opened_by is not null group by opened_by;
+  insert into handoff(id,request_id,nr,turn_id,kind,text,one_writer,created_at,ended_at)
+    select 'given-step-' || project_id, 'given-' || project_id, 1, null, 'step', 'Started without the coordinator.', 0, min(created_at), case when sum(state not in ('done','stopped')) then null else max(updated_at) end
+    from task where routing=0 and opened_by is null group by project_id;
+  update task set request_id='old-' || id where routing=1;
+  update task set request_id='old-' || opened_by, step_id='old-step-' || opened_by where opened_by is not null;
+  update task set request_id='given-' || project_id, step_id='given-step-' || project_id where routing=0 and opened_by is null;
+  update post set request_id='old-' || task_id where task_id in (select id from task where routing=1);
+  `,
 ]

@@ -49,6 +49,11 @@ export interface TaskInfo {
   limit: Amounts
   /** Set only while this server really works on the task. */
   runningSince: number | null
+  /** The Designer waits for pictures of its pages. The state is "waiting" then, and no time is counted. */
+  waitsForCamera: boolean
+  /** The request and the decision that started it, see RequestInfo. Null for work that was given without the coordinator. */
+  requestId: string | null
+  decisionId: string | null
   createdAt: number
   updatedAt: number
 }
@@ -64,6 +69,8 @@ export interface StepLine {
   tool: string | null
   /** One short line: a path and version for a tool, the start of the text for the other kinds. */
   target: string | null
+  /** Fixed words for what the Designer did: "Saved direction A", "Looked at the pages" or "Asked you to pick". Null for every other step, and while it runs or when it failed. */
+  title: string | null
   state: StepState
   startedAt: number
   /** Null while it runs, for an open question, and when a cut step has no known end. */
@@ -73,7 +80,9 @@ export interface StepLine {
 }
 
 export interface Step extends StepLine {
-  /** The file version that a write_file or read_file step touched, when it is known for certain. */
+  /** Of a look at the pages, in the order in which the Designer got them. Empty for every other step. */
+  pictures: PictureInfo[]
+  /** The file version that a write_file, save_direction or read_file step touched, when it is known for certain. */
   fileVersionId: string | null
   /**
    * tool: the arguments as the model wrote them (JSON), and the result or the error.
@@ -92,17 +101,24 @@ export interface QuestionInfo {
   projectId: string
   projectName: string
   agent: AgentInfo
-  /** "agent": any text answers it, the choices are suggestions. "engine": the answer must be the id of a choice. */
-  kind: 'agent' | 'engine'
+  /**
+   * "agent": any text answers it, the choices are suggestions. "engine": the answer must be the id of a choice.
+   * "decision": the Designer shows two directions. The choices are A and B; "neither" with feedback goes to /api/decisions/:id/answer.
+   */
+  kind: 'agent' | 'engine' | 'decision'
   /**
    * agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal;
    * key and credit (these two and no_model are solved under Settings, AI models), busy, too_long, sensitive, context;
-   * routing: the coordinator could not decide, the choices are the agents.
+   * routing: the coordinator could not decide, the choices are the agents;
+   * decisions: the limit of decisions in one request is reached, the choices are more, finish and stop;
+   * camera: the page camera does not run or failed, the choices are more, without and stop; decision: see `decision`.
    */
   reason: string
   text: string
   choices: { id: string; label: string }[]
   createdAt: number
+  /** Set for kind "decision" only. */
+  decision: DecisionInfo | null
 }
 
 export interface FileInfo {
@@ -110,6 +126,82 @@ export interface FileInfo {
   /** Written by an agent that had read text from the web, or another file with this mark. */
   untrusted: boolean
 }
+
+// The Designer
+
+export type DirectionLetter = 'A' | 'B'
+/** A page direction. Show it with a link from /api/pages/:versionId, in a frame. */
+export interface DirectionInfo {
+  letter: DirectionLetter
+  /** A short name and one line that says what it is, in the words of the Designer. */
+  name: string
+  line: string
+  versionId: string; path: string; version: number; size: number; lines: number; createdAt: number
+  untrusted: boolean
+  /** Of exactly this version, laptop first. Empty when the Designer did not look at it. */
+  pictures: PictureInfo[]
+}
+/** Load the PNG from /api/pictures/:id. It shows at most the top 2,400 px of the page, made smaller to fit. */
+export interface PictureInfo { id: string; versionId: string; letter: DirectionLetter; view: 'laptop' | 'phone'; width: number; height: number }
+
+export interface DecisionInfo {
+  /** The same as the id of the question. */
+  id: string
+  /** 1 for the first time that the owner was asked. */
+  round: number
+  /** A, then B. */
+  directions: [DirectionInfo, DirectionInfo]
+  /** False: "The Designer could not look at its pages". */
+  looked: boolean
+  /** Null while the question is open, and when the task was stopped without an answer. */
+  answer: { pick: DirectionLetter | 'neither'; feedback: string | null; at: number } | null
+  /** True until the coordinator has started the next step after the pick, and while no other task has received the picked file. */
+  canUndo: boolean
+}
+/** For the page of one decision, open or answered. */
+export interface DecisionAnswer extends Read {
+  decision: DecisionInfo
+  /** The question of the Designer, in its own words. */
+  text: string
+  /** False once it is answered, or when the task was stopped. */
+  open: boolean
+  askedAt: number
+  project: { id: string; name: string }
+  thread: { id: string; title: string }
+  task: TaskInfo
+  /** The rounds before this one, oldest first. */
+  earlier: DecisionInfo[]
+  /** Every pick that the owner took back, oldest first. */
+  undone: { pick: DirectionLetter; at: number; undoneAt: number }[]
+  /** The tasks that wait for the picked file or got it. */
+  next: { taskId: string; threadId: string; title: string; state: TaskState; agent: AgentInfo; received: boolean }[]
+}
+/** `feedback` is needed for "neither" and ignored for a pick. */
+export interface DecideRequest { requestId: string; pick: DirectionLetter | 'neither'; feedback?: string }
+export interface UndoPickRequest { requestId: string }
+/** After an undo the question is open again, and a turn of the coordinator that was going to read the pick is cancelled. Error in_use: the next step was already started. */
+export interface UndoPickAnswer extends Read { undone: true }
+/** The address for the frame. It works until `until`; a page that is already shown stays. */
+export interface PageLinkAnswer { url: string; until: number }
+
+/** One version of a file in the list of a project. */
+export interface VersionInfo {
+  versionId: string; version: number; size: number; createdAt: number
+  /** Null for versions from before Corpo counted them. */
+  lines: number | null
+  /** "From the web", see FileInfo. */
+  untrusted: boolean
+  agent: AgentInfo
+  taskId: string
+  taskState: TaskState
+  threadId: string
+  threadTitle: string
+  /** Set for a page of the Designer. `pick` is "open" until the owner picked. */
+  direction: { letter: DirectionLetter; name: string; line: string; pick: 'open' | 'picked' | 'not picked' } | null
+}
+export interface ProjectFile { path: string; /** Oldest first, never empty. */ versions: VersionInfo[] }
+export interface FilesAnswer extends Read { files: ProjectFile[] }
+
 export interface InputInfo extends FileInfo { fromTaskId: string; fromThreadId: string; arrivedAt: number }
 
 export interface PostInfo {
@@ -122,7 +214,49 @@ export interface PostInfo {
   delivery: 'waiting' | 'delivered' | 'none'
   /** Set on the line that Corpo itself writes in the project chat when a thread is finished. No model wrote it. */
   finished: { taskId: string; threadId: string; title: string; files: FileInfo[] } | null
+  /** Set on a line that tells of a decision of the coordinator. The text holds the reason and who works next. */
+  decision: { id: string; requestId: string; kind: DecisionKind } | null
 }
+
+// Requests: what the owner wants, and how the coordinator goes on with it, one step at a time.
+
+/** "waiting": something in it needs the owner. */
+export type RequestState = 'open' | 'waiting' | 'finished' | 'stopped'
+/** step: it started agents. finish: it told the owner something, usually the end. ask: it asked the owner. */
+export type DecisionKind = 'step' | 'finish' | 'ask'
+export interface StepTaskInfo { taskId: string; threadId: string; title: string; state: TaskState; agent: AgentInfo; /** Exactly these file versions were handed to it. */ given: FileInfo[] }
+export interface DecidedInfo {
+  id: string
+  /** From 1, in the order of the request. */
+  nr: number
+  kind: DecisionKind
+  /** The reason of a step, the message or the question, in the words of the coordinator. */
+  text: string
+  at: number
+  /** Its line in the project chat. Null for a question, and for work from before there were requests. */
+  postId: string | null
+  /** The coordinator had read text from the web when it decided. */
+  untrusted: boolean
+  /** For a step: who works at the same time, one to five. Empty for the other kinds. */
+  tasks: StepTaskInfo[]
+  /** For a step: when its last task had ended. */
+  endedAt: number | null
+}
+export interface RequestInfo {
+  id: string
+  state: RequestState
+  createdAt: number
+  updatedAt: number
+  /** The posts of the owner that belong to it, oldest first. */
+  posts: { id: string; text: string; createdAt: number }[]
+  /** Oldest first. */
+  decisions: DecidedInfo[]
+  /** After this many decisions the owner is asked. Questions do not count. */
+  maxDecisions: number
+  /** The coordinator, while it decides or waits for an answer. */
+  turn: { taskId: string; state: TaskState } | null
+}
+export interface RequestsAnswer extends Read { requests: RequestInfo[] }
 
 export interface ProjectLine {
   id: string
@@ -180,6 +314,9 @@ export interface AnswerAnswer extends Read { answered: true }
 export interface StopRequest { requestId: string }
 /** `stopped` is false when the task had already ended; `state` says how. */
 export interface StopAnswer extends Read { stopped: boolean; state: TaskState }
+
+/** For a whole request with all its open tasks. `stopped` is false when it had already ended. */
+export interface StopRequestAnswer extends Read { stopped: boolean; state: Exclude<RequestState, 'waiting'> }
 
 export interface NewProjectRequest { requestId: string; /** 1 to 100 characters. */ name: string; /** Up to 4,000 characters; may be empty. */ goal: string }
 export interface NewProjectAnswer extends Read { projectId: string }
@@ -251,6 +388,8 @@ export interface ModelInfo {
   extra: string
   /** Only for the Anthropic format. */
   promptCache: boolean
+  /** The test finds it out, or the first picture of the Designer. */
+  readsPictures: 'yes' | 'no' | 'unknown'
   /** What the test found out about the service. Null until a test worked. */
   found: { answerLimit: 'max_tokens' | 'max_completion_tokens'; usageAsked: boolean; reportsUsage: boolean } | null
   /** `status` is the number that the service answered with, when it refused. */

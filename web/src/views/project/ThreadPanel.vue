@@ -4,7 +4,7 @@ import { ArrowLeftIcon, XIcon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { useTitle } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ended, statusOf } from '../../state/format'
+import { ended, statusOf, wordOf } from '../../state/format'
 import { useAnswer } from '../../state/live'
 import { Conversation } from '../../elements/conversation'
 import Composer from '../../parts/Composer.vue'
@@ -68,7 +68,7 @@ watch(() => [task.value?.state, a.value?.question?.id], () => setTimeout(() => {
 </script>
 
 <template>
-  <FilePanel v-if="open" :file="open.file" :by="open.by" :thread="path" :close="close" />
+  <FilePanel v-if="open" :project="project" :file="open.file" :by="open.by" :thread="path" :close="close" />
   <section v-else class="flex h-full flex-col" :aria-label="a?.thread.title ?? 'Thread'" data-panel>
     <header class="flex min-h-12 shrink-0 items-center gap-2.5 border-b py-1.5 pr-2 pl-4 max-md:pl-3">
       <Button v-if="back" variant="ghost" size="icon-sm" class="-ml-2" as-child><RouterLink :to="close" aria-label="Back to the project chat"><ArrowLeftIcon /></RouterLink></Button>
@@ -77,14 +77,14 @@ watch(() => [task.value?.state, a.value?.question?.id], () => setTimeout(() => {
         <h2 ref="heading" tabindex="-1" class="font-semibold text-sm leading-5 outline-none">{{ missing ? 'Thread' : a?.thread.title }}</h2>
         <p v-if="task && !missing" class="flex items-center gap-4 text-xs max-md:hidden"><span class="shrink-0 text-muted-foreground">{{ name }}</span><span v-if="task.state !== 'waiting'" class="data text-muted-foreground">{{ task.agent.model }}</span></p>
       </div>
-      <StatusLabel v-if="task && !missing" :status="statusOf[task.state]" class="pr-1" />
+      <StatusLabel v-if="task && !missing" :status="statusOf[task.state]" :word="wordOf(task)" class="pr-1" />
       <Button v-if="!back" variant="ghost" size="icon-sm" as-child><RouterLink :to="close" aria-label="Close thread"><XIcon /></RouterLink></Button>
     </header>
     <NotFound v-if="missing" class="flex-1" what="There is no such thread in this project." :to="close" back="Open the project chat" />
     <NotFound v-else-if="file && a" class="flex-1" what="This thread has no such file." :to="path" back="Back to the thread" />
     <Loading v-else-if="!a" class="flex-1" :problem="answer.problem" @retry="answer.reload" />
     <template v-else>
-      <NotStarted v-if="task?.state === 'waiting'" :answer="withTask" class="min-h-0 flex-1" />
+      <NotStarted v-if="task?.state === 'waiting' && !task.waitsForCamera" :answer="withTask" class="min-h-0 flex-1" />
       <RunView v-else-if="task" :key="thread" :answer="withTask" :project="about" :path="path" :late="late" class="min-h-0 flex-1" @late="onLate" />
       <Conversation v-else :aria-label="a.thread.title"><div class="space-y-4 px-4 py-4"><YouMessage v-for="p in a.posts" :key="p.id" :post="p" /></div></Conversation>
       <div class="shrink-0 border-t px-3 py-2.5">

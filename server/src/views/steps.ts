@@ -3,9 +3,13 @@ import type { ProviderMessage } from '@mainactordev/steward'
 import type { Step, StepKind, StepLine } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
 import { CUT, NOT_RUN, TOO_LONG, type MessageKind } from '../engine/history.ts'
+import { resultFiles } from '../engine/results.ts'
 import { DECIDE } from '../engine/coordinator.ts'
+import { NEITHER } from '../engine/decision.ts'
+import { DESIGNER_TOO_LONG } from '../engine/designer.ts'
 import { ANSWERED } from '../engine/questions.ts'
 import { projectPath } from '../files.ts'
+import { picturesOfRun } from './design.ts'
 
 const DETAIL_BYTES = 20 * 1024
 const LINE_LENGTH = 120
@@ -41,7 +45,7 @@ export function oneLine(text: string): string {
 function makeStep(kind: StepKind, id: string | number, startedAt: number, rest: Partial<Omit<Step, 'detail'>>, detail: { arguments?: string | null; result?: string | null; error?: string | null } = {}): Step {
   const texts = [detail.arguments, detail.result, detail.error].map(t => t == null ? null : cutText(t))
   return {
-    id: `${kind}-${id}`, kind, tool: null, target: null, state: 'ok', startedAt, endedAt: startedAt, usage: null, fileVersionId: null, ...rest,
+    id: `${kind}-${id}`, kind, tool: null, target: null, title: null, state: 'ok', startedAt, endedAt: startedAt, usage: null, fileVersionId: null, pictures: [], ...rest,
     detail: { arguments: texts[0]?.text ?? null, result: texts[1]?.text ?? null, error: texts[2]?.text ?? null, cut: texts.some(t => t?.cut) },
   }
 }
@@ -76,14 +80,15 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
     'select v.id from file_version v join file f on f.id=v.file_id where f.project_id=? and f.path=? and v.version=?', projectId, path, version)?.id ?? null
 
   for (const { row, body } of bodies) {
-    if (row.kind === 'nudge') add(row.seq, 0, makeStep('notice', row.seq, row.created_at, { target: body.content === TOO_LONG ? 'The answer was too long, so the agent was asked to work in smaller parts.' : body.content === DECIDE ? 'The coordinator answered without a decision, so it was asked again.' : 'The agent answered without handing in its work, so it was asked to go on.' }))
+    if (row.kind === 'nudge') add(row.seq, 0, makeStep('notice', row.seq, row.created_at, { target: body.content === TOO_LONG || body.content === DESIGNER_TOO_LONG ? 'The answer was too long, so the agent was asked to work in smaller parts.' : body.content === DECIDE ? 'The coordinator answered without a decision, so it was asked again.' : 'The agent answered without handing in its work, so it was asked to go on.' }))
     if (row.kind === 'continue') add(row.seq, 0, makeStep('notice', row.seq, row.created_at, { target: 'The work was interrupted and went on from the last saved step.' }))
     if (row.kind === 'owner') {
       const text = store.get<{ text: string }>('select text from post where task_id=? and delivered_seq=?', taskId, row.seq)?.text ?? ''
       add(row.seq, 0, makeStep('owner', row.seq, row.created_at, { target: oneLine(text) }, { result: text }))
     }
     if (row.kind === 'answer') {
-      const text = body.content?.startsWith(ANSWERED) ? body.content.slice(ANSWERED.length) : 'Go on with the work.'
+      const said = [ANSWERED, NEITHER].find(start => body.content?.startsWith(start))
+      const text = said ? body.content!.slice(said.length) : 'Go on with the work.'
       add(row.seq, 0, makeStep('owner', row.seq, row.created_at, { target: oneLine(text) }, { result: text }))
     }
     if (row.kind !== 'model') continue
@@ -100,7 +105,15 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
       // A call that was cut or never ran got its note later, so the time of the note is not its end.
       const endedAt = effect?.created_at ?? (result && result.content !== CUT && result.content !== NOT_RUN ? result.row.created_at : null)
       const { target, fileVersionId } = describeCall(name, call.function.arguments, failed ? null : text, fileVersion)
-      add(row.seq, 2 + i, makeStep('tool', `${row.seq}-${i}`, startedAt, { tool: name, target, state: live ? 'running' : failed ? 'failed' : 'ok', endedAt, fileVersionId },
+      // The call itself is over at once. The look lasts until the pictures are there.
+      const look = name === 'look_at_pages' && !failed && !live ? store.get<{ state: string; closed_at: number | null; created_at: number }>('select state, closed_at, created_at from look where run_id=?', row.run_id) : undefined
+      if (look && look.state !== 'done') {
+        const waits = look.state === 'open' && engine.isLooking()
+        add(row.seq, 2 + i, makeStep('tool', `${row.seq}-${i}`, startedAt, { tool: name, target: 'Waits for the page camera', state: waits ? 'running' : look.state === 'open' ? 'ok' : 'failed', endedAt: look.closed_at },
+          { arguments: call.function.arguments, error: look.state === 'open' ? null : look.state === 'stopped' ? 'The task was stopped before the pictures came.' : 'No pictures came from the page camera.' }))
+        continue
+      }
+      add(row.seq, 2 + i, makeStep('tool', `${row.seq}-${i}`, startedAt, { tool: name, target, title: failed || live ? null : titleOf(name, text), state: live ? 'running' : failed ? 'failed' : 'ok', endedAt: look ? look.closed_at : endedAt, fileVersionId, pictures: look ? picturesOfRun(store, row.run_id) : [] },
         { arguments: call.function.arguments, result: failed ? null : text, error: failed ? text : null }))
       // Calls run one after the other, so nothing after the running one has started.
       if (live) break
@@ -118,12 +131,12 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
   }
 
   for (const e of store.all<{ id: number; at: number; type: string; to: string | null }>(
-    `select id, at, type, json_extract(data,'$.to') "to" from event where task_id=? and (type='task.blocked' or (type='task.state' and json_extract(data,'$.to') in ('done','stopped'))) order by id`, taskId)) {
+    `select id, at, type, json_extract(data,'$.to') "to" from event e where task_id=? and (type='task.blocked' or (type='task.state' and json_extract(data,'$.to') in ('done','stopped')
+       and not exists(select 1 from event u where u.task_id=e.task_id and u.type='decision.undone' and u.id>e.id))) order by id`, taskId)) {
     if (e.type === 'task.blocked') add(0, 0, makeStep('notice', e.id, e.at, { target: 'A task that this one waits for was stopped, so its files will not come.' }))
     else if (e.to === 'stopped') add(Infinity, 0, makeStep('notice', e.id, e.at, { target: 'You stopped this task.' }))
     else {
-      const files = store.all<{ path: string; version: number }>(
-        'select f.path, max(v.version) version from file_version v join file f on f.id=v.file_id where v.task_id=? group by f.id order by f.path', taskId)
+      const files = resultFiles(store, taskId)
       const list = files.map(f => `${f.path} version ${f.version}`)
       add(Infinity, 0, makeStep('result', e.id, e.at, { target: oneLine(list.join(', ')) }, { result: list.join('\n') }))
     }
@@ -133,16 +146,24 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
   return placed.sort((a, b) => a.seq === b.seq ? a.order - b.order : a.seq - b.seq).map(p => p.step)
 }
 
+/** Fixed words for the steps of the Designer. */
+function titleOf(tool: string, result: string | null): string | null {
+  if (tool === 'save_direction') return /^Saved direction [AB]/.exec(result ?? '')?.[0] ?? null
+  return tool === 'look_at_pages' ? 'Looked at the pages' : tool === 'show_directions' ? 'Asked you to pick' : null
+}
+
 function describeCall(tool: string, json: string, result: string | null, fileVersion: (path: string, version: number) => string | null): { target: string | null; fileVersionId: string | null } {
-  let args: { path?: unknown; version?: unknown; query?: unknown; url?: unknown }
+  let args: { path?: unknown; version?: unknown; query?: unknown; url?: unknown; direction?: unknown; question?: unknown }
   try { args = Object(JSON.parse(json)) as typeof args } catch { return { target: null, fileVersionId: null } }
   const web = tool === 'web_search' ? args.query : tool === 'web_read' ? args.url : undefined
   if (typeof web === 'string') return { target: oneLine(web), fileVersionId: null }
+  if (tool === 'show_directions' && typeof args.question === 'string') return { target: oneLine(args.question), fileVersionId: null }
+  if (tool === 'save_direction' && (args.direction === 'A' || args.direction === 'B')) args.path = `design/direction-${args.direction.toLowerCase()}.html`
   if (typeof args.path !== 'string') return { target: null, fileVersionId: null }
   const clean = projectPath(args.path)
   const path = 'path' in clean ? clean.path : args.path
   // read_file without a number does not say which version it got, so none is claimed.
-  const saved = tool === 'write_file' ? / version (\d+)\.$/.exec(result ?? '')?.[1] : tool === 'read_file' ? args.version : undefined
+  const saved = tool === 'write_file' || tool === 'save_direction' ? / version (\d+)\.$/.exec(result ?? '')?.[1] : tool === 'read_file' ? args.version : undefined
   const version = saved === undefined ? undefined : Number(saved)
   return {
     target: oneLine(version ? `${path} version ${version}` : path),
@@ -150,4 +171,4 @@ function describeCall(tool: string, json: string, result: string | null, fileVer
   }
 }
 
-export const lineOf = ({ detail: _detail, fileVersionId: _fileVersionId, ...line }: Step): StepLine => line
+export const lineOf = ({ detail: _detail, fileVersionId: _fileVersionId, pictures: _pictures, ...line }: Step): StepLine => line

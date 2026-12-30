@@ -15,23 +15,28 @@ export interface Trouble { rules: string[]; errors: string[]; elsewhere: string[
 
 /** The browser writes a line for each request that fails. Tests that stop the server expect those, the others do not. */
 const isNetwork = (text: string) => text.startsWith('Failed to load resource')
+/** Playwright itself puts the script above into every frame. The frame of a page refuses it, as it refuses every script. */
+const isRefusedHere = (text: string, pages: string) => ['about:blank', `${pages}/page/`].some(at => text.startsWith(`Blocked script execution in '${at}`))
 
-export async function watchTrouble(context: BrowserContext, origin: string): Promise<Trouble> {
+/** `pages` is the second address, where the pages of the Designer are. */
+export async function watchTrouble(context: BrowserContext, origin: string, pages: string): Promise<Trouble> {
   const t: Trouble = { rules: [], errors: [], elsewhere: [], network: [] }
   await context.exposeBinding('reportRule', (_source, text: string) => { t.rules.push(text) })
   await context.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', e => (window as unknown as { reportRule(t: string): void }).reportRule(`${e.violatedDirective} ${e.blockedURI}`))
   })
-  context.on('request', r => { if (!r.url().startsWith(`${origin}/`) && !/^(data|blob|about):/.test(r.url())) t.elsewhere.push(r.url()) })
-  context.on('console', m => { if (['error', 'warning'].includes(m.type())) (isNetwork(m.text()) ? t.network : t.errors).push(m.text()) })
+  context.on('request', r => { if (![origin, pages].some(o => r.url().startsWith(`${o}/`)) && !/^(data|blob|about):/.test(r.url())) t.elsewhere.push(r.url()) })
+  context.on('console', m => { if (['error', 'warning'].includes(m.type()) && !isRefusedHere(m.text(), pages)) (isNetwork(m.text()) ? t.network : t.errors).push(m.text()) })
   context.on('weberror', e => { t.errors.push(String(e.error())) })
   return t
 }
 
-interface Options { program: Program; pace: number; account: boolean; strict: boolean }
+interface Options { program: Program; pace: number; hold: number | undefined; account: boolean; strict: boolean }
 export const test = base.extend<Options & { outside: Outside | undefined; site: Site; trouble: Trouble }>({
   program: ['demo', { option: true }],
   pace: [0.15, { option: true }],
+  /** The agents of the demo stop after so many steps, until `site.go()`. For tests that need one at work: the browser may be slow. */
+  hold: [undefined, { option: true }],
   account: [true, { option: true }],
   /** Also fails on a request that failed. Off for tests that stop the server or type a wrong password. */
   strict: [false, { option: true }],
@@ -41,8 +46,8 @@ export const test = base.extend<Options & { outside: Outside | undefined; site: 
     await use(outside)
     await outside?.close()
   },
-  site: async ({ browser, program, pace, account, outside }, use, info) => {
-    const site = new Site(await freePort(info.parallelIndex), { program, pace, account, services: outside?.services })
+  site: async ({ browser, program, pace, hold, account, outside }, use, info) => {
+    const site = new Site(await freePort(info.parallelIndex), { program, pace, hold, account, services: outside?.services })
     try {
       // The agents start with the server, so the browser must be ready before.
       await (await browser.newPage()).close()
@@ -53,7 +58,7 @@ export const test = base.extend<Options & { outside: Outside | undefined; site: 
   },
   baseURL: async ({ site }, use) => { await use(site.origin) },
   trouble: [async ({ context, site, strict }, use) => {
-    const t = await watchTrouble(context, site.origin)
+    const t = await watchTrouble(context, site.origin, site.pagesOrigin)
     await use(t)
     expect(t.rules, 'content rules').toEqual([])
     expect(t.errors, 'console errors').toEqual([])

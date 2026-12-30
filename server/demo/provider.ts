@@ -4,7 +4,9 @@ import type { Provider, ProviderMessage } from '@mainactordev/steward'
 import { CUT, NOT_RUN } from '../src/engine/history.ts'
 import type { Price } from '../src/engine/limits.ts'
 import { ANSWERED } from '../src/engine/questions.ts'
-import { BRIEF_TASK, CHAT_ANSWER, CHAT_NOTE, CHAT_TASK, COMPARISON, COMPARISON_TASK, brief } from './texts.ts'
+import type { Letter } from '../src/engine/designer.ts'
+import { demoPage } from './camera.ts'
+import { BRIEF_TASK, CHAT_ANSWER, CHAT_LIST, CHAT_NOTE, CHAT_POINTS, CHAT_READY, CHAT_REASON, CHAT_TASK, COMPARISON, COMPARISON_TASK, DESIGN_QUESTION, DESIGN_TASK, DIRECTIONS, SAME_AGAIN, brief } from './texts.ts'
 
 export const DEMO_MODEL = 'demo-script'
 export const DEMO_PRICE: Price = { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 }
@@ -32,18 +34,50 @@ const productManager = (answer: string): Turn[] => [
   { say: 'The brief is complete.', tool: 'hand_in', args: {}, seconds: 1 },
 ]
 
+const DESIGNER: Turn[] = [
+  { say: 'I will see which files I was given.', tool: 'list_files', args: {}, seconds: 2 },
+  { say: 'The brief is there. I read it before I draw.', tool: 'read_file', args: { path: 'docs/brief.md' }, seconds: 3 },
+]
+const draw = (letter: Letter, again: boolean): Turn => ({
+  say: letter === 'A' ? 'First the quiet direction: one day of work, told from top to bottom.' : 'Now the opposite: the whole company on one board.',
+  tool: 'save_direction', args: { direction: letter, name: DIRECTIONS[letter].name, line: again ? SAME_AGAIN : DIRECTIONS[letter].line, html: demoPage(letter) }, seconds: 4,
+})
+/** Two pages, a look at them, and the question. After "neither" it all comes again. */
+function designer(done: number): Turn {
+  const first = DESIGNER[done]
+  if (first) return first
+  const step = done - DESIGNER.length
+  const again = step >= 4
+  const round: Turn[] = [
+    draw('A', again), draw('B', again),
+    { say: 'I look at both pages before you do.', tool: 'look_at_pages', args: {}, seconds: 1 },
+    { say: 'Nothing is cut, and the two are clearly different.', tool: 'show_directions', args: { question: DESIGN_QUESTION }, seconds: 3 },
+  ]
+  return round[step % 4]!
+}
+
 const CHAT_RESEARCHER: Turn[] = [
   { say: 'I search the web first.', tool: 'web_search', args: { query: 'a question from the project chat' }, seconds: 2 },
   { say: 'Now I write down the answer.', tool: 'write_file', args: { path: 'docs/answer.md', content: CHAT_NOTE }, seconds: 3 },
   { say: 'The answer is complete.', tool: 'hand_in', args: {}, seconds: 1 },
 ]
 
-/** Work goes to the Researcher, everything else gets an answer. The real coordinator understands what is meant; this one looks for words. */
+const CHAT_MANAGER: Turn[] = [
+  { say: 'I see what this project already has.', tool: 'list_files', args: {}, seconds: 2 },
+  { say: 'Now I write the list.', tool: 'write_file', args: { path: 'docs/open-points.md', content: CHAT_POINTS }, seconds: 3 },
+  { say: 'The list is complete.', tool: 'hand_in', args: {}, seconds: 1 },
+]
+
+/** Work goes to two agents at the same time, and their results bring the end. Everything else gets an answer. The real coordinator understands what is meant; this one looks for words. */
 function coordinator(messages: readonly ProviderMessage[]): Turn {
+  const opening = messages.find(m => m.role === 'user')?.content ?? ''
   const words = messages.filter(m => m.role === 'user').slice(1).map(m => m.content ?? '').join(' ')
+  // New words while a request is open belong to it, because a script cannot tell.
+  const request = opening.includes('Say with "request"') ? { request: 'same' } : {}
+  if (!words) return { say: '', tool: 'finish', args: { message: CHAT_READY }, seconds: 2 }
   return /\b(compare|find|look|research|search|write)\b/i.test(words)
-    ? { say: '', tool: 'open_threads', args: { threads: [{ agent: 'Researcher', ...CHAT_TASK, needs: [] }], message: 'The Researcher looks into it. This is the demo, so a script does the work.' }, seconds: 2 }
-    : { say: '', tool: 'answer', args: { message: CHAT_ANSWER }, seconds: 2 }
+    ? { say: '', tool: 'start_step', args: { reason: CHAT_REASON, tasks: [{ agent: 'Researcher', ...CHAT_TASK }, { agent: 'Product Manager', ...CHAT_LIST }], ...request }, seconds: 2 }
+    : { say: '', tool: 'finish', args: { message: CHAT_ANSWER, ...request }, seconds: 2 }
 }
 
 /** A turn that was cut by a restart is played again. A failed one is not: the agent has read the error. */
@@ -56,21 +90,27 @@ export function nextTurn(messages: readonly ProviderMessage[]): Turn {
   const opening = messages.find(m => m.role === 'user')?.content ?? ''
   if (opening.startsWith('You look after the chat')) return coordinator(messages)
   const answer = messages.findLast(m => m.role === 'user' && m.content?.startsWith(ANSWERED))?.content?.slice(ANSWERED.length) ?? ''
-  const turns = opening.includes(BRIEF_TASK.title) ? productManager(answer) : opening.includes(COMPARISON_TASK.title) ? RESEARCHER : opening.includes(CHAT_TASK.title) ? CHAT_RESEARCHER : []
+  if (opening.includes(DESIGN_TASK.title)) return designer(turnsDone(messages))
+  const turns = opening.includes(BRIEF_TASK.title) ? productManager(answer) : opening.includes(COMPARISON_TASK.title) ? RESEARCHER : opening.includes(CHAT_TASK.title) ? CHAT_RESEARCHER : opening.includes(CHAT_LIST.title) ? CHAT_MANAGER : []
   return turns[turnsDone(messages)] ?? { say: 'My work is complete.', tool: 'hand_in', args: {}, seconds: 1 }
 }
 
 const tokensIn = (value: unknown): number => Math.ceil(JSON.stringify(value).length / 4)
 
-/** `pace` 1 waits 1 to 4 seconds before each answer; tests use less. */
-export function demoProvider(pace = 1): Provider {
+/** `pace` 1 waits 1 to 4 seconds before each answer; tests use less. A test can also hold an agent after so many steps, until it lets go. */
+export function demoProvider(pace = 1, isHeld: (stepsDone: number) => boolean = () => false): Provider {
   return {
     model: DEMO_MODEL,
     async complete(messages, _tools, { signal }) {
       const turn = nextTurn(messages)
       await new Promise<void>((resolve, reject) => {
         const stop = () => { clearTimeout(timer); reject(new Error('stopped')) }
-        const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve() }, turn.seconds * 1000 * pace)
+        const answer = () => {
+          if (isHeld(turnsDone(messages))) { timer = setTimeout(answer, 50); return }
+          signal?.removeEventListener('abort', stop)
+          resolve()
+        }
+        let timer = setTimeout(answer, turn.seconds * 1000 * pace)
         signal?.addEventListener('abort', stop, { once: true })
       })
       const id = `call_${messages.filter(m => m.role === 'assistant').length + 1}`

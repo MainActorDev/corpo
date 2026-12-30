@@ -77,7 +77,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['tablet', { width: 768, hei
     })
 
     test.describe(() => {
-      test.use({ pace: 3 })
+      test.use({ hold: 1 })
       test('while an agent works', async ({ page, site }) => {
         await signIn(page, site)
         const [first, second] = [await threadOf(page, FIRST), await threadOf(page, SECOND)]

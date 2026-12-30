@@ -71,7 +71,7 @@ function putFiles(engine: Engine, dir: string, projectId: string, agentId: strin
   store.write(() => {
     for (const [path, text] of Object.entries(files)) {
       const content = Buffer.from(text, 'utf8')
-      saveVersion(store, { projectId, path, sha256: disk.put(content), size: content.length, taskId: a!.taskId, runId: run })
+      saveVersion(store, { projectId, path, sha256: disk.put(content), size: content.length, lines: text.split('\n').length, taskId: a!.taskId, runId: run })
     }
     store.run(`update run set state='done', ended_at=? where id=?`, store.now(), run)
     store.run(`update task set state='done' where id=?`, a!.taskId)

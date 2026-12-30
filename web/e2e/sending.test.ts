@@ -82,7 +82,7 @@ test('a text that was not sent survives a reload, each in its own box', async ({
 })
 
 test.describe(() => {
-  test.use({ pace: 0.6 })
+  test.use({ hold: 1 })
   test('a message says when the agent reads it, then that it did', async ({ page, site }) => {
     await signIn(page, site)
     await page.goto((await threadOf(page, FIRST)).path)
@@ -90,6 +90,7 @@ test.describe(() => {
     await box(page).fill('Look at the price too')
     await page.keyboard.press('Enter')
     await expect(page.locator('[data-delivery]')).toHaveText('The agent reads it after its current step')
+    site.go()
     await expect(page.locator('[data-delivery]')).toHaveText('Delivered')
     await expect(page.locator('[data-kind=owner]')).toContainText('Look at the price too')
     await expect(page.locator('[data-finished]')).toBeVisible()
@@ -119,7 +120,7 @@ for (const place of ['Needs you', 'the thread'] as const) {
 }
 
 test.describe(() => {
-  test.use({ pace: 3 })
+  test.use({ hold: 1 })
   test('stop asks first, stops once, and the waiting thread says that its files will not come', async ({ page, site }) => {
     await signIn(page, site)
     const [first, second] = [await threadOf(page, FIRST), await threadOf(page, SECOND)]

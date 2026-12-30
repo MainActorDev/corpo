@@ -57,12 +57,20 @@ export function dayLimit(store: Store, day: string): number {
 }
 
 /**
+ * More than the tokens that one picture takes at any of the services. Their documents count about 1,600 for a picture of
+ * this size, some up to three times that. The bytes of a picture say nothing about its tokens, so they are never counted.
+ */
+export const PICTURE_TOKENS = 8000
+const pictureTokens = (m: ProviderMessage): number => (m.parts?.length ?? 0) * PICTURE_TOKENS
+
+/**
  * More than the tokens this request can have. A token of text is never less than one byte, so the bytes of the whole
  * request body are always at least its tokens. The body here has every field the real one has; the JSON around each
- * message takes more bytes than the marks a model puts around it.
+ * message takes more bytes than the marks a model puts around it. Pictures are given as checksums and count for themselves.
  */
 export function inputUpperBound(model: string, messages: ProviderMessage[], tools: ProviderTool[], params: object): number {
   return Buffer.byteLength(JSON.stringify({ model, stream: true, stream_options: { include_usage: true }, messages, tools, tool_choice: 'auto', ...params }), 'utf8')
+    + messages.reduce((sum, m) => sum + pictureTokens(m), 0)
 }
 
 export interface InputBound {
@@ -91,7 +99,7 @@ export function inputBound(store: Store, taskId: string, model: string, messages
   messages.forEach((m, i) => {
     const line = `\n${JSON.stringify(m)}`
     hash.update(line)
-    if (unchanged) added += Buffer.byteLength(line, 'utf8')
+    if (unchanged) added += Buffer.byteLength(line, 'utf8') + pictureTokens(m)
     if (i + 1 === last?.start_count) unchanged = hash.copy().digest('hex') === last.start_hash
   })
   return { tokens: last && unchanged ? Math.min(whole, last.tokens_in + added) : whole, hash: hash.digest('hex'), count: messages.length }

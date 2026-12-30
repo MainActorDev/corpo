@@ -8,7 +8,7 @@ import type { Engine } from '../src/engine/engine.ts'
 import { IDLE_MS } from '../src/accounts/sessions.ts'
 import { fixed, PLAIN, ZAI } from './support/models.ts'
 import { openCompany } from './support/company.ts'
-import { call, closeFakes, fakeTavily, fakeZai, plays } from './support/fakes.ts'
+import { call, closeFakes, fakeTavily, fakeZai, finish, plays, step, turns, work } from './support/fakes.ts'
 import { standIn, taskTitle } from './support/model.ts'
 import { addAgent, seedChain, stateOf, until } from './support/setup.ts'
 import { openSite, signedIn, type Browser, type Site, type SiteOptions } from './support/web.ts'
@@ -300,7 +300,7 @@ describe('a page that follows live updates', () => {
     ])
     const page = new Page(s.port, b)
     const threads = Object.values(t).map(x => `/api/threads/${x.threadId}`)
-    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, '/api/questions', ...threads]
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', ...threads]
     // Work already goes on while the page loads, one answer after the other.
     s.engine.start()
     for (const url of urls) await page.load(url)
@@ -342,7 +342,7 @@ describe('a page that follows live updates', () => {
       if (++calls === 2) return { status: 429, code: '1302' }
       if (calls === 4) return { ...call('list_files'), cut: 'hard' }
       return plays({
-        coordinator: [call('ask_owner', { question: 'Sure?' }), call('open_threads', { message: 'Go.', threads: [{ agent: 'Researcher', title: 'Look', instructions: 'x', needs: [] }] })],
+        coordinator: turns([call('ask_owner', { question: 'Sure?' }), step(work('Researcher', 'Look'))], [r => r.messages[1]!.content!.includes('new messages') ? call('ask_owner', { question: 'And now?' }) : finish()]),
         researcher: [call('web_search', { query: 'x' }), call('write_file', { path: 'a.md', content: 'x' }), call('hand_in')],
       })(r)
     })
@@ -354,7 +354,7 @@ describe('a page that follows live updates', () => {
     const b = await c.owner()
     const { projectId } = (await b.post('/api/projects', { requestId: 'request-1', name: 'p', goal: 'g' })).json()
     const page = new Page(port, b)
-    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins']
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins']
     c.engine.start()
     for (const url of urls) await page.load(url)
     page.connect()
@@ -378,6 +378,9 @@ describe('a page that follows live updates', () => {
     await compare('a thread is finished')
     const routing = c.store.get<{ id: string }>(`select id from task where routing=1 and state='needs_you'`)!.id
     await b.post(`/api/tasks/${routing}/stop`, { requestId: 'request-4' })
+    // The end of the step still waited for a turn, and that one comes now.
+    await until('the last turn is done', () => c.store.get(`select 1 from task where state not in ('done','stopped')`) === undefined)
+    expect(c.store.all('select state from work_request')).toEqual([{ state: 'finished' }])
     await compare('the routing is stopped')
     const researcher = c.researcher
     for (const [url, body] of [

@@ -30,7 +30,8 @@ const at = 'data w-9 shrink-0 text-right text-muted-foreground'
     <CollapsibleTrigger :class="[line, step.state === 'failed' && 'bg-bad/[0.07] hover:bg-bad/10']">
       <span :class="at">{{ span(placed.at) }}</span>
       <component :is="stepIcon(step)" class="size-3.5 shrink-0 text-muted-foreground" />
-      <span v-if="step.kind === 'tool'" class="data flex-1 truncate"><span :class="step.target ? 'text-muted-foreground max-sm:hidden' : ''">{{ step.tool }}</span><span v-if="step.target" class="text-foreground sm:ml-2.5">{{ step.target }}</span></span>
+      <span v-if="step.title" class="flex-1 truncate text-[13px]" data-step-title>{{ step.title }}<span v-if="step.target" class="data ml-2.5 text-muted-foreground max-sm:hidden">{{ step.target }}</span></span>
+      <span v-else-if="step.kind === 'tool'" class="data flex-1 truncate"><span :class="step.target ? 'text-muted-foreground max-sm:hidden' : ''">{{ step.tool }}</span><span v-if="step.target" class="text-foreground sm:ml-2.5">{{ step.target }}</span></span>
       <span v-else :class="['flex-1 truncate text-[13px]', step.kind === 'model' && 'text-muted-foreground']"><span v-if="step.kind === 'owner'" class="font-medium">You: </span>{{ stepText(step) }}</span>
       <span class="data flex shrink-0 items-center gap-1.5">
         <template v-if="busy"><span class="inline-flex animate-spin" aria-hidden="true"><LoaderIcon :size="12" /></span><span>running</span></template>

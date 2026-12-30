@@ -21,7 +21,7 @@ const emit = defineEmits<{ late: [question: string] }>()
 const task = computed(() => props.answer.task)
 const box = ref<InstanceType<typeof Conversation> | null>(null)
 const all = computed(() => placed(props.answer.steps))
-const fileTools = ['list_files', 'read_file', 'write_file']
+const fileTools = ['list_files', 'read_file', 'write_file', 'save_direction']
 const has: Record<string, (s: Step) => boolean> = {
   all: () => true,
   model: s => s.kind === 'model',

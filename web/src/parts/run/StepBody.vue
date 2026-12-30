@@ -16,9 +16,12 @@ const given = computed(() => {
     return { rest: '', path: '', content: '' }
   try {
     const all = JSON.parse(json) as Record<string, unknown>
-    const { content, ...rest } = all
+    // A page of the Designer is code like any other file here, and is only ever shown as text.
+    const { [props.step.tool === 'save_direction' ? 'html' : 'content']: content, ...rest } = all
     if (typeof content !== 'string')
       return { rest: Object.keys(all).length ? JSON.stringify(all, null, 2) : '', path: '', content: '' }
+    if (props.step.tool === 'save_direction')
+      return { rest: JSON.stringify(rest, null, 2), path: `direction-${String(rest.direction).toLowerCase()}.html`, content }
     return { rest: '', path: typeof rest.path === 'string' ? rest.path : 'content', content }
   }
   catch {
@@ -36,6 +39,7 @@ const said = computed(() => props.step.kind !== 'tool')
 
 <template>
   <div class="space-y-2" data-step-body>
+    <div v-if="step.pictures.length" class="grid grid-cols-4 gap-2 max-md:grid-cols-2" data-pictures><figure v-for="p in step.pictures" :key="p.id" class="overflow-hidden rounded-md border"><img :src="`/api/pictures/${p.id}`" :width="p.width" :height="p.height" :alt="`Page ${p.letter} on a ${p.view}`" class="h-40 w-full bg-inset object-cover object-top"><figcaption class="border-t bg-card px-2 py-1 text-xs"><span class="font-semibold">{{ p.letter }}</span> on a {{ p.view }}</figcaption></figure></div>
     <TextFile v-if="given.rest" path="Arguments" :text="given.rest" language="json" content-class="max-h-80" data-part="arguments" />
     <TextFile v-if="given.content" :path="given.path" :text="given.content" content-class="max-h-80" data-part="arguments" />
     <p v-if="step.kind === 'question' && d.arguments" class="whitespace-pre-wrap text-sm leading-5 [overflow-wrap:anywhere]" data-part="arguments">{{ d.arguments }}</p>

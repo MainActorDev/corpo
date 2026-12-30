@@ -7,7 +7,9 @@ import { computed, ref } from 'vue'
 import { timeOf } from '../state/format'
 import { changed, useAnswer } from '../state/live'
 import { useSending, useTyped } from '../state/sending'
+import DecisionNeed from './DecisionNeed.vue'
 import RoleMark from './RoleMark.vue'
+import CopyText from './run/CopyText.vue'
 
 /** One open question, the same on Needs you and in its thread. `plain` is the form inside the thread. */
 const props = defineProps<{ question: QuestionInfo, plain?: boolean }>()
@@ -22,6 +24,8 @@ const label = (id: string) => props.question.choices.find(c => c.id === id)?.lab
 const freely = computed(() => props.question.kind === 'agent')
 /** These are solved at the provider, not by an answer. */
 const needsModel = computed(() => props.question.kind === 'engine' && ['no_model', 'key', 'credit'].includes(props.question.reason))
+/** The page camera is started on the server. The commands stand in the words of the question, and here they can be copied. */
+const commands = computed(() => props.question.kind === 'engine' && props.question.reason === 'camera' ? [...props.question.text.matchAll(/"((?:pnpm|docker) [^"]+)"/g)].map(m => m[1]!) : [])
 /** A question of the coordinator belongs to the project chat, which is not a thread of its own. */
 const projects = useAnswer<ProjectsAnswer>(() => props.plain ? null : '/api/projects')
 const place = computed(() => {
@@ -52,7 +56,8 @@ async function answer(value: string) {
 </script>
 
 <template>
-  <article :class="plain ? 'rounded-md border border-ask/50 bg-card p-3' : 'flex flex-col p-4'" :data-need="question.id" :role="plain ? 'group' : undefined" :aria-label="plain ? 'Open question' : undefined">
+  <DecisionNeed v-if="question.decision" :question="question" :decision="question.decision" :plain="plain" />
+  <article v-else :class="plain ? 'rounded-md border border-ask/50 bg-card p-3' : 'flex flex-col p-4'" :data-need="question.id" :role="plain ? 'group' : undefined" :aria-label="plain ? 'Open question' : undefined">
     <div class="flex items-center gap-3">
       <RoleMark v-if="!plain" :name="question.agent.name" class="size-8" />
       <div class="flex-1">
@@ -62,6 +67,7 @@ async function answer(value: string) {
     </div>
     <p v-if="given" role="status" class="mt-3 flex items-center gap-1.5 text-[13px]" data-given><CheckIcon class="size-4 shrink-0 text-ok" /><span class="[overflow-wrap:anywhere]"><span class="font-medium">You answered:</span> {{ given }}</span></p>
     <template v-else>
+      <p v-if="commands.length" class="mt-2 flex flex-wrap gap-x-5 text-[13px]" data-commands><CopyText v-for="c in commands" :key="c" :text="c" what="the command" /></p>
       <div v-if="question.choices.length" class="mt-3 flex flex-wrap gap-2" role="group" aria-label="Choices">
         <Button v-for="(c, i) in question.choices" :key="c.id" class="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left" :variant="!freely && i ? 'ghost' : plain && !freely ? 'default' : 'outline'" :disabled="busy" @click="answer(c.id)">{{ c.label }}</Button>
         <Button v-if="needsModel" variant="outline" as-child><RouterLink to="/settings/models" data-to-models>Open AI models</RouterLink></Button>
