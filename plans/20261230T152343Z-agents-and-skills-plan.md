@@ -1,6 +1,6 @@
 # Step 1: agents and skills
 
-- Status: **waits for the owner's approval** (r1, 2026-12-30). No code before that.
+- Status: **r1, approved by the owner on 2026-12-30** ("yes"), with the package `yaml` for stage 2.
 - Source: `plans/roadmap.md` step 1; brainstorm B2, B5, B11, B16, B17; approved screens in `sketches/003-technical/` (Company, agent profile, Hire)
 - Code read at `872afe3`; numbers from the owner's database, read only, on 2026-12-30
 
