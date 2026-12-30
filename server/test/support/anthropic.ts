@@ -2,9 +2,9 @@
 // say is refused, and gives every request to the script in the shape that the scripts know.
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ProviderMessage } from '@mainactordev/steward'
-import { bodyOf, half, isPing, jsonOf, listenTo, pieces, pong, refuse, type ModelRequest, type Refused, type Reply, type Say, type Script } from './fakes.ts'
+import { bodyOf, half, hasParts, isColour, isPing, jsonOf, listenTo, pieces, pong, refuse, type ModelRequest, type Refused, type Reply, type Say, type Script } from './fakes.ts'
 
-interface Block { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: string; cache_control?: object }
+interface Block { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: string; cache_control?: object; source?: { type: string; media_type: string; data: string } }
 export interface AnthropicBody {
   model: string; max_tokens: number; stream: boolean; system?: string | Block[]; messages: { role: 'user' | 'assistant'; content: Block[] }[]
   tools?: { name: string; description?: string; input_schema: Record<string, unknown> }[]; thinking?: { type: string }; [field: string]: unknown
@@ -29,6 +29,7 @@ export function wrongWith(b: AnthropicBody): string | undefined {
     if (given.some(id => !open.includes(id)) || new Set(given).size !== given.length) return 'unexpected `tool_use_id` found in `tool_result` blocks'
     open = []
     for (const c of m.content) {
+      if (c.type === 'image' && (m.role !== 'user' || c.source?.type !== 'base64' || c.source.media_type !== 'image/png' || !c.source.data.startsWith('iVBORw0KGgo'))) return 'image: not a picture in base64'
       if (c.type === 'text' && !c.text?.trim()) return 'text content blocks must contain non-whitespace text'
       if (c.type !== 'tool_use') continue
       if (!/^[a-zA-Z0-9_-]+$/.test(c.id!)) return "tool_use.id: String should match pattern '^[a-zA-Z0-9_-]+$'"
@@ -49,7 +50,14 @@ const neutral = (b: AnthropicBody): ModelRequest => ({
     ...b.messages.flatMap((m): ProviderMessage[] => m.role === 'assistant'
       ? [{ role: 'assistant', content: m.content.filter(c => c.type === 'text').map(c => c.text).join('') || null,
           ...(m.content.some(c => c.type === 'tool_use') ? { tool_calls: m.content.filter(c => c.type === 'tool_use').map(c => ({ id: c.id!, type: 'function' as const, function: { name: c.name!, arguments: JSON.stringify(c.input) } })) } : {}) }]
-      : m.content.map(c => c.type === 'tool_result' ? { role: 'tool', tool_call_id: c.tool_use_id!, content: c.content ?? '' } : { role: 'user', content: c.text! })),
+      : m.content.flatMap((c, i): ProviderMessage[] => {
+        // The pictures of a message come before its text.
+        if (c.type === 'image') return []
+        if (c.type === 'tool_result') return [{ role: 'tool', tool_call_id: c.tool_use_id!, content: c.content ?? '' }]
+        const before = m.content.slice(0, i)
+        const pictures = before.slice(before.findLastIndex(b => b.type !== 'image') + 1)
+        return [{ role: 'user', content: c.text!, ...(pictures.length ? { parts: pictures.map(p => ({ type: 'image' as const, mimeType: p.source!.media_type, data: p.source!.data })) } : {}) }]
+      })),
   ],
 })
 
@@ -103,7 +111,7 @@ export async function fakeAnthropic(answer: Script, kind: AnthropicKind = {}) {
   const requests: ModelRequest[] = []
   const bodies: AnthropicBody[] = []
   const headers: IncomingMessage['headers'][] = []
-  const state = { ping: pong as Reply }
+  const state = { ping: pong as Reply, colour: { text: 'Green.' } as Reply, noPictures: 0 }
   const pings: ModelRequest[] = []
   /** What was wrong with a request. Tests expect this to stay empty. */
   const wrong: string[] = []
@@ -123,9 +131,11 @@ export async function fakeAnthropic(answer: Script, kind: AnthropicKind = {}) {
       return no({ status: 400, type: 'invalid_request_error', text: why })
     }
     const request = neutral(body)
+    if (state.noPictures && hasParts(request)) return no({ status: state.noPictures, type: 'invalid_request_error', text: 'image input is not supported' })
     const test = isPing(request)
-    ;(test ? pings : requests).push(request)
-    const reply = test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
+    const colour = isColour(request)
+    if (!colour) (test ? pings : requests).push(request)
+    const reply = colour ? state.colour : test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
     if ('status' in reply) return no(reply)
     await stream(res, reply)
   })

@@ -15,6 +15,8 @@ export interface ModelRow {
   price_in: number | null; price_cached: number | null; price_write: number | null; price_out: number | null
   effort: Effort | null; extra: string; prompt_cache: number
   answer_limit: OpenAIWays['answerLimit']; usage_asked: number; thinking_field: number; reports_usage: number | null
+  /** Whether it reads pictures. Null: not known. */
+  images: number | null
   tested_at: number | null; test_result: string | null; test_status: number | null; rev: number; created_at: number
 }
 
@@ -31,6 +33,8 @@ export interface ModelInUse {
   maxOutputTokens: number
   /** What a request has besides messages and tools, for the highest number of its tokens. */
   fields(maxTokens: number): object
+  /** Whether it reads pictures. Null: not known, so the first picture finds it out. */
+  images: boolean | null
   /** Tokens that the service adds by itself. */
   hiddenTokens: number
   provider: Provider
@@ -54,6 +58,7 @@ export function connect(p: ProviderRow, m: ModelRow, key: string | null, effort:
     // Of a small context the answer never takes more than half.
     maxOutputTokens: Math.min(m.max_output_tokens, Math.floor(m.context_tokens / 2)),
     fields: max => isAnthropic ? { max_tokens: max, ...anthropicFields(o) } : { [m.answer_limit]: max, ...openaiFields(o) },
+    images: m.images === null ? null : m.images === 1,
     hiddenTokens: isAnthropic ? HIDDEN_TOKENS : 0,
     provider: isAnthropic
       ? anthropicProvider({ ...o, promptCache: m.prompt_cache === 1, thinkingField: m.thinking_field === 1, onThought })

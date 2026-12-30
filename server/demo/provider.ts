@@ -4,7 +4,9 @@ import type { Provider, ProviderMessage } from '@mainactordev/steward'
 import { CUT, NOT_RUN } from '../src/engine/history.ts'
 import type { Price } from '../src/engine/limits.ts'
 import { ANSWERED } from '../src/engine/questions.ts'
-import { BRIEF_TASK, CHAT_ANSWER, CHAT_NOTE, CHAT_TASK, COMPARISON, COMPARISON_TASK, brief } from './texts.ts'
+import type { Letter } from '../src/engine/designer.ts'
+import { demoPage } from './camera.ts'
+import { BRIEF_TASK, CHAT_ANSWER, CHAT_NOTE, CHAT_TASK, COMPARISON, COMPARISON_TASK, DESIGN_QUESTION, DESIGN_TASK, DIRECTIONS, SAME_AGAIN, brief } from './texts.ts'
 
 export const DEMO_MODEL = 'demo-script'
 export const DEMO_PRICE: Price = { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 }
@@ -32,6 +34,28 @@ const productManager = (answer: string): Turn[] => [
   { say: 'The brief is complete.', tool: 'hand_in', args: {}, seconds: 1 },
 ]
 
+const DESIGNER: Turn[] = [
+  { say: 'I will see which files I was given.', tool: 'list_files', args: {}, seconds: 2 },
+  { say: 'The brief is there. I read it before I draw.', tool: 'read_file', args: { path: 'docs/brief.md' }, seconds: 3 },
+]
+const draw = (letter: Letter, again: boolean): Turn => ({
+  say: letter === 'A' ? 'First the quiet direction: one day of work, told from top to bottom.' : 'Now the opposite: the whole company on one board.',
+  tool: 'save_direction', args: { direction: letter, name: DIRECTIONS[letter].name, line: again ? SAME_AGAIN : DIRECTIONS[letter].line, html: demoPage(letter) }, seconds: 4,
+})
+/** Two pages, a look at them, and the question. After "neither" it all comes again. */
+function designer(done: number): Turn {
+  const first = DESIGNER[done]
+  if (first) return first
+  const step = done - DESIGNER.length
+  const again = step >= 4
+  const round: Turn[] = [
+    draw('A', again), draw('B', again),
+    { say: 'I look at both pages before you do.', tool: 'look_at_pages', args: {}, seconds: 1 },
+    { say: 'Nothing is cut, and the two are clearly different.', tool: 'show_directions', args: { question: DESIGN_QUESTION }, seconds: 3 },
+  ]
+  return round[step % 4]!
+}
+
 const CHAT_RESEARCHER: Turn[] = [
   { say: 'I search the web first.', tool: 'web_search', args: { query: 'a question from the project chat' }, seconds: 2 },
   { say: 'Now I write down the answer.', tool: 'write_file', args: { path: 'docs/answer.md', content: CHAT_NOTE }, seconds: 3 },
@@ -56,6 +80,7 @@ export function nextTurn(messages: readonly ProviderMessage[]): Turn {
   const opening = messages.find(m => m.role === 'user')?.content ?? ''
   if (opening.startsWith('You look after the chat')) return coordinator(messages)
   const answer = messages.findLast(m => m.role === 'user' && m.content?.startsWith(ANSWERED))?.content?.slice(ANSWERED.length) ?? ''
+  if (opening.includes(DESIGN_TASK.title)) return designer(turnsDone(messages))
   const turns = opening.includes(BRIEF_TASK.title) ? productManager(answer) : opening.includes(COMPARISON_TASK.title) ? RESEARCHER : opening.includes(CHAT_TASK.title) ? CHAT_RESEARCHER : []
   return turns[turnsDone(messages)] ?? { say: 'My work is complete.', tool: 'hand_in', args: {}, seconds: 1 }
 }

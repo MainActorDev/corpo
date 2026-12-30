@@ -32,7 +32,7 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     // The second thread got the file.
     if (phone) {
       await page.getByRole('link', { name: 'Back to the project chat' }).click()
-      await page.locator('[data-entry]').filter({ hasText: SECOND }).locator('[data-thread]').click()
+      await entry(page, SECOND).locator('[data-thread]').click()
     } else await page.getByRole('navigation', { name: 'Projects and threads' }).getByRole('link', { name: SECOND }).click()
     await expect(panel.locator('[data-input]')).toHaveText(/got\s*docs\/comparison\.md\s*version 1 from Researcher/)
     await panel.locator('[data-input] a').click()

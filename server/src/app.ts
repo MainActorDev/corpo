@@ -9,10 +9,12 @@ import { guard } from './http/guard.ts'
 import { LiveStreams, type LiveOptions } from './http/live.ts'
 import { answerOf, Problem, toProblem } from './http/problem.ts'
 import { accountRoutes, workRoutes } from './http/routes.ts'
+import { designRoutes } from './http/design.ts'
 import { modelRoutes } from './http/models.ts'
 import { settingsRoutes } from './http/settings.ts'
 import { openKeys, type Keys } from './keys.ts'
 import { openModels, type Models } from './models/store.ts'
+import { pageLinks, type PageLinks } from './pages/address.ts'
 import { openSearchChoice, type SearchChoice } from './plugins/web/service.ts'
 import type { Vault } from './secrets.ts'
 
@@ -24,6 +26,8 @@ export interface AppOptions {
   keys?: Keys
   models?: Models
   search?: SearchChoice
+  /** Makes the links to the pages of the Designer. The second address must know the same ones. */
+  links?: PageLinks
   /** The built web app. Without it only the API answers. */
   webDir?: string
   /** True writes to the standard output. */
@@ -39,18 +43,19 @@ declare module 'fastify' {
   }
 }
 
-const HEADERS = {
-  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+/** The app shows one thing in a frame: the pages of the Designer, from their own address. */
+const headersFor = (pagesOrigin: string) => ({
+  'content-security-policy': `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src ${pagesOrigin}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
-}
+})
 
 /** Where an unexpected error came from. Its message is left out, because it can hold project text. */
 const whereFrom = (e: unknown) => e instanceof Error
   ? { name: e.name, code: (e as { code?: unknown }).code, at: (e.stack ?? '').split('\n').filter(l => /^\s+at /.test(l)).slice(0, 5).map(l => l.trim()) }
   : { name: typeof e }
 
-export async function buildApp({ config, engine, vault, keys = openKeys(engine.store, vault), models = openModels(engine.store, vault), search = openSearchChoice(engine.store, config.searxng), webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, engine, vault, keys = openKeys(engine.store, vault), models = openModels(engine.store, vault), search = openSearchChoice(engine.store, config.searxng), links = pageLinks(config.pages.origin, engine.store.now), webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger,
     // Fastify's own lines hold the whole address and error text. Ours, below, hold the pattern of the route.
@@ -63,6 +68,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   })
   const live = new LiveStreams({ store: engine.store, isAlive: id => isAlive(engine.store, id), ...liveOptions })
   const routeList: string[] = []
+  const headers: Record<string, string> = headersFor(config.pages.origin)
   app.decorate('live', live)
   app.decorate('routeList', routeList)
   app.addHook('onRoute', r => { for (const method of [r.method].flat()) routeList.push(`${method} ${r.url}`) })
@@ -71,7 +77,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
 
   await app.register(fastifyCookie)
   app.addHook('onSend', async (_req, reply) => {
-    for (const [name, value] of Object.entries(HEADERS)) if (!reply.hasHeader(name)) reply.header(name, value)
+    for (const [name, value] of Object.entries(headers)) if (!reply.hasHeader(name)) reply.header(name, value)
   })
   app.addHook('onResponse', async (req, reply) => {
     req.log.info({ method: req.method, route: req.routeOptions.url ?? 'unknown', status: reply.statusCode, ms: Math.round(reply.elapsedTime) }, 'request')
@@ -85,9 +91,10 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   guard(app, config, engine.store)
 
   app.get('/api/health', { config: { public: true, anyHost: true } }, async () => ({ ok: true }))
-  const parts = { config, engine, vault, live, headers: HEADERS }
+  const parts = { config, engine, vault, live, headers, links }
   accountRoutes(app, parts)
   workRoutes(app, parts)
+  designRoutes(app, parts)
   settingsRoutes(app, engine, keys, search, models)
   modelRoutes(app, engine, models)
 

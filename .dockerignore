@@ -4,6 +4,7 @@
 !pnpm-workspace.yaml
 !server
 !web
+!camera
 **/node_modules
 **/dist
 **/test

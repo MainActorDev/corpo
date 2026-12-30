@@ -1,10 +1,12 @@
 import { join } from 'node:path'
 import { lockDatabase, openDatabase } from '../db/open.ts'
 import { newId, Store, type EngineEvent } from '../db/store.ts'
+import { folderCamera, type PageCamera } from '../camera.ts'
 import { openFileStore, type FileStore } from '../files.ts'
 import type { ModelAnswer } from '../models/connect.ts'
 import type { Plugin } from '../plugins/plugin.ts'
 import { getLimits, saveLimits, type Limits } from './limits.ts'
+import { CameraDesk } from './looks.ts'
 import { makeAgent, makeProject, type NewAgent } from './make.ts'
 import { ownerActions, savePost } from './owner.ts'
 import { closeQuestion, openQuestions, stopTask, type Question } from './questions.ts'
@@ -27,6 +29,8 @@ export interface EngineOptions {
   onHalt?: (error: unknown) => void
   /** For tests that need a failing disk. */
   files?: FileStore
+  /** Left out, the page camera that uses the folder "camera" in the data folder. */
+  camera?: PageCamera
 }
 
 const SWEEP_MS = 60_000
@@ -54,6 +58,7 @@ export function openEngine(options: EngineOptions) {
     retryDelaysMs: options.retryDelaysMs ?? [1000, 4000],
     onHalt: e => (options.onHalt ?? (() => console.error('The engine stopped: the database or the disk failed.')))(e),
   })
+  const desk = new CameraDesk({ store, files, camera: options.camera ?? folderCamera(join(options.dataDir, 'camera')), onError: e => runner.halt(e) })
   let timer: NodeJS.Timeout | undefined
   let cleanedAt = 0
 
@@ -63,7 +68,7 @@ export function openEngine(options: EngineOptions) {
       sweep(store, runner, bootId)
       if (now() - cleanedAt < CLEAN_UP_MS) return
       cleanedAt = now()
-      files.cleanUp(sha => store.get('select 1 from file_version where sha256=?', sha) !== undefined)
+      files.cleanUp(sha => store.get('select 1 from file_version where sha256=? union all select 1 from picture where sha256=?', sha, sha) !== undefined)
     } catch (e) { runner.halt(e) }
   }
 
@@ -75,6 +80,7 @@ export function openEngine(options: EngineOptions) {
     start(): void {
       recoverRuns(store, bootId)
       runner.start()
+      desk.start()
       timer = setInterval(check, SWEEP_MS)
     },
 
@@ -84,6 +90,7 @@ export function openEngine(options: EngineOptions) {
     /** Puts running work back in the queue, then closes the database. */
     async close(): Promise<void> {
       clearInterval(timer)
+      desk.close()
       await runner.close()
       store.db.close()
       unlock()
@@ -135,6 +142,20 @@ export function openEngine(options: EngineOptions) {
         'select f.path, v.version, v.sha256 from file_version v join file f on f.id=v.file_id where v.id=?', versionId)
       return v && { path: v.path, version: v.version, content: files.get(v.sha256) }
     },
+
+    /** The HTML of a version that the Designer saved as a direction. Nothing else is ever shown as a page. */
+    readPage(versionId: string): Buffer | undefined {
+      const v = store.get<{ sha256: string }>('select v.sha256 from direction d join file_version v on v.id=d.file_version_id where v.id=?', versionId)
+      return v && files.get(v.sha256)
+    },
+
+    readPicture(id: string): Buffer | undefined {
+      const p = store.get<{ sha256: string }>('select sha256 from picture where id=?', id)
+      return p && files.get(p.sha256)
+    },
+
+    /** True while this server waits for the page camera. */
+    isLooking: (): boolean => desk.running,
 
     /** Stops the task at once. Returns false when it was already finished or stopped. */
     stopTask: (taskId: string): boolean => store.write(() => stopTask(store, taskId)),

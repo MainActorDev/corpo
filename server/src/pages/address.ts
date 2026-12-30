@@ -1,0 +1,58 @@
+// The second address of Corpo. It shows the pages of the Designer and nothing else. It is an address of its own, so that a
+// page has no part in the app: no cookie is read or set here, no script runs, and nothing is loaded or sent.
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import Fastify, { LogController, type FastifyInstance } from 'fastify'
+import type { Config } from '../config.ts'
+import type { Engine } from '../engine/engine.ts'
+
+/** How long a link works. The page stays on the screen after that; only loading it again needs a new link. */
+export const LINK_MS = 10 * 60_000
+
+export type PageLinks = ReturnType<typeof pageLinks>
+
+/** The key lives as long as this process. After a restart the app simply asks for a new link. */
+export function pageLinks(origin: string, now: () => number = Date.now) {
+  const key = randomBytes(32)
+  const sign = (versionId: string, until: string) => createHmac('sha256', key).update(JSON.stringify([versionId, until])).digest()
+  return {
+    make(versionId: string): { url: string; until: number } {
+      const until = now() + LINK_MS
+      return { until, url: `${origin}/page/${encodeURIComponent(versionId)}?until=${until}&sign=${sign(versionId, String(until)).toString('base64url')}` }
+    },
+    /** Only a link that was made here, for this version, and that is not too old. */
+    isGood(versionId: string, until: unknown, sent: unknown): boolean {
+      if (typeof until !== 'string' || typeof sent !== 'string') return false
+      const [good, given] = [sign(versionId, until), Buffer.from(sent, 'base64url')]
+      return given.length === good.length && timingSafeEqual(given, good) && Number(until) > now()
+    },
+  }
+}
+
+/** What a page may do: show itself, inside Corpo, with its own styles and the pictures that it holds. */
+export const pageHeaders = (appOrigin: string): Record<string, string> => ({
+  'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors ${appOrigin}; sandbox`,
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+  'x-dns-prefetch-control': 'off',
+})
+
+export function buildPages({ config, engine, links, logger = false }: { config: Pick<Config, 'origin' | 'pages'>; engine: Engine; links: PageLinks; logger?: boolean }): FastifyInstance {
+  const app = Fastify({ logger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 1024, requestTimeout: 30_000, exposeHeadRoutes: false })
+  const headers = pageHeaders(config.origin)
+  const host = new URL(config.pages.origin).host
+  app.addHook('onRequest', async (_req, reply) => { reply.headers(headers).type('text/plain; charset=utf-8') })
+  app.setErrorHandler((_e, _req, reply) => reply.code(500).send('Something went wrong inside the server.'))
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send('There is nothing at this address.'))
+
+  app.get('/page/:versionId', async (req, reply) => {
+    if (req.headers.host?.toLowerCase() !== host) return reply.code(421).send('This is not the address of the pages.')
+    const { versionId } = req.params as { versionId: string }
+    const { until, sign } = req.query as Record<string, unknown>
+    if (!links.isGood(versionId, until, sign)) return reply.code(403).send('This link is too old or not right. Open the page in Corpo again.')
+    const page = engine.readPage(versionId)
+    if (!page) return reply.code(404).send('There is no such page.')
+    return reply.type('text/html; charset=utf-8').send(page)
+  })
+  return app
+}

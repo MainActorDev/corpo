@@ -4,11 +4,11 @@ import type {
 } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
-import { measuredInTask, used } from '../engine/limits.ts'
-import { getTask, type Task } from '../engine/state.ts'
-import { MODEL_OF_AGENT } from '../models/store.ts'
-import { unpricedAgent } from './settings.ts'
+import { resultFiles } from '../engine/results.ts'
+import { getTask } from '../engine/state.ts'
+import { decisionOf } from './design.ts'
 import { lineOf, stepsOf } from './steps.ts'
+import { agentOf as agentById, taskInfo as infoOfTask, type TaskRow } from './tasks.ts'
 
 /** SQLite has no yes and no. */
 type Row<T extends FileInfo> = Omit<T, 'untrusted'> & { untrusted: number }
@@ -27,23 +27,9 @@ export function pages(engine: Engine) {
     if (!row) throw missing('project')
     return row
   }
-  const agentOf = (id: string): AgentInfo => store.get<AgentInfo>(`select a.id, a.name, ${MODEL_OF_AGENT} model from agent a where a.id=?`, id)!
-  const taskIn = (threadId: string) => store.get<Task & { created_at: number; updated_at: number }>('select * from task where thread_id=?', threadId)
-
-  function taskInfo(t: Task & { created_at: number; updated_at: number }): TaskInfo {
-    const { ms, tokens, micros } = used(store, t.id)
-    const run = store.get<{ id: string; marked_at: number | null }>(`select id, marked_at from run where task_id=? and state='working'`, t.id)
-    return {
-      id: t.id, threadId: t.thread_id, title: t.title, state: t.state, agent: agentOf(t.agent_id),
-      waitsFor: store.all<{ taskId: string; threadId: string; title: string; state: TaskState; arrived: number }>(
-        `select f.id taskId, f.thread_id threadId, f.title, f.state, i.arrived_at is not null arrived
-         from task_input i join task f on f.id=i.from_task_id where i.task_id=? and i.file_version_id is null order by i.rowid`, t.id).map(w => ({ ...w, arrived: w.arrived === 1 })),
-      used: { ms, tokens, costMicros: micros, measured: measuredInTask(store, t.id, unpricedAgent(store, t.agent_id)) },
-      limit: { ms: t.limit_ms, tokens: t.limit_tokens, costMicros: t.limit_micros },
-      runningSince: run && engine.isLive(run.id) ? run.marked_at : null,
-      createdAt: t.created_at, updatedAt: t.updated_at,
-    }
-  }
+  const agentOf = (id: string): AgentInfo => agentById(store, id)
+  const taskIn = (threadId: string) => store.get<TaskRow>('select * from task where thread_id=?', threadId)
+  const taskInfo = (t: TaskRow): TaskInfo => infoOfTask(engine, t)
 
   function threadLine(row: ThreadRow): ThreadLine {
     const task = taskIn(row.id)
@@ -59,8 +45,8 @@ export function pages(engine: Engine) {
 
   function finishedOf(taskId: string): PostInfo['finished'] {
     const t = getTask(store, taskId)
-    const all = filesIn(taskId)
-    return { taskId, threadId: t.thread_id, title: t.title, files: all.filter((f, i) => !all.slice(i + 1).some(x => x.path === f.path)) }
+    const results = new Set(resultFiles(store, taskId).map(f => f.id))
+    return { taskId, threadId: t.thread_id, title: t.title, files: filesIn(taskId).filter(f => results.has(f.versionId)) }
   }
 
   const postsIn = (threadId: string): PostInfo[] =>
@@ -75,12 +61,12 @@ export function pages(engine: Engine) {
       const t = store.get<{ threadId: string; threadTitle: string; projectId: string; projectName: string; agent: string }>(
         `select case when h.hidden=1 then p.chat_thread_id else h.id end threadId, h.title threadTitle, p.id projectId, p.name projectName, t.agent_id agent
          from task t join thread h on h.id=t.thread_id join project p on p.id=t.project_id where t.id=?`, q.taskId)!
-      return { ...q, ...t, agent: agentOf(t.agent) }
+      return { ...q, ...t, agent: agentOf(t.agent), decision: q.kind === 'decision' ? decisionOf(store, q.id) : null }
     })
   }
 
   function coordinatorIn(projectId: string): ProjectAnswer['coordinator'] {
-    const t = store.get<Task & { created_at: number; updated_at: number }>(`select * from task where project_id=? and routing=1 and state not in ('done','stopped')`, projectId)
+    const t = store.get<TaskRow>(`select * from task where project_id=? and routing=1 and state not in ('done','stopped')`, projectId)
     return t ? { taskId: t.id, state: t.state, runningSince: taskInfo(t).runningSince, question: questions(t.id)[0] ?? null } : null
   }
 

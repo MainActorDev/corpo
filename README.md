@@ -2,7 +2,7 @@
 
 A company staffed by AI agents. You talk to it in one chat per project; agents pick up the work, hand it to each other and ask you when they need a decision.
 
-**State:** early. You write in the project chat, a coordinator gives the work to the Researcher or the Product Manager, and they work with the AI model that you choose and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, and settings for AI providers, keys, limits, spend and web search. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
+**State:** early. You write in the project chat, a coordinator gives the work to the Researcher, the Product Manager or the Designer, and they work with the AI model that you choose and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, and settings for AI providers, keys, limits, spend and web search. The Designer works on the server; the page where you compare its two directions large comes next, until then you pick on the card of the question. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
 
 ## Run it
 
@@ -28,7 +28,7 @@ In a container, same address:
 ```sh
 docker compose build
 docker compose run --rm app node server/src/accounts/cli.ts create
-docker compose up       # Corpo and a SearXNG for web search; "docker compose up app" starts only Corpo
+docker compose up       # Corpo, its page camera and a SearXNG for web search; "docker compose up app" starts only Corpo
 ```
 
 ## AI providers
@@ -43,8 +43,9 @@ The form has ready-made choices for the services named here. Check the prices in
 - **Address:** `https://`, or `http://` for this machine, a private address or a name without a dot. In a container `localhost` is the container itself, so use the private address of your machine for an Ollama there.
 - **Key:** encrypted in the database, never shown again, and bound to its address and format. After a change of one of them you type it again. Leave it empty for a service that needs none.
 - **Price:** either the price for a million tokens, or "No price for each call" for a plan or a local model. Without a price the cost shows as "not measured" and the money limits cannot stop the work. The time and token limits still do.
-- **Test:** one tiny real call with one tool. It costs a little. It also finds out how the service wants to be asked. A model that cannot use tools cannot be an agent.
+- **Test:** one tiny real call with one tool, and when that works a second one with a small picture. It costs a little. It also finds out how the service wants to be asked. A model that cannot use tools cannot be an agent.
 - **Thinking in the Anthropic format** is switched off, because Corpo does not keep the thoughts that would have to be sent back. The newest Claude models cannot work without it, and the test says so. Claude Sonnet 5 and Claude Haiku 5.5 can.
+- **Pictures:** the same test shows the model one small picture, a second tiny call. The Designer needs a model that reads pictures to look at its own pages. With another one it still works, and the decision says that it could not look.
 - **By agent:** one default model for all, and another one for each agent if you like. A change counts from the next model call. Corpo never changes to another model by itself.
 
 Which account or plan you use is your choice, and so are its terms. z.ai does not allow its Coding Plan for this kind of use.
@@ -83,13 +84,46 @@ A SearXNG that you already have works too. It must give JSON (`json` in `search.
 
 The address can be `https://`, or `http://` for this machine, a private address or a name without a dot. Agents never see it. SearXNG is a program of its own under AGPL-3.0; Corpo only talks to it over HTTP.
 
+## The Designer
+
+Ask in the project chat for a design, best when there is a brief. The Designer draws two clearly different page directions, A and B, each as one HTML file. It looks at pictures of them, on a laptop and on a phone, fixes what is wrong, and asks you to pick.
+
+- **Pick A or B:** only that page goes on to the next agent. You can undo the pick until another task has received the page.
+- **Neither:** say what should be different. The Designer draws two new ones, with one more allowance of time, tokens and money. Earlier rounds stay on record.
+
+It has no web search. Give it a model that reads pictures, under Settings, AI models. Its longest answer is 48,000 tokens, and Corpo sets aside the highest cost of a call before it starts. With an expensive model raise the money limit for a task, or its first call does not start.
+
+### Page camera
+
+The pictures come from a small program of its own: Chromium in a container, without network, without scripts, and without any data of Corpo except the pages it has to show. It needs Docker.
+
+```sh
+pnpm camera        # builds and starts it for the data folder in use; it starts again with Docker
+pnpm camera:stop
+```
+
+With `docker compose up` it runs next to Corpo and nothing has to be done. Corpo never starts it by itself. When it does not run, the Designer asks you: start it and try again, go on without pictures, or stop. Waiting for it costs no time of the task.
+
+Corpo and the camera share only two folders, `camera/in` and `camera/out` in the data folder. Chromium runs with its own sandbox inside the container; `camera/seccomp.json` is Docker's own profile plus the four system calls which that needs. Some Linux systems do not allow such a sandbox. The camera then says so in its log and takes no pictures. `CAMERA_NO_SANDBOX=1` runs it without that one wall; the container around it stays.
+
+### How its pages are shown
+
+A page that an AI wrote never becomes a part of Corpo. It is shown from a second address, by default `http://127.0.0.1:4181`, inside a frame of the app. The link works for ten minutes and for one version of one page.
+
+- **A page can:** show its own text, styles, drawings, and pictures that are inside the file. Links to its own parts work.
+- **A page cannot:** run scripts, load or send anything, submit a form, open a window, lead the app somewhere else, or read your session. No other website can show it in a frame.
+
+The Designer is also refused when it tries to save a page with such things, so that what you see is what the page is. Every other file stays a download.
+
+On a server give the second address a name of its own, such as `https://pages.corpo.example`, and lead it to port 4181.
+
 ## Try it with the real model
 
 `pnpm trial` gives ten fixed small tasks to your default model and tells for each whether it was done, what it cost and whether its links were opened. It costs at most $2, or 2,000,000 tokens when the model has no price. It searches through the service that you chose, reads the model and the keys from your data folder without changing it, and works in a new folder in `data-trial/`.
 
 ## Watch the demo
 
-Two scripted agents write a comparison and a brief, and one asks you a question. A scripted coordinator answers in the project chat. No model is called, nothing is searched, nothing is paid and no request leaves your machine. Its provider is an invented one, so do not type a real key there. It has its own data and its own account.
+Three scripted agents write a comparison and a brief and draw two pages. One asks you a question, and one asks you to pick. The pictures of the pages were taken before, so the demo needs no page camera. A scripted coordinator answers in the project chat. No model is called, nothing is searched, nothing is paid and no request leaves your machine. Its provider is an invented one, so do not type a real key there. It has its own data and its own account.
 
 ```sh
 pnpm demo:account   # once
@@ -102,8 +136,10 @@ pnpm demo:reset     # removes the demo data, its account included
 | Variable | Default | Does |
 |---|---|---|
 | `CORPO_ORIGIN` | `http://127.0.0.1:4180` | The address you type in the browser. Anything but this machine itself needs `https://`. Requests for another address are refused |
+| `CORPO_PAGES_ORIGIN` | `http://127.0.0.1:4181` | The second address, which shows only the pages of the Designer. It must not be the address of the app |
 | `HOST`, `PORT` | `127.0.0.1`, `4180` | Where the server listens |
-| `CORPO_DATA_DIR` | `data/` | Database and files. A relative path counts from this folder |
+| `CORPO_PAGES_PORT` | one above `PORT` | Where the second address listens |
+| `CORPO_DATA_DIR` | `data/` | Database, files and the two folders of the page camera. A relative path counts from this folder |
 | `CORPO_KEY_FILE` | `master.key` in the data folder | The key that encrypts secrets in the database. **Keep a copy somewhere else:** without it the server does not start and a backup cannot be opened |
 | `CORPO_SEARXNG_URL` | `http://127.0.0.1:18888` | Where your SearXNG is, until you save an address on the page of Web search |
 | `CORPO_SEARXNG_ENGINES` | `google cse` | The search engines that SearXNG is asked to use, with commas between them |
@@ -119,4 +155,4 @@ pnpm demo:reset     # removes the demo data, its account included
 | `pnpm trial` | Ten tasks with your default model. Costs up to $2, see above |
 | `pnpm check:leaks` | Looks for keys and personal paths in tracked files. Put private words, one per line, in `.leak-words` (never committed) to look for those too |
 
-`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`, the instructions of the first agents in `server/src/agents/`, the two formats and the saved providers in `server/src/models/`, the ready-made choices in `web/src/state/models.ts`, the web search in `server/src/plugins/web/`. `web/` is the Vue app: `src/state/` talks to the server and keeps the pages up to date, `src/views/` are the pages, `src/shadcn-vue/` and `src/elements/` are copied library parts. `web/e2e/pairs/` takes pictures of the app next to the design.
+`server/` is the API and the agent runner; the types of every answer are in `server/src/api-types.ts`, the instructions of the first agents in `server/src/agents/`, the two formats and the saved providers in `server/src/models/`, the ready-made choices in `web/src/state/models.ts`, the web search in `server/src/plugins/web/`, the second address and the check of pages in `server/src/pages/`. `camera/` is the page camera. `web/` is the Vue app: `src/state/` talks to the server and keeps the pages up to date, `src/views/` are the pages, `src/shadcn-vue/` and `src/elements/` are copied library parts. `web/e2e/pairs/` takes pictures of the app next to the design.

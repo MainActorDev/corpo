@@ -1,6 +1,6 @@
 // What the settings pages show, read from the database at one moment.
 import type { AgentInfo, LimitsAnswer, LimitValues, ModelsAnswer, PluginsAnswer, SpendAnswer, SpendSum, KeysAnswer } from '../api-types.ts'
-import { workers } from '../engine/coordinator.ts'
+import { mayGetPlugins } from '../engine/coordinator.ts'
 import type { Engine } from '../engine/engine.ts'
 import type { Store } from '../db/store.ts'
 import { dayLimit, dayOf, getLimits, measuredOf, measuredOnDay, type Limits } from '../engine/limits.ts'
@@ -88,7 +88,7 @@ export function settingsPages(engine: Engine, keys: Keys, models: Models, search
         id: m.id, name: m.name, version: m.version, about: m.about, tools: m.tools, access: m.access,
         secret: m.secret && { name: m.secret, saved: keys.has(m.secret) },
         service: m.id === WEB_SEARCH ? search.info() : null,
-        agents: workers(store).map(a => ({ ...a, allowed: mayUse(store, m.id, a.id) })),
+        agents: mayGetPlugins(store).map(a => ({ ...a, allowed: mayUse(store, m.id, a.id) })),
       })),
     })),
   }

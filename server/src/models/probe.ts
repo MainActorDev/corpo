@@ -3,6 +3,7 @@
 import type { ProviderResponse } from '@mainactordev/steward'
 import type { ModelTestResult } from '../api-types.ts'
 import { connect, type ModelRow, type ProviderRow } from './connect.ts'
+import { plainPng } from '../png.ts'
 import { ModelRefusal } from './refusal.ts'
 
 /** For all tries together. A model on the owner's own machine may have to be loaded first. */
@@ -13,8 +14,12 @@ const MAX_ANSWER = 2000
 const TOOL = { type: 'function' as const, function: { name: 'ping', description: 'Says that the connection works. Call it once.', parameters: { type: 'object', properties: {}, additionalProperties: false } } }
 const MESSAGES = [{ role: 'system' as const, content: 'This is a test of the connection. Answer only by calling the tool.' }, { role: 'user' as const, content: 'Call the tool "ping" now.' }]
 
+/** Large enough for services that refuse very small pictures. */
+const PICTURE = { type: 'image' as const, data: plainPng(64, 64, [0, 150, 0]).toString('base64'), mimeType: 'image/png' }
+const LOOK = [{ role: 'system' as const, content: 'This is a test of the connection. Answer with one word.' }, { role: 'user' as const, content: 'Which colour has this picture? Answer with one English word.', parts: [PICTURE] }]
+
 type Ways = Pick<ModelRow, 'answer_limit' | 'usage_asked' | 'thinking_field'>
-export interface Tested { result: ModelTestResult; status: number | null; found?: Ways & { reports_usage: number } }
+export interface Tested { result: ModelTestResult; status: number | null; found?: Ways & { reports_usage: number }; /** Whether it reads pictures, when that is certain. */ images?: boolean | null }
 
 const waysOf = (p: ProviderRow): Ways[] => p.format === 'anthropic'
   ? [{ answer_limit: 'max_tokens', usage_asked: 1, thinking_field: 1 }, { answer_limit: 'max_tokens', usage_asked: 1, thinking_field: 0 }]
@@ -31,6 +36,21 @@ function resultOf(e: unknown): Tested {
   if (code !== null) return { status: code, result: code >= 500 || code === 408 ? 'failing' : 'other' }
   const { code: kind, message } = e as { code?: unknown; message?: unknown }
   return { status: null, result: message === 'the answer was cut' ? 'other' : String(message).includes('in the middle') ? 'failing' : kind === 'PROVIDER_TIMEOUT' || kind === 'PROVIDER_UNAVAILABLE' ? 'unreachable' : 'other' }
+}
+
+/** One small picture and a question about its colour. Null when nothing is certain, such as after a broken connection. */
+async function readsPictures(p: ProviderRow, m: ModelRow, key: string | null, until: number): Promise<boolean | null> {
+  const left = until - Date.now()
+  if (left <= 0) return null
+  const { provider, maxOutputTokens } = connect(p, m, key, m.effort, { timeoutMs: left })
+  try {
+    const { message, finishReason } = await provider.complete(LOOK, [], { remainingMs: left, params: { max_tokens: Math.min(MAX_ANSWER, maxOutputTokens) } })
+    if (/\bgreen\b/i.test(message.content ?? '')) return true
+    // An answer without the colour comes from a model that never got the picture.
+    return finishReason === 'stop' && message.content?.trim() ? false : null
+  } catch (e) {
+    return e instanceof ModelRefusal && e.kind === 'request' && !e.about.model && [400, 415, 422].includes(e.status ?? 0) ? false : null
+  }
 }
 
 export async function probe(p: ProviderRow, m: ModelRow, key: string | null, timeoutMs = TEST_MS): Promise<Tested> {
@@ -57,7 +77,10 @@ export async function probe(p: ProviderRow, m: ModelRow, key: string | null, tim
       }
       if (alwaysThinks || thought) return { result: 'always_thinks', status: null }
       const found = { ...ways, reports_usage: answer.usage ? 1 : 0 }
-      if (answer.message.tool_calls?.some(c => c.function.name === TOOL.function.name)) return { result: answer.finishReason === 'length' ? 'too_long' : 'works', status: null, found }
+      if (answer.message.tool_calls?.some(c => c.function.name === TOOL.function.name)) {
+        if (answer.finishReason === 'length') return { result: 'too_long', status: null, found }
+        return { result: 'works', status: null, found, images: await readsPictures(p, { ...m, ...ways }, key, until) }
+      }
       if (answer.finishReason === 'length') return { result: 'too_long', status: null }
       return answer.message.content?.trim() || tools.length === 0 ? { result: 'no_tools', status: null } : { result: 'other', status: null }
     }

@@ -12,6 +12,7 @@ const FIRST = [
   { builtin: 'coordinator', name: 'Coordinator', file: './coordinator.md', maxOutputTokens: 8000, about: 'Reads the project chat and decides who works.' },
   { builtin: 'researcher', name: 'Researcher', file: './researcher.md', maxOutputTokens: 32_000, about: 'Finds facts on the web, compares options and writes them down with links.' },
   { builtin: 'product-manager', name: 'Product Manager', file: './product-manager.md', maxOutputTokens: 32_000, about: 'Turns findings and wishes into a short brief that somebody can work from.' },
+  { builtin: 'designer', name: 'Designer', file: './designer.md', maxOutputTokens: 48_000, about: 'Draws two different page directions from a brief, and you pick one.' },
 ] as const
 
 export function makeFirstAgents(store: Store, model = ''): void {

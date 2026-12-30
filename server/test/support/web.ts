@@ -15,11 +15,12 @@ import { fixed } from './models.ts'
 import { tempDir } from './setup.ts'
 
 export const ORIGIN = 'http://127.0.0.1:4180'
+export const PAGES = 'http://127.0.0.1:4181'
 export const NAME = 'Olive Owner'
 export const PASSWORD = 'planted-password-7391'
 
 export function testConfig(dataDir: string, origin = ORIGIN, trustProxy = false): Config {
-  return { host: '127.0.0.1', port: 0, ...readOrigin(origin), trustProxy, dataDir, keyFile: join(dataDir, 'master.key'), searxng: { address: 'http://127.0.0.1:9', engines: ['google cse'] } }
+  return { host: '127.0.0.1', port: 0, ...readOrigin(origin), pages: { origin: PAGES, port: 0 }, trustProxy, dataDir, keyFile: join(dataDir, 'master.key'), searxng: { address: 'http://127.0.0.1:9', engines: ['google cse'] } }
 }
 
 export interface SiteOptions extends Partial<Omit<AppOptions, 'config' | 'engine' | 'vault'>> {

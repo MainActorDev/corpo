@@ -1,6 +1,7 @@
 packages:
   - server
   - web
+  - camera
 savePrefix: ''
 # A hijacked release is usually found within days, so nothing younger than a week is installed.
 minimumReleaseAge: 10080

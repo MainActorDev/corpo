@@ -10,12 +10,14 @@ export interface Task {
 }
 
 const ALLOWED: Record<TaskState, readonly TaskState[]> = {
-  waiting: ['queued', 'stopped'],
+  waiting: ['queued', 'needs_you', 'stopped'],
   queued: ['working', 'stopped'],
-  working: ['queued', 'needs_you', 'stopped', 'done'],
-  needs_you: ['queued', 'stopped', 'done'],
+  // Waiting: for the page camera.
+  working: ['queued', 'waiting', 'needs_you', 'stopped', 'done'],
+  needs_you: ['queued', 'waiting', 'stopped', 'done'],
   stopped: [],
-  done: [],
+  // Only when the owner takes back his pick.
+  done: ['needs_you'],
 }
 
 export function getTask(store: Store, id: string): Task {

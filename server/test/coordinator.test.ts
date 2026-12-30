@@ -176,7 +176,7 @@ describe('an invalid decision', () => {
   const CIRCLE = opens(thread('Researcher', 'A', ['B']), thread('Researcher', 'B', ['A']))
   it.each([
     ['no tool', { text: 'I will do it.' }, 'did not use a tool'],
-    ['an unknown agent', opens(thread('Designer', 'Draw')), 'there is no agent "Designer"'],
+    ['an unknown agent', opens(thread('Painter', 'Draw')), 'there is no agent "Painter"'],
     ['a circle', CIRCLE, 'wait for each other in a circle'],
     ['a thread that waits for itself', opens(thread('Researcher', 'A', ['A'])), 'in a circle'],
     ['a need that does not exist', opens(thread('Researcher', 'A', ['nothing'])), 'neither the title'],
@@ -193,7 +193,7 @@ describe('an invalid decision', () => {
     expect(c.asked()[1]!.messages.at(-1)!.content).toContain(told)
     expect((await c.project()).threads).toEqual([])
     const [q] = c.engine.openQuestions()
-    expect(q).toMatchObject({ kind: 'engine', reason: 'routing', choices: [{ id: c.researcher, label: 'Researcher' }, { id: c.manager, label: 'Product Manager' }, { id: 'stop' }] })
+    expect(q).toMatchObject({ kind: 'engine', reason: 'routing', choices: [{ id: c.researcher, label: 'Researcher' }, { id: c.manager, label: 'Product Manager' }, { id: c.designer, label: 'Designer' }, { id: 'stop' }] })
     c.engine.answerQuestion(q!.id, c.manager)
     const [made] = (await c.project()).threads
     expect(made).toMatchObject({ title: 'Please look at our prices', task: { agent: { name: 'Product Manager' } } })

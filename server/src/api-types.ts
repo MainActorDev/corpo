@@ -49,6 +49,8 @@ export interface TaskInfo {
   limit: Amounts
   /** Set only while this server really works on the task. */
   runningSince: number | null
+  /** The Designer waits for pictures of its pages. The state is "waiting" then, and no time is counted. */
+  waitsForCamera: boolean
   createdAt: number
   updatedAt: number
 }
@@ -64,6 +66,8 @@ export interface StepLine {
   tool: string | null
   /** One short line: a path and version for a tool, the start of the text for the other kinds. */
   target: string | null
+  /** Fixed words for what the Designer did: "Saved direction A", "Looked at the pages" or "Asked you to pick". Null for every other step, and while it runs or when it failed. */
+  title: string | null
   state: StepState
   startedAt: number
   /** Null while it runs, for an open question, and when a cut step has no known end. */
@@ -73,7 +77,9 @@ export interface StepLine {
 }
 
 export interface Step extends StepLine {
-  /** The file version that a write_file or read_file step touched, when it is known for certain. */
+  /** Of a look at the pages, in the order in which the Designer got them. Empty for every other step. */
+  pictures: PictureInfo[]
+  /** The file version that a write_file, save_direction or read_file step touched, when it is known for certain. */
   fileVersionId: string | null
   /**
    * tool: the arguments as the model wrote them (JSON), and the result or the error.
@@ -92,17 +98,23 @@ export interface QuestionInfo {
   projectId: string
   projectName: string
   agent: AgentInfo
-  /** "agent": any text answers it, the choices are suggestions. "engine": the answer must be the id of a choice. */
-  kind: 'agent' | 'engine'
+  /**
+   * "agent": any text answers it, the choices are suggestions. "engine": the answer must be the id of a choice.
+   * "decision": the Designer shows two directions. The choices are A and B; "neither" with feedback goes to /api/decisions/:id/answer.
+   */
+  kind: 'agent' | 'engine' | 'decision'
   /**
    * agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal;
    * key and credit (these two and no_model are solved under Settings, AI models), busy, too_long, sensitive, context;
-   * routing: the coordinator could not decide, the choices are the agents.
+   * routing: the coordinator could not decide, the choices are the agents;
+   * camera: the page camera does not run or failed, the choices are more, without and stop; decision: see `decision`.
    */
   reason: string
   text: string
   choices: { id: string; label: string }[]
   createdAt: number
+  /** Set for kind "decision" only. */
+  decision: DecisionInfo | null
 }
 
 export interface FileInfo {
@@ -110,6 +122,82 @@ export interface FileInfo {
   /** Written by an agent that had read text from the web, or another file with this mark. */
   untrusted: boolean
 }
+
+// The Designer
+
+export type DirectionLetter = 'A' | 'B'
+/** A page direction. Show it with a link from /api/pages/:versionId, in a frame. */
+export interface DirectionInfo {
+  letter: DirectionLetter
+  /** A short name and one line that says what it is, in the words of the Designer. */
+  name: string
+  line: string
+  versionId: string; path: string; version: number; size: number; lines: number; createdAt: number
+  untrusted: boolean
+  /** Of exactly this version, laptop first. Empty when the Designer did not look at it. */
+  pictures: PictureInfo[]
+}
+/** Load the PNG from /api/pictures/:id. It shows at most the top 2,400 px of the page, made smaller to fit. */
+export interface PictureInfo { id: string; versionId: string; letter: DirectionLetter; view: 'laptop' | 'phone'; width: number; height: number }
+
+export interface DecisionInfo {
+  /** The same as the id of the question. */
+  id: string
+  /** 1 for the first time that the owner was asked. */
+  round: number
+  /** A, then B. */
+  directions: [DirectionInfo, DirectionInfo]
+  /** False: "The Designer could not look at its pages". */
+  looked: boolean
+  /** Null while the question is open, and when the task was stopped without an answer. */
+  answer: { pick: DirectionLetter | 'neither'; feedback: string | null; at: number } | null
+  /** True while no other task has received the picked file. */
+  canUndo: boolean
+}
+/** For the page of one decision, open or answered. */
+export interface DecisionAnswer extends Read {
+  decision: DecisionInfo
+  /** The question of the Designer, in its own words. */
+  text: string
+  /** False once it is answered, or when the task was stopped. */
+  open: boolean
+  askedAt: number
+  project: { id: string; name: string }
+  thread: { id: string; title: string }
+  task: TaskInfo
+  /** The rounds before this one, oldest first. */
+  earlier: DecisionInfo[]
+  /** Every pick that the owner took back, oldest first. */
+  undone: { pick: DirectionLetter; at: number; undoneAt: number }[]
+  /** The tasks that wait for the picked file or got it. */
+  next: { taskId: string; threadId: string; title: string; state: TaskState; agent: AgentInfo; received: boolean }[]
+}
+/** `feedback` is needed for "neither" and ignored for a pick. */
+export interface DecideRequest { requestId: string; pick: DirectionLetter | 'neither'; feedback?: string }
+export interface UndoPickRequest { requestId: string }
+/** After an undo the question is open again. Error in_use: the file was already handed on. */
+export interface UndoPickAnswer extends Read { undone: true }
+/** The address for the frame. It works until `until`; a page that is already shown stays. */
+export interface PageLinkAnswer { url: string; until: number }
+
+/** One version of a file in the list of a project. */
+export interface VersionInfo {
+  versionId: string; version: number; size: number; createdAt: number
+  /** Null for versions from before Corpo counted them. */
+  lines: number | null
+  /** "From the web", see FileInfo. */
+  untrusted: boolean
+  agent: AgentInfo
+  taskId: string
+  taskState: TaskState
+  threadId: string
+  threadTitle: string
+  /** Set for a page of the Designer. `pick` is "open" until the owner picked. */
+  direction: { letter: DirectionLetter; name: string; line: string; pick: 'open' | 'picked' | 'not picked' } | null
+}
+export interface ProjectFile { path: string; /** Oldest first, never empty. */ versions: VersionInfo[] }
+export interface FilesAnswer extends Read { files: ProjectFile[] }
+
 export interface InputInfo extends FileInfo { fromTaskId: string; fromThreadId: string; arrivedAt: number }
 
 export interface PostInfo {
@@ -251,6 +339,8 @@ export interface ModelInfo {
   extra: string
   /** Only for the Anthropic format. */
   promptCache: boolean
+  /** The test finds it out, or the first picture of the Designer. */
+  readsPictures: 'yes' | 'no' | 'unknown'
   /** What the test found out about the service. Null until a test worked. */
   found: { answerLimit: 'max_tokens' | 'max_completion_tokens'; usageAsked: boolean; reportsUsage: boolean } | null
   /** `status` is the number that the service answered with, when it refused. */

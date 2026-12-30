@@ -104,6 +104,21 @@ export const refuse = (req: IncomingMessage, res: ServerResponse, reply: Refused
 export const isPing = (r: ModelRequest): boolean => r.messages[1]?.content === 'Call the tool "ping" now.'
 export const pong: Say = { calls: [{ name: 'ping', args: {} }], usage: { in: 80, out: 10 } }
 
+/** The second call of the test, with one small picture. It is answered from `state.colour`. */
+export const isColour = (r: ModelRequest): boolean => r.messages[1]?.content?.startsWith('Which colour has this picture') === true
+export const hasParts = (r: ModelRequest): boolean => r.messages.some(m => m.parts?.length)
+
+interface Sent { type: string; text?: string; image_url?: { url: string } }
+/** Text and pictures of a user message in one shape for both formats. Everything else stays as it was sent. */
+const flat = (r: ModelRequest): ModelRequest => ({ ...r, messages: r.messages.map(m => {
+  if (!Array.isArray(m.content)) return m
+  const sent = m.content as unknown as Sent[]
+  return { ...m, content: sent.filter(c => c.type === 'text').map(c => c.text).join(''), parts: sent.filter(c => c.type === 'image_url').map(c => {
+    const [, mimeType, data] = /^data:([\w/]+);base64,(.+)$/s.exec(c.image_url!.url)!
+    return { type: 'image' as const, mimeType: mimeType!, data: data! }
+  }) }
+}) })
+
 /** The kinds of service that speak the OpenAI format, by what they turn down. */
 export const KINDS = {
   /** Like z.ai: takes everything. */
@@ -121,19 +136,21 @@ export async function fakeOpenAI(answer: Script, kind: Kind = 'zai') {
   const requests: ModelRequest[] = []
   const all: ModelRequest[] = []
   const headers: IncomingMessage['headers'][] = []
-  const state = { ping: pong as Reply }
+  const state = { ping: pong as Reply, colour: { text: 'Green.' } as Reply, /** Given, every request with a picture is refused with it. */ noPictures: 0 }
   const pings: ModelRequest[] = []
   const path = kind === 'zai' ? '/v4' : '/v1'
   const port = await listen(createServer(async (req, res) => {
     if (req.method !== 'POST' || req.url !== `${path}/chat/completions`) return refuse(req, res, { status: 404, html: '404 page not found' })
-    const request = JSON.parse(await bodyOf(req)) as ModelRequest
+    const raw = JSON.parse(await bodyOf(req)) as ModelRequest
+    const request = flat(raw)
     headers.push(req.headers)
-    all.push(request)
-    const no = KINDS[kind](request, req.headers)
+    all.push(raw)
+    const no = state.noPictures && hasParts(request) ? { status: state.noPictures, text: 'image input is not supported' } : KINDS[kind](request, req.headers)
     if (no) return refuse(req, res, no)
     const test = isPing(request)
-    ;(test ? pings : requests).push(request)
-    const reply = test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
+    const colour = isColour(request)
+    if (!colour) (test ? pings : requests).push(request)
+    const reply = colour ? state.colour : test ? !request.tools && 'calls' in state.ping ? { text: 'pong' } : state.ping : await answer(request, requests.length - 1)
     if ('status' in reply) return refuse(req, res, reply)
     await streamOpenAI(res, kind === 'noUsage' ? { ...reply, usage: null } : reply)
   }))
@@ -142,10 +159,10 @@ export async function fakeOpenAI(answer: Script, kind: Kind = 'zai') {
 export const fakeZai = (answer: Script) => fakeOpenAI(answer)
 export type FakeZai = Awaited<ReturnType<typeof fakeOpenAI>>
 
-export type Role = 'coordinator' | 'researcher' | 'manager'
+export type Role = 'coordinator' | 'researcher' | 'manager' | 'designer'
 export const roleOf = (r: ModelRequest): Role => {
   const prompt = r.messages[0]!.content ?? ''
-  return prompt.startsWith('You are the coordinator') ? 'coordinator' : prompt.startsWith('You are the Researcher') ? 'researcher' : 'manager'
+  return prompt.startsWith('You are the coordinator') ? 'coordinator' : prompt.startsWith('You are the Researcher') ? 'researcher' : prompt.startsWith('You are the Designer') ? 'designer' : 'manager'
 }
 /** Each role goes through its own list of answers. A step that was cut by a restart comes again. */
 export function plays(scripts: Partial<Record<Role, (Reply | ((r: ModelRequest) => Reply | Promise<Reply>))[]>>) {

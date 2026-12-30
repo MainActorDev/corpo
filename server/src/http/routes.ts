@@ -7,6 +7,7 @@ import { signIn } from '../accounts/sign-in.ts'
 import type { AnswerAnswer, EndedAnswer, Me, PostAnswer, SessionsAnswer, SignInAnswer, StopAnswer } from '../api-types.ts'
 import type { Config } from '../config.ts'
 import type { Engine } from '../engine/engine.ts'
+import type { PageLinks } from '../pages/address.ts'
 import type { Vault } from '../secrets.ts'
 import { pages } from '../views/pages.ts'
 import { cookieOptions } from './guard.ts'
@@ -22,7 +23,7 @@ const Answer = z.object({ requestId, answer: z.string().trim().min(1).max(20_000
 const Stop = z.object({ requestId })
 const eventId = z.string().regex(/^\d{1,15}$/, 'must be the number of an event').transform(Number)
 
-export interface RouteParts { config: Config; engine: Engine; vault: Vault; live: LiveStreams; headers: Record<string, string> }
+export interface RouteParts { config: Config; engine: Engine; vault: Vault; live: LiveStreams; headers: Record<string, string>; links: PageLinks }
 
 /** Signed in for certain: the guard lets nobody else through to a route that is not public. */
 const sessionOf = (req: FastifyRequest): Session => {

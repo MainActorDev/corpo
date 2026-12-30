@@ -2,10 +2,11 @@ import type { LoopTool } from '@mainactordev/steward'
 import * as z from 'zod'
 import { newId, type Store } from '../db/store.ts'
 import { projectPath, type FileStore } from '../files.ts'
-import { filesOf, finishTask } from './handoff.ts'
+import { finishTask } from './handoff.ts'
 import { answerOpenCalls } from './history.ts'
 import { endRun, mustOwn, type Claim } from './queue.ts'
 import { askForAgent } from './questions.ts'
+import { PICK_OF_VERSION, resultFiles, type Pick } from './results.ts'
 import { getTask } from './state.ts'
 import { markUntrusted, wrapUntrusted } from './untrusted.ts'
 
@@ -25,7 +26,7 @@ export interface ToolContext {
   callId(): string
 }
 
-const MAX_FILE_BYTES = 1_000_000
+export const MAX_FILE_BYTES = 1_000_000
 
 const path = z.string().describe('Path inside the project, for example "docs/brief.md"')
 
@@ -88,12 +89,18 @@ export function commonTools(ctx: ToolContext) {
     })
 
   const list = tool('list_files', 'List the files you were given and the files of this project.', z.object({}), () => {
-    const line = (f: { path: string; version: number; untrusted: number }) => ({ path: f.path, version: f.version, ...(f.untrusted ? { fromTheWeb: true } : {}) })
-    const given = store.all<{ path: string; version: number; untrusted: number }>(
-      `select f.path, v.version, v.untrusted from task_input i join file_version v on v.id=i.file_version_id join file f on f.id=v.file_id
+    interface Listed { path: string; version: number; untrusted: number; pick: Pick | null }
+    const line = (f: Listed) => ({
+      path: f.path, version: f.version, ...(f.untrusted ? { fromTheWeb: true } : {}),
+      ...(f.pick === null ? {} : { direction: f.pick === 'open' ? 'the owner has not picked one yet' : f.pick === 'picked' ? 'the owner picked this one' : 'the owner did not pick this one' }),
+    })
+    const pick = `${PICK_OF_VERSION} pick`
+    const given = store.all<Listed>(
+      `select f.path, v.version, v.untrusted, ${pick} from task_input i join file_version v on v.id=i.file_version_id join file f on f.id=v.file_id
        where i.task_id=? order by f.path, v.version`, claim.taskId)
-    const all = store.all<{ path: string; version: number; untrusted: number }>(
-      'select f.path, max(v.version) version, v.untrusted from file f join file_version v on v.file_id=f.id where f.project_id=? group by f.id order by f.path', projectId)
+    const all = store.all<Listed>(
+      `select f.path, v.version, v.untrusted, ${pick} from file f join file_version v on v.file_id=f.id
+       where f.project_id=? and v.version=(select max(version) from file_version where file_id=f.id) order by f.path`, projectId)
     return JSON.stringify({ given: given.map(line), project: all.map(line) })
   })
 
@@ -110,14 +117,15 @@ export function commonTools(ctx: ToolContext) {
 }
 
 /** Records a new version of a file whose content is already on the disk; only inside write(). It gets the mark of its task. */
-export function saveVersion(store: Store, f: { projectId: string; path: string; sha256: string; size: number; taskId: string; runId: string }): number {
+export function saveVersion(store: Store, f: { projectId: string; path: string; sha256: string; size: number; lines: number; taskId: string; runId: string }): { id: string; version: number } {
   store.run('insert into file(id,project_id,path) values(?,?,?) on conflict do nothing', newId(), f.projectId, f.path)
   const file = store.get<{ id: string }>('select id from file where project_id=? and path=?', f.projectId, f.path)!
   const version = store.get<{ n: number }>('select coalesce(max(version),0)+1 n from file_version where file_id=?', file.id)!.n
-  store.run('insert into file_version(id,file_id,version,sha256,size,task_id,run_id,created_at,untrusted) values(?,?,?,?,?,?,?,?,(select untrusted from task where id=?))',
-    newId(), file.id, version, f.sha256, f.size, f.taskId, f.runId, store.now(), f.taskId)
+  const id = newId()
+  store.run('insert into file_version(id,file_id,version,sha256,size,lines,task_id,run_id,created_at,untrusted) values(?,?,?,?,?,?,?,?,?,(select untrusted from task where id=?))',
+    id, file.id, version, f.sha256, f.size, f.lines, f.taskId, f.runId, store.now(), f.taskId)
   store.event('file.saved', { taskId: f.taskId, runId: f.runId }, { file: file.id, version, size: f.size })
-  return version
+  return { id, version }
 }
 
 /** The tools of an agent that does work. */
@@ -134,7 +142,7 @@ export function makeTools(ctx: ToolContext): LoopTool[] {
         // The content first, then its record: a crash in between leaves content nobody knows, which is cleaned up later.
         const sha256 = files.put(content)
         return change(() => {
-          const version = saveVersion(store, { projectId, path: name, sha256, size: content.length, taskId: claim.taskId, runId: claim.runId })
+          const { version } = saveVersion(store, { projectId, path: name, sha256, size: content.length, lines: args.content.split('\n').length, taskId: claim.taskId, runId: claim.runId })
           return `Saved ${JSON.stringify(name)} version ${version}.`
         })
       }),
@@ -142,7 +150,7 @@ export function makeTools(ctx: ToolContext): LoopTool[] {
     read, list, ask,
 
     tool('hand_in', 'Finish your task and pass your files on. Save at least one file with write_file first.', z.object({}), () => change(() => {
-      if (filesOf(store, claim.taskId).length === 0) throw new ToolRefusal('there is no file to hand in; save your work with write_file first')
+      if (resultFiles(store, claim.taskId).length === 0) throw new ToolRefusal('there is no file to hand in; save your work with write_file first')
       if (store.get('select 1 from post where task_id=? and delivered_seq is null', claim.taskId)) {
         throw new ToolRefusal('the owner sent you a message that you have not read yet; it comes next')
       }

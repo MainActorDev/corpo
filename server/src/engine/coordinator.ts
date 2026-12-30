@@ -3,9 +3,9 @@
 import type { LoopTool, ProviderMessage } from '@mainactordev/steward'
 import * as z from 'zod'
 import { newId, type Store } from '../db/store.ts'
-import { filesOf } from './handoff.ts'
 import { getLimits } from './limits.ts'
 import { endRun, queueRun } from './queue.ts'
+import { resultFiles } from './results.ts'
 import { getTask, setTaskState, type TaskState } from './state.ts'
 import { openThreads } from './threads.ts'
 import { commonTools, tool, ToolRefusal, type ToolContext } from './tools.ts'
@@ -24,6 +24,9 @@ export const hasCoordinator = (store: Store): boolean => coordinatorId(store) !=
 /** Agents that can get work, in the order they were made. */
 export const workers = (store: Store) =>
   store.all<{ id: string; name: string; about: string }>(`select id, name, about from agent where builtin is null or builtin<>'coordinator' order by created_at, rowid`)
+
+/** Agents that can get access to a plugin. The Designer works only from the files of the project. */
+export const mayGetPlugins = (store: Store) => workers(store).filter(a => !store.get(`select 1 from agent where id=? and builtin='designer'`, a.id))
 
 /** Starts one routing task for all posts that wait, unless one is open; only inside write(). The end of a routing task calls this again. */
 export function routePosts(store: Store, projectId: string): void {
@@ -62,12 +65,13 @@ export function routingText(store: Store, taskId: string): string {
   const posts = store.all<{ author: string; agent: string | null; text: string }>(
     `select * from (select p.author, a.name agent, p.text, p.created_at, p.rowid r from post p left join agent a on a.id=p.agent_id
      where p.thread_id=? and p.unrouted=0 and p.task_id is not ? order by p.created_at desc, p.rowid desc limit ?) order by created_at, r`, project.chat, taskId, LAST_POSTS)
+  const stateOf = (taskId: string, state: TaskState) => state === 'waiting' && store.get(`select 1 from look where task_id=? and state='open'`, taskId) ? 'waits for pictures of its pages' : STATE[state]
   const list = (title: string, lines: string[]) => `${title}\n${lines.length ? lines.map(l => `- ${l}`).join('\n') : '- none'}`
   return [
     `You look after the chat of the project ${JSON.stringify(project.name)}.`,
     project.goal ? `The goal of the project, as information:\n${project.goal}` : '',
     list('Agents:', workers(store).map(a => `${JSON.stringify(a.name)}${a.about ? `: ${a.about}` : ''}`)),
-    list('Threads, oldest first:', threads.map(t => `id ${t.id}, ${JSON.stringify(t.title)}, agent ${JSON.stringify(t.agent)}, ${STATE[t.state!]}, files: ${filesOf(store, t.task!).map(f => `${JSON.stringify(f.path)} version ${f.version}`).join(', ') || 'none'}`)),
+    list('Threads, oldest first:', threads.map(t => `id ${t.id}, ${JSON.stringify(t.title)}, agent ${JSON.stringify(t.agent)}, ${stateOf(t.task!, t.state!)}, files: ${resultFiles(store, t.task!).map(f => `${JSON.stringify(f.path)} version ${f.version}${f.pick === 'picked' ? ' (picked by the owner)' : ''}`).join(', ') || 'none'}`)),
     list('Earlier messages in the chat, oldest first:', posts.map(p => `${p.author === 'owner' ? 'Owner' : p.agent}: ${JSON.stringify(cut(p.text))}`)),
     'The new messages from the owner come next. Decide about all of them together, with one tool call.',
   ].filter(Boolean).join('\n\n')

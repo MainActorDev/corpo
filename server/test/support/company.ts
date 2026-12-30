@@ -50,7 +50,7 @@ export async function openCompany({ zai, brain = { provider: ZAI, key: ZAI_KEY, 
     ...site, keys: keys!, models: models!, store, first, brain,
     /** The owner enters another key. */
     saveKey: (key: string) => store.write(() => models.defaultId() === null ? void models.addProvider(brain.provider, key, brain.model) : models.changeProvider(first().provider, brain.provider, key)),
-    researcher: agent('researcher'), manager: agent('product-manager'), coordinator: agent('coordinator'),
+    researcher: agent('researcher'), designer: agent('designer'), manager: agent('product-manager'), coordinator: agent('coordinator'),
     /** A task without the coordinator. */
     give: (agentId: string, title: string, instructions: string, projectId = site.engine.createProject('p')) =>
       ({ projectId, ...site.engine.createTasks(projectId, [{ key: 'a', agentId, title, instructions }]).a! }),

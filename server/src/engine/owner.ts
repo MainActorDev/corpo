@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { newId, type Store } from '../db/store.ts'
 import { hasCoordinator, routePosts } from './coordinator.ts'
 import { OwnerError } from './errors.ts'
+import { undoPick } from './decision.ts'
 import { closeQuestion, stopTask } from './questions.ts'
 import { getTask, type TaskState } from './state.ts'
 
@@ -70,6 +71,20 @@ export const ownerActions = (store: Store) => ({
     once(store, requestId, ['answer', questionId, answer], () => {
       if (!closeQuestion(store, questionId, answer)) throw new OwnerError('already_answered', 'This question is already closed.')
       return { answered: true as const }
+    }),
+
+  /** The answer to a decision. `feedback` is only for "neither". */
+  decide: (requestId: string, questionId: string, pick: 'A' | 'B' | 'neither', feedback: string) =>
+    once(store, requestId, ['decide', questionId, pick, feedback], () => {
+      if (!store.get('select 1 from decision where question_id=?', questionId)) throw new OwnerError('not_found', 'There is no such decision.')
+      if (!closeQuestion(store, questionId, pick, feedback)) throw new OwnerError('already_answered', 'This question is already closed.')
+      return { answered: true as const }
+    }),
+
+  undoPick: (requestId: string, questionId: string) =>
+    once(store, requestId, ['undo-pick', questionId], () => {
+      undoPick(store, questionId)
+      return { undone: true as const }
     }),
 
   stop: (requestId: string, taskId: string) =>

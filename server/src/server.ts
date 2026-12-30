@@ -6,6 +6,8 @@ import { AlreadyRunningError } from './db/open.ts'
 import { openEngine, type Engine } from './engine/engine.ts'
 import { openKeys, type Keys } from './keys.ts'
 import type { connect } from './models/connect.ts'
+import type { PageCamera } from './camera.ts'
+import { buildPages, pageLinks } from './pages/address.ts'
 import { openModels, type Models } from './models/store.ts'
 import type { Plugin } from './plugins/plugin.ts'
 import { webPlugin } from './plugins/web/plugin.ts'
@@ -23,6 +25,8 @@ export interface ServerParts {
   connect?: typeof connect
   /** Left out, the web search plugin with the real service. */
   plugins?: Plugin[]
+  /** Left out, the page camera that uses a folder in the data folder. */
+  camera?: PageCamera
   /** Runs once the database is open and before any work starts. */
   prepare?(engine: Engine, models: Models): void
 }
@@ -35,7 +39,7 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
   let models: Models
   let search: SearchChoice
   const engine = openEngine({
-    dataDir: config.dataDir,
+    dataDir: config.dataDir, ...(parts.camera ? { camera: parts.camera } : {}),
     modelFor: (agentId, routing) => models.forAgent(agentId, routing),
     plugins: parts.plugins ?? [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address(), engines: config.searxng.engines }), tavily: tavilySearch(() => keys.use('tavily')) } })],
     onHalt: e => {
@@ -48,7 +52,9 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
     keys = openKeys(engine.store, vault)
     models = openModels(engine.store, vault, parts.connect ? { connect: parts.connect } : {})
     search = openSearchChoice(engine.store, config.searxng)
-    const app = await buildApp({ config, engine, vault, keys, models, search, webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
+    const links = pageLinks(config.pages.origin)
+    const pages = buildPages({ config, engine, links, logger: true })
+    const app = await buildApp({ config, engine, vault, links, keys, models, search, webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
     prepare?.(engine, models)
 
     let stopping = false
@@ -56,7 +62,7 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
       if (stopping) return
       stopping = true
       // The live streams end first, then open requests, then the work; an unfinished run goes back in the queue.
-      await Promise.race([app.close(), new Promise(done => setTimeout(done, CLOSE_MS))])
+      await Promise.race([Promise.all([app.close(), pages.close()]), new Promise(done => setTimeout(done, CLOSE_MS))])
       await engine.close()
       process.exit(0)
     }
@@ -71,7 +77,11 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
 
     engine.start()
     await app.listen({ host: config.host, port: config.port })
+    await pages.listen({ host: config.host, port: config.pages.port }).catch(e => {
+      throw codeOf(e) === 'EADDRINUSE' ? new Refusal(`The port ${config.pages.port}, where the pages of the Designer are shown, is already in use. Stop the other program or set CORPO_PAGES_PORT.`) : e
+    })
     console.log(`Open ${config.origin}`)
+    if (config.cookie.secure && config.pages.origin.startsWith('http://')) console.log('The pages of the Designer cannot be shown yet. Set CORPO_PAGES_ORIGIN to a second https address of this server.')
     if (!getAccount(engine.store)) console.log('There is no account yet. Stop the server and run: pnpm account:create')
   } catch (e) {
     await engine.close()

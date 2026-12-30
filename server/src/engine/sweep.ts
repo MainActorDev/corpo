@@ -13,10 +13,11 @@ export function sweep(store: Store, runner: Pick<Runner, 'running' | 'hasFreePla
   // A run that works in name only: its process is gone, or this process does not know it.
   const lost = store.all<{ id: string; task_id: string; boot_id: string }>(`select id, task_id, boot_id from run where state='working'`)
     .filter(r => r.boot_id !== bootId || !runner.isActive(r.id))
-  // A task whose inputs are all done but that was never queued.
+  // A task whose inputs are all done but that was never queued. One that waits for the page camera is not meant.
   const ready = store.all<{ id: string }>(
     `select id from task t where state='waiting' and not exists(
-       select 1 from task_input i join task f on f.id=i.from_task_id where i.task_id=t.id and i.file_version_id is null and f.state<>'done')`)
+       select 1 from task_input i join task f on f.id=i.from_task_id where i.task_id=t.id and i.file_version_id is null and f.state<>'done')
+     and not exists(select 1 from look where task_id=t.id and state='open')`)
   const old = store.all<{ id: string; task_id: string; run_id: string }>(
     `select id, task_id, run_id from question q where closed_at is null and created_at<=? and not exists(
        select 1 from event e where e.type='check.old_question' and e.run_id=q.run_id)`, now - QUESTION_TOO_LONG_MS)

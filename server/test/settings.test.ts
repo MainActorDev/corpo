@@ -255,16 +255,16 @@ describe('projects, models and the first agents', () => {
     const { providers, models, defaultModel, uses } = (await c.b.get('/api/models')).json() as ModelsAnswer
     const { provider, model } = c.first()
     expect(providers).toEqual([{ id: provider, ...ZAI, key: 'saved', keyAddedAt: expect.any(Number), keyUsedAt: null }])
-    expect(models).toEqual([{ id: model, providerId: provider, ...GLM, found: null, lastTest: null }])
+    expect(models).toEqual([{ id: model, providerId: provider, ...GLM, readsPictures: 'unknown', found: null, lastTest: null }])
     expect(defaultModel).toBe(model)
     const use = (id: string, name: string) => ({ agent: { id, name }, choice: null })
-    expect(uses).toEqual([use(c.coordinator, 'Coordinator'), use(c.researcher, 'Researcher'), use(c.manager, 'Product Manager')])
+    expect(uses).toEqual([use(c.coordinator, 'Coordinator'), use(c.researcher, 'Researcher'), use(c.manager, 'Product Manager'), use(c.designer, 'Designer')])
   })
 
   it('the first agents are made once and never overwritten, and access that was taken away stays away', async () => {
     const c = await company()
     const agents = () => c.store.all<{ prompt: string }>('select * from agent order by rowid')
-    expect(agents()).toMatchObject([{ name: 'Coordinator', max_output_tokens: 8000 }, { name: 'Researcher', max_output_tokens: 32_000 }, { name: 'Product Manager', max_output_tokens: 32_000 }])
+    expect(agents()).toMatchObject([{ name: 'Coordinator', max_output_tokens: 8000 }, { name: 'Researcher', max_output_tokens: 32_000 }, { name: 'Product Manager', max_output_tokens: 32_000 }, { name: 'Designer', max_output_tokens: 48_000 }])
     for (const a of agents()) expect(a.prompt.length).toBeGreaterThan(500)
     c.store.write(() => {
       c.store.run(`update agent set name='My own name', prompt='My own words' where builtin='researcher'`)

@@ -4,7 +4,7 @@ import * as z from 'zod'
 import type {
   ChangeLimitsAnswer, ChangeServiceAnswer, NewProjectAnswer, PluginAccessAnswer, RemoveKeyAnswer, SaveKeyAnswer, TestKeyAnswer, TestServiceAnswer,
 } from '../api-types.ts'
-import { workers } from '../engine/coordinator.ts'
+import { mayGetPlugins } from '../engine/coordinator.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
 import { getLimits, saveLimits, type Limits } from '../engine/limits.ts'
@@ -104,7 +104,7 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
     const { requestId, agentId, allowed } = Access.parse(req.body)
     return once(store, requestId, ['plugin-access', plugin, agentId, String(allowed)], () => {
       if (!engine.plugins.some(p => p.id === plugin)) throw new OwnerError('not_found', 'There is no such plugin.')
-      if (!workers(store).some(a => a.id === agentId)) throw new OwnerError('not_found', 'There is no such agent.')
+      if (!mayGetPlugins(store).some(a => a.id === agentId)) throw new OwnerError('not_found', 'There is no such agent.')
       setAccess(store, plugin, agentId, allowed)
       return { allowed }
     })

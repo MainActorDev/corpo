@@ -6,10 +6,11 @@ import type { Engine } from '../src/engine/engine.ts'
 import { connect } from '../src/models/connect.ts'
 import { webPlugin } from '../src/plugins/web/plugin.ts'
 import { serve } from '../src/server.ts'
+import { demoCamera } from './camera.ts'
 import { saveDemoModel, stayHere } from './model.ts'
 import { demoPaths } from './paths.ts'
 import { DEMO_MODEL, demoProvider } from './provider.ts'
-import { BRIEF_TASK, COMPARISON_TASK, PROJECT } from './texts.ts'
+import { BRIEF_TASK, COMPARISON_TASK, DESIGN_TASK, PROJECT } from './texts.ts'
 import { demoWeb } from './web.ts'
 
 /** Does nothing when the project is there, so a restart goes on with it. */
@@ -20,9 +21,11 @@ function seed(engine: Engine): void {
   const researcher = agent('Researcher', 'You compare options and write down what you find in plain English.')
   const manager = agent('Product Manager', 'You turn findings into a short brief that a designer can work from.')
   makeFirstAgents(engine.store, DEMO_MODEL)
+  const designer = engine.store.get<{ id: string }>(`select id from agent where builtin='designer'`)!.id
   engine.createTasks(projectId, [
     { key: 'comparison', agentId: researcher, ...COMPARISON_TASK },
     { key: 'brief', agentId: manager, ...BRIEF_TASK, needs: ['comparison'] },
+    { key: 'design', agentId: designer, ...DESIGN_TASK, needs: ['brief'] },
   ])
 }
 
@@ -36,6 +39,7 @@ await serve({
   // Whatever is chosen on the page, the script plays it.
   connect: (p, m, key, effort) => ({ ...connect(p, m, key, effort), provider: model }),
   plugins: [webPlugin(demoWeb)],
+  camera: demoCamera(pace),
   prepare: (engine, models) => {
     seed(engine)
     saveDemoModel(engine, models)

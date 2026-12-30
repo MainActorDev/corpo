@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corpo: one day of work, on paper</title>
+<style>
+  :root { --paper: #f6f1e7; --ink: #221d16; --soft: #665c4c; --line: #cfc4ae; --mark: #a3341f; }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--paper); color: var(--ink); font: 19px/1.6 Georgia, "Times New Roman", serif; }
+  a { color: inherit; text-decoration-color: var(--mark); text-underline-offset: 4px; }
+  a:focus-visible, input:focus-visible, button:focus-visible { outline: 3px solid var(--mark); outline-offset: 3px; }
+  .sheet { max-width: 1180px; margin: 0 auto; padding: 0 48px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; padding: 28px 0 14px; border-bottom: 3px double var(--ink); }
+  .top b { font-size: 26px; letter-spacing: -.01em; }
+  .top span { color: var(--soft); font-style: italic; }
+  .lead { display: grid; grid-template-columns: 7fr 4fr; gap: 72px; padding: 72px 0 80px; align-items: end; }
+  h1 { font-weight: 400; font-size: clamp(42px, 6.4vw, 88px); line-height: 1.02; letter-spacing: -.028em; text-wrap: balance; }
+  .lead p { max-width: 24em; }
+  .lead p + p { margin-top: 20px; }
+  .day { border-top: 1px solid var(--ink); padding-bottom: 72px; }
+  .day h2 { font-weight: 400; font-style: italic; font-size: 24px; padding: 18px 0 26px; }
+  .day ol { list-style: none; padding: 0; }
+  .day li { display: grid; grid-template-columns: 110px 190px 1fr; gap: 24px; padding: 18px 0; border-top: 1px solid var(--line); }
+  .day time { font-variant-numeric: tabular-nums; color: var(--soft); }
+  .day strong { font-weight: 400; font-variant: small-caps; letter-spacing: .04em; font-size: 20px; }
+  .day .you { background: #efe5d0; margin: 0 -24px; padding: 26px 24px; border: 0; border-left: 6px solid var(--mark); }
+  .day .you q { font-size: 30px; line-height: 1.25; quotes: none; display: block; }
+  .day .you small { display: block; margin-top: 8px; font-size: 17px; color: var(--soft); }
+  .three { columns: 3; column-gap: 48px; column-rule: 1px solid var(--line); padding: 36px 0 84px; border-top: 1px solid var(--ink); }
+  .three div { break-inside: avoid; }
+  .three h3 { font-weight: 400; font-size: 27px; line-height: 1.2; margin-bottom: 8px; }
+  .slip { background: var(--ink); color: var(--paper); }
+  .slip .sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 72px; padding-top: 64px; padding-bottom: 64px; align-items: center; }
+  .slip h2 { font-weight: 400; font-size: 42px; line-height: 1.1; letter-spacing: -.015em; }
+  label { display: block; font-style: italic; margin-bottom: 8px; }
+  .row { display: flex; border-bottom: 2px solid var(--paper); }
+  input { flex: 1; min-width: 0; background: none; border: 0; color: inherit; font: inherit; padding: 12px 0; }
+  input::placeholder { color: #b9ad97; }
+  button { background: var(--paper); color: var(--ink); border: 0; font: inherit; padding: 12px 22px; cursor: pointer; }
+  .foot { padding: 22px 0 40px; color: var(--soft); font-size: 16px; }
+  @media (max-width: 720px) {
+    body { font-size: 18px; }
+    .sheet { padding: 0 20px; }
+    .top span { display: none; }
+    .lead { grid-template-columns: 1fr; gap: 28px; padding: 40px 0 48px; }
+    .day li { grid-template-columns: 64px 1fr; gap: 2px 14px; }
+    .day li > p { grid-column: 2; }
+    .day .you { margin: 0 -20px; padding: 22px 20px 22px 14px; }
+    .day .you q { font-size: 24px; }
+    .three { columns: 1; padding-bottom: 28px; }
+    .three div { margin-bottom: 28px; }
+    .slip .sheet { grid-template-columns: 1fr; gap: 28px; padding-top: 44px; padding-bottom: 44px; }
+    .slip h2 { font-size: 32px; }
+    .row { display: block; border: 0; }
+    input { width: 100%; border-bottom: 2px solid var(--paper); }
+    button { width: 100%; margin-top: 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header class="top"><b>Corpo</b><span>A company that works while you decide</span><a href="#start">Leave your address</a></header>
+  <main>
+    <section class="lead">
+      <h1>You write one line in the morning. By noon there is work on your desk.</h1>
+      <div><p>Corpo is a small company of AI agents for people who run a small company themselves. You give the goal. They research, write and draw.</p><p><a href="#day">Read one day of it</a></p></div>
+    </section>
+    <section class="day" id="day">
+      <h2>One project, one morning</h2>
+      <ol>
+        <li><time>08.10</time><strong>You</strong><p>Write in the chat of the project: we need a page for the new product.</p></li>
+        <li><time>08.11</time><strong>Researcher</strong><p>Opens the pages of others, compares them and gives a link for each claim.</p></li>
+        <li><time>09.25</time><strong>Product Manager</strong><p>Reads the comparison and starts the brief. One thing in it is not theirs to decide.</p></li>
+        <li class="you"><time>09.31</time><strong>Waits for you</strong><p><q>Who should the page speak to first?</q><small>This is the only time the work stops: when the answer is yours to give.</small></p></li>
+        <li><time>09.48</time><strong>Product Manager</strong><p>Finishes the brief with your answer and hands it on.</p></li>
+        <li><time>10.30</time><strong>Designer</strong><p>Lays two different pages next to each other. You pick one.</p></li>
+      </ol>
+    </section>
+    <section class="three" aria-label="How it works">
+      <div><h3>You give the goal</h3><p>In your own words, in one chat for each project.</p></div>
+      <div><h3>Agents do the work</h3><p>Each has one job and passes its files to the next. You can read every step.</p></div>
+      <div><h3>You decide</h3><p>What it may cost, what is good, and which way to go.</p></div>
+    </section>
+  </main>
+</div>
+<section class="slip" id="start">
+  <div class="sheet">
+    <h2>Tell us where to write when your desk is ready.</h2>
+    <div><label for="mail">Your email address</label><div class="row"><input id="mail" type="email" placeholder="name@company.example" autocomplete="email"><button type="button">Put me on the list</button></div></div>
+  </div>
+</section>
+<footer class="sheet foot">A sample page from the demo of Corpo. The times are an example.</footer>
+</body>
+</html>

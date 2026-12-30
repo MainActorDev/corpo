@@ -113,7 +113,7 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
     for (const id of modelIds) {
       store.run('update model set tested_at=null, test_result=null, test_status=null, rev=rev+1 where id=?', id)
       if (!ways) continue
-      store.run(`update model set answer_limit='max_tokens', usage_asked=1, thinking_field=1, reports_usage=null where id=?`, id)
+      store.run(`update model set answer_limit='max_tokens', usage_asked=1, thinking_field=1, reports_usage=null, images=null where id=?`, id)
       store.run('update spend set start_hash=null where model_id=?', id)
     }
   }
@@ -161,6 +161,7 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
       price: m.price_in === null ? null : { input: m.price_in, cachedInput: m.price_cached!, cacheWrite: m.price_write, output: m.price_out! },
       effort: m.effort, extra: m.extra, promptCache: m.prompt_cache === 1,
       found: m.reports_usage === null ? null : { answerLimit: m.answer_limit, usageAsked: m.usage_asked === 1, reportsUsage: m.reports_usage === 1 },
+      readsPictures: m.images === null ? 'unknown' : m.images === 1 ? 'yes' : 'no',
       lastTest: m.tested_at === null ? null : { at: m.tested_at, result: m.test_result as ModelTestResult, status: m.test_status },
     })),
     defaultId,
@@ -253,12 +254,14 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
       const m = mustModel(id)
       const p = mustProvider(m.provider_id)
       if (p.key_removed) throw bad(`${p.name} has no key. Save one first.`)
-      const { result, status, found } = await probe(p, m, keyOf(p), options.testMs)
+      const { result, status, found, images } = await probe(p, m, keyOf(p), options.testMs)
       return () => {
         const [now, at] = [modelRow(id), providerRow(p.id)]
         if (now?.rev === m.rev && at?.rev === p.rev) {
           store.run('update model set tested_at=?, test_result=?, test_status=? where id=?', store.now(), result, status, id)
           if (found) store.run('update model set answer_limit=?, usage_asked=?, thinking_field=?, reports_usage=? where id=?', found.answer_limit, found.usage_asked, found.thinking_field, found.reports_usage, id)
+          // No clear answer changes nothing.
+          if (images != null) store.run('update model set images=? where id=?', images ? 1 : 0, id)
           changed('model.tested', { model: id, result })
         }
         return { result, status }

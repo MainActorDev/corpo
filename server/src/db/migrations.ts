@@ -229,4 +229,70 @@ export const MIGRATIONS: readonly string[] = [
   update spend set model_id='zai-glm-5.4' where model='glm-5.4' and exists(select 1 from provider);
   update agent set model='' where model='glm-5.4';
   `,
+  `
+  -- The two directions of the Designer. A version that is not in here is never shown as a page.
+  create table direction(
+    file_version_id text primary key references file_version(id), task_id text not null references task(id),
+    letter text not null check(letter in ('A','B')), name text not null, line text not null
+  ) strict;
+  create index direction_task on direction(task_id, letter);
+  -- Empty for versions from before.
+  alter table file_version add column lines integer;
+
+  -- picked_version_id: the owner's pick. Only this file is handed on. without_pictures: the owner said to go on without them.
+  alter table task add column picked_version_id text references file_version(id);
+  alter table task add column without_pictures integer not null default 0;
+
+  -- One row for each time the Designer looks at its pages. While it is open, the task waits for the camera. tries: the ones
+  -- that failed. blind: the model could not see the pictures.
+  create table look(
+    id text primary key, task_id text not null references task(id), run_id text not null unique references run(id),
+    version_a text not null references file_version(id), version_b text not null references file_version(id),
+    state text not null check(state in ('open','done','failed','stopped')), tries integer not null default 0,
+    blind integer not null default 0, created_at integer not null, closed_at integer
+  ) strict;
+  create unique index look_one_open on look(task_id) where state='open';
+  create table picture(
+    id text primary key, look_id text not null references look(id), file_version_id text not null references file_version(id),
+    view text not null check(view in ('laptop','phone')), sha256 text not null, width integer not null, height integer not null,
+    unique(look_id, file_version_id, view)
+  ) strict;
+  create index picture_sha on picture(sha256);
+
+  -- Whether the model reads pictures. Empty: not known.
+  alter table model add column images integer check(images in (0,1));
+
+  -- SQLite cannot change a check, so these two are made again. Nothing refers to them.
+  create table message_new(
+    task_id text not null references task(id), seq integer not null, run_id text not null references run(id),
+    kind text not null check(kind in ('opening','continue','nudge','model','tool','repair','owner','answer','look')),
+    body text not null, created_at integer not null, failed integer not null default 0, primary key(task_id, seq)
+  ) strict;
+  insert into message_new(task_id,seq,run_id,kind,body,created_at,failed) select task_id,seq,run_id,kind,body,created_at,failed from message order by rowid;
+  drop table message;
+  alter table message_new rename to message;
+
+  create table question_new(
+    id text primary key, task_id text not null references task(id), run_id text not null references run(id),
+    kind text not null check(kind in ('agent','engine','decision')), reason text not null, text text not null,
+    choices text not null, detail text not null, created_at integer not null, answer text, closed_at integer
+  ) strict;
+  insert into question_new(id,task_id,run_id,kind,reason,text,choices,detail,created_at,answer,closed_at)
+    select id,task_id,run_id,kind,reason,text,choices,detail,created_at,answer,closed_at from question order by rowid;
+  drop table question;
+  alter table question_new rename to question;
+  create unique index question_one_open on question(task_id) where closed_at is null;
+
+  -- One row for each time the owner is asked to pick, and one for each of his answers. An answer that he took back stays.
+  create table decision(
+    question_id text primary key references question(id), task_id text not null references task(id), round integer not null,
+    version_a text not null references file_version(id), version_b text not null references file_version(id),
+    looked integer not null, unique(task_id, round)
+  ) strict;
+  create table decision_answer(
+    id integer primary key, question_id text not null references decision(question_id), answer text not null check(answer in ('A','B','neither')),
+    feedback text, at integer not null, undone_at integer
+  ) strict;
+  create index decision_answer_question on decision_answer(question_id);
+  `,
 ]

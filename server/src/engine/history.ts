@@ -1,10 +1,12 @@
-import type { ProviderMessage } from '@mainactordev/steward'
+import type { ImagePart, ProviderMessage } from '@mainactordev/steward'
 import type { Store } from '../db/store.ts'
 import { DECIDE, isLost, isRouting, routingText } from './coordinator.ts'
+import { DESIGNER_NUDGE, DESIGNER_TOO_LONG, isDesigner } from './designer.ts'
 import { mustOwn, markTime, type Claim } from './queue.ts'
+import { PICK_OF_VERSION, type Pick } from './results.ts'
 import { getTask } from './state.ts'
 
-export type MessageKind = 'opening' | 'continue' | 'nudge' | 'model' | 'tool' | 'repair' | 'owner' | 'answer'
+export type MessageKind = 'opening' | 'continue' | 'nudge' | 'model' | 'tool' | 'repair' | 'owner' | 'answer' | 'look'
 
 /** Text answers in a row, without a tool call, before the owner is asked. */
 const MAX_NUDGES = 2
@@ -72,12 +74,12 @@ export function deliverPosts(store: Store, claim: Claim): string[] {
 /** A tool result or an answer from the owner ends the count of text answers in a row. */
 const nudgesInRow = (store: Store, taskId: string): number =>
   store.get<{ n: number }>(`select count(*) n from message where task_id=? and kind='nudge'
-    and seq>(select coalesce(max(seq),0) from message where task_id=? and kind in ('tool','repair','owner','answer'))`, taskId, taskId)!.n
+    and seq>(select coalesce(max(seq),0) from message where task_id=? and kind in ('tool','repair','owner','answer','look'))`, taskId, taskId)!.n
 
 /** Answers in a row that were cut because they were too long. */
 const cutInRow = (store: Store, taskId: string): number =>
   store.get<{ n: number }>(`select count(*) n from spend where task_id=? and finish='length'
-    and message_seq>(select coalesce(max(seq),0) from message where task_id=? and kind in ('tool','repair','owner','answer'))`, taskId, taskId)!.n
+    and message_seq>(select coalesce(max(seq),0) from message where task_id=? and kind in ('tool','repair','owner','answer','look'))`, taskId, taskId)!.n
 
 export type NoStart = 'no_hand_in' | 'too_long' | 'routing'
 
@@ -92,7 +94,7 @@ export type NoStart = 'no_hand_in' | 'too_long' | 'routing'
  *
  * Returns a word instead when the agent keeps answering without getting on, so that the owner is asked.
  */
-export function prepareHistory(store: Store, claim: Claim): { history: ProviderMessage[]; userMessage: string } | NoStart {
+export function prepareHistory(store: Store, claim: Claim): { history: ProviderMessage[]; userMessage: string; images: ImagePart[] } | NoStart {
   mustOwn(store, claim)
   const { taskId, runId } = claim
   answerOpenCalls(store, taskId, 'cut')
@@ -105,24 +107,30 @@ export function prepareHistory(store: Store, claim: Claim): { history: ProviderM
     if (cut >= MAX_CUT) return 'too_long'
     if (cut === 0 && routing && isLost(store, taskId)) return 'routing'
     if (nudgesInRow(store, taskId) >= MAX_NUDGES) return 'no_hand_in'
-    saveMessage(store, taskId, runId, 'nudge', { role: 'user', content: cut ? TOO_LONG : routing ? DECIDE : NUDGE })
+    saveMessage(store, taskId, runId, 'nudge', { role: 'user', content: nudgeFor(store, taskId, cut > 0) })
   } else if (last?.role !== 'user') {
     saveMessage(store, taskId, runId, 'continue', { role: 'user', content: CONTINUE })
   }
   const all = readHistory(store, taskId)
-  return { history: all.slice(0, -1), userMessage: all.at(-1)?.content ?? CONTINUE }
+  return { history: all.slice(0, -1), userMessage: all.at(-1)?.content ?? CONTINUE, images: all.at(-1)?.parts ?? [] }
+}
+
+function nudgeFor(store: Store, taskId: string, wasCut: boolean): string {
+  const designs = isDesigner(store, taskId)
+  if (wasCut) return designs ? DESIGNER_TOO_LONG : TOO_LONG
+  return isRouting(store, taskId) ? DECIDE : designs ? DESIGNER_NUDGE : NUDGE
 }
 
 function openingText(store: Store, taskId: string): string {
   const task = getTask(store, taskId)
   const { goal } = store.get<{ goal: string }>('select goal from project where id=?', task.project_id)!
-  const inputs = store.all<{ path: string; version: number; untrusted: number }>(
-    `select f.path, v.version, v.untrusted from task_input i join file_version v on v.id=i.file_version_id join file f on f.id=v.file_id
+  const inputs = store.all<{ path: string; version: number; untrusted: number; pick: Pick | null }>(
+    `select f.path, v.version, v.untrusted, ${PICK_OF_VERSION} pick from task_input i join file_version v on v.id=i.file_version_id join file f on f.id=v.file_id
      where i.task_id=? order by f.path, v.version`, taskId)
   return [
     `Your task: ${task.title}`,
     task.instructions,
     goal ? `The goal of the whole project, as information. Do only your task:\n${goal}` : '',
-    inputs.length ? `Files you were given. Open them with read_file:\n${inputs.map(i => `- ${JSON.stringify(i.path)} version ${i.version}${i.untrusted ? ' (written from text of the web)' : ''}`).join('\n')}` : '',
+    inputs.length ? `Files you were given. Open them with read_file:\n${inputs.map(i => `- ${JSON.stringify(i.path)} version ${i.version}${i.pick === 'picked' ? ' (the page direction that the owner picked)' : ''}${i.untrusted ? ' (written from text of the web)' : ''}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n')
 }

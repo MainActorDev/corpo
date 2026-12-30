@@ -10,6 +10,18 @@ export const BRIEF_TASK = {
   instructions: 'Read the comparison. Ask the owner who the page is for. Then write a short brief for the designer and save it as docs/brief.md.',
 }
 
+export const DESIGN_TASK = {
+  title: 'Design the landing page',
+  instructions: 'Read docs/brief.md. Draw two clearly different directions for the landing page, so that the owner can pick one.',
+}
+
+export const DIRECTIONS = {
+  A: { name: 'One day on paper', line: 'Tells one morning of work from top to bottom, quiet and set like a letter.' },
+  B: { name: 'The whole board', line: 'Shows the company at work first, dense like a tool, with one yellow thing that waits for you.' },
+}
+export const SAME_AGAIN = 'The same page as before, because a script cannot follow your words.'
+export const DESIGN_QUESTION = 'Which direction should the landing page take?'
+
 export const CHAT_TASK = {
   title: 'Answer a question from the chat',
   instructions: 'The owner asked something in the project chat. Find an answer and save it as docs/answer.md.',
