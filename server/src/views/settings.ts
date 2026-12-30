@@ -25,7 +25,7 @@ export const limitValues = (l: Limits): LimitValues =>
   ({ taskMs: l.runMs, taskTokens: l.runTokens, taskMicros: l.runMicros, dayMicros: l.dayMicros, atOnce: l.atOnce, timeZone: l.timeZone })
 
 /** The day `back` days before this one. Counted on the calendar, so a change of the clock does not matter. */
-const dayBefore = (day: string, back: number): string => new Date(Date.parse(`${day}T00:00:00Z`) - back * DAY_MS).toISOString().slice(0, 10)
+export const dayBefore = (day: string, back: number): string => new Date(Date.parse(`${day}T00:00:00Z`) - back * DAY_MS).toISOString().slice(0, 10)
 
 const SUMS = `count(*) calls,
   coalesce(sum(case when s.state='settled' then s.micros else 0 end),0) settledMicros, coalesce(sum(case when s.state<>'settled' then s.micros else 0 end),0) reservedMicros,

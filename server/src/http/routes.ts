@@ -52,7 +52,7 @@ export function accountRoutes(app: FastifyInstance, { config, engine: { store },
     // The session this browser had before is replaced, not kept beside the new one.
     const old = req.session
     if (old) {
-      store.write(() => endSession(store, old.id))
+      store.write(() => endSession(store, old.id), req.person)
       live.end([old.id])
     }
     reply.setCookie(config.cookie.name, result.token, cookieOptions(config, result.session, store.now()))
@@ -61,7 +61,7 @@ export function accountRoutes(app: FastifyInstance, { config, engine: { store },
 
   app.post('/api/sign-out', async (req, reply): Promise<EndedAnswer> => {
     const { id } = sessionOf(req)
-    const ended = store.write(() => endSession(store, id))
+    const ended = store.write(() => endSession(store, id), req.person)
     live.end([id])
     clearCookie(reply)
     return { ended: ended ? 1 : 0 }
@@ -73,14 +73,14 @@ export function accountRoutes(app: FastifyInstance, { config, engine: { store },
 
   app.post('/api/sessions/:id/end', async (req, reply): Promise<EndedAnswer> => {
     const { id } = Id.parse(req.params)
-    if (!store.write(() => endSession(store, id))) throw new Problem(404, 'not_found', 'There is no such session.')
+    if (!store.write(() => endSession(store, id), req.person)) throw new Problem(404, 'not_found', 'There is no such session.')
     live.end([id])
     if (id === sessionOf(req).id) clearCookie(reply)
     return { ended: 1 }
   })
 
   app.post('/api/sessions/end-others', async (req): Promise<EndedAnswer> => {
-    const ids = endOtherSessions(store, sessionOf(req).id)
+    const ids = endOtherSessions(store, sessionOf(req).id, req.person)
     live.end(ids)
     return { ended: ids.length }
   })
@@ -112,23 +112,23 @@ export function workRoutes(app: FastifyInstance, { engine, live, headers }: Rout
 
   app.post('/api/projects/:id/posts', async (req): Promise<PostAnswer> => {
     const { requestId, text } = Post.parse(req.body)
-    return posted(engine.owner.postToProject(requestId, Id.parse(req.params).id, text), true)
+    return posted(engine.owner(req.person).postToProject(requestId, Id.parse(req.params).id, text), true)
   })
   app.post('/api/threads/:id/posts', async (req): Promise<PostAnswer> => {
     const { requestId, text } = Post.parse(req.body)
-    return posted(engine.owner.post(requestId, Id.parse(req.params).id, text), false)
+    return posted(engine.owner(req.person).post(requestId, Id.parse(req.params).id, text), false)
   })
   app.post('/api/questions/:id/answer', async (req): Promise<AnswerAnswer> => {
     const { requestId, answer } = Answer.parse(req.body)
-    return engine.owner.answer(requestId, Id.parse(req.params).id, answer)
+    return engine.owner(req.person).answer(requestId, Id.parse(req.params).id, answer)
   })
   app.post('/api/tasks/:id/stop', async (req): Promise<StopAnswer> => {
     const { requestId } = Stop.parse(req.body)
-    return engine.owner.stop(requestId, Id.parse(req.params).id)
+    return engine.owner(req.person).stop(requestId, Id.parse(req.params).id)
   })
   app.post('/api/requests/:id/stop', async (req): Promise<StopRequestAnswer> => {
     const { requestId } = Stop.parse(req.body)
-    return engine.owner.stopRequest(requestId, Id.parse(req.params).id)
+    return engine.owner(req.person).stopRequest(requestId, Id.parse(req.params).id)
   })
 
   app.get('/api/live', async (req, reply) => {

@@ -353,4 +353,34 @@ export const MIGRATIONS: readonly string[] = [
   alter table model add column images_test text;
   update model set images=null where images=0;
   `,
+  `
+  -- Who did something. There is only the owner until he can invite others. Empty in an event: Corpo did it itself, or it is from before.
+  create table person(
+    id text primary key, name text not null, role text not null check(role in ('owner')), created_at integer not null
+  ) strict;
+  insert into person(id,name,role,created_at) select 'owner', name, 'owner', created_at from account;
+  alter table event add column person_id text references person(id);
+
+  -- An empty limit means the one for everyone. version: the number of the newest row in agent_version.
+  alter table agent add column department text not null default '';
+  alter table agent add column paused_at integer;
+  alter table agent add column limit_ms integer;
+  alter table agent add column limit_tokens integer;
+  alter table agent add column limit_micros integer;
+  alter table agent add column version integer not null default 1;
+
+  -- What an agent was after each change. The model, the pause and the access to plugins are not in here, because they count at once.
+  create table agent_version(
+    id text primary key, agent_id text not null references agent(id), nr integer not null, name text not null, about text not null,
+    prompt text not null, department text not null, max_output_tokens integer, limit_ms integer, limit_tokens integer, limit_micros integer,
+    person_id text references person(id), created_at integer not null, unique(agent_id, nr)
+  ) strict;
+  insert into agent_version(id,agent_id,nr,name,about,prompt,department,max_output_tokens,created_at)
+    select 'first-' || id, id, 1, name, about, prompt, '', max_output_tokens, created_at from agent;
+
+  -- What the task works with from its first message to its end. Empty: it has not started, or it ended before Corpo kept this.
+  alter table task add column agent_version_id text references agent_version(id);
+  update task set agent_version_id='first-' || agent_id
+    where state not in ('done','stopped') and exists(select 1 from message where task_id=task.id);
+  `,
 ]

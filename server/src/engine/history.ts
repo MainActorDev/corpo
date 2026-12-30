@@ -1,5 +1,6 @@
 import type { ImagePart, ProviderMessage } from '@mainactordev/steward'
 import type { Store } from '../db/store.ts'
+import { keepVersion } from './agents.ts'
 import { DECIDE, isLost, isRouting, routingText } from './coordinator.ts'
 import { DESIGNER_NUDGE, DESIGNER_TOO_LONG, isDesigner, lettersNote } from './designer.ts'
 import { mustOwn, markTime, type Claim } from './queue.ts'
@@ -99,6 +100,7 @@ export function prepareHistory(store: Store, claim: Claim): { history: ProviderM
   const { taskId, runId } = claim
   answerOpenCalls(store, taskId, 'cut')
   const routing = isRouting(store, taskId)
+  keepVersion(store, taskId)
   if (readHistory(store, taskId).length === 0) saveMessage(store, taskId, runId, 'opening', { role: 'user', content: routing ? routingText(store, taskId) : openingText(store, taskId) })
   deliverPosts(store, claim)
   const last = readHistory(store, taskId).at(-1)

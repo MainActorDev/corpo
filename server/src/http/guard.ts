@@ -1,12 +1,17 @@
 // The checks that every request passes before any route sees it.
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { OWNER } from '../accounts/account.ts'
 import { findSession, touchSession, type Session } from '../accounts/sessions.ts'
 import type { Config } from '../config.ts'
 import type { Store } from '../db/store.ts'
 import { Problem } from './problem.ts'
 
 declare module 'fastify' {
-  interface FastifyRequest { session: Session | null }
+  interface FastifyRequest {
+    session: Session | null
+    /** Who is signed in, for the record of each change. */
+    person: string | null
+  }
   interface FastifyContextConfig {
     /** Answers without a session. Leave it out and the route needs one. */
     public?: true
@@ -36,6 +41,7 @@ export function cookieOptions(config: Config, session: Session, now: number) {
 export function guard(app: FastifyInstance, config: Config, store: Store): void {
   const host = new URL(config.origin).host
   app.decorateRequest('session', null)
+  app.decorateRequest('person', null)
   app.addHook('onRequest', async (req, reply) => {
     const { config: route } = req.routeOptions
     // The header itself, not what a proxy says it was.
@@ -51,6 +57,8 @@ export function guard(app: FastifyInstance, config: Config, store: Store): void 
       throw new Problem(401, 'not_signed_in', 'Sign in first.')
     }
     req.session = session
+    // There is one account, so every session is the owner's.
+    req.person = OWNER
     if (token && touchSession(store, session)) reply.setCookie(config.cookie.name, token, cookieOptions(config, session, store.now()))
   })
 }

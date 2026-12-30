@@ -275,7 +275,8 @@ describe('reading', () => {
     const b = await signedIn(s)
     const t = seedChain(s.engine)
     const projectId = s.engine.store.get<{ id: string }>('select id from project')!.id
-    for (const url of ['/api/me', '/api/sessions', '/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/threads/${t.brief.threadId}`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins']) {
+    const agentId = s.engine.store.get<{ id: string }>('select id from agent')!.id
+    for (const url of ['/api/me', '/api/sessions', '/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/threads/${t.brief.threadId}`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins', '/api/agents', `/api/agents/${agentId}`, `/api/agents/${agentId}/versions/1`]) {
       expect([url, (await b.get(url)).json().asOf]).toEqual([url, String(s.engine.store.lastEventId())])
     }
     const me = (await b.get('/api/me')).json() as Me

@@ -31,6 +31,13 @@ export function getLimits(store: Store): Limits {
   return saved ? LimitsSchema.parse({ ...DEFAULTS, ...JSON.parse(saved.value) as Partial<Limits> }) : DEFAULTS
 }
 
+/** What a new task of this agent may use: the agent's own limit where it has one, else the one for everyone. */
+export function taskLimits(store: Store, agentId: string): Pick<Limits, 'runMs' | 'runTokens' | 'runMicros'> {
+  const all = getLimits(store)
+  const own = store.get<{ ms: number | null; tokens: number | null; micros: number | null }>('select limit_ms ms, limit_tokens tokens, limit_micros micros from agent where id=?', agentId)
+  return { runMs: own?.ms ?? all.runMs, runTokens: own?.tokens ?? all.runTokens, runMicros: own?.micros ?? all.runMicros }
+}
+
 /** Only inside write(). The limits of a task apply to new tasks; the day, its time zone and the runs at the same time apply at once. */
 export function saveLimits(store: Store, change: Partial<Limits>): void {
   putSetting(store, 'limits', LimitsSchema.parse({ ...getLimits(store), ...change }))
@@ -46,6 +53,19 @@ export function dayOf(at: number, timeZone: string): string {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
     .formatToParts(at).map(x => [x.type, x.value]))
   return `${p.year}-${p.month}-${p.day}`
+}
+
+/** The first moment of a day in this time zone. Searched for, because the clock can change at midnight itself. */
+export function startOfDay(day: string, timeZone: string): number {
+  const noon = Date.parse(`${day}T12:00:00Z`)
+  // In minutes, and no place is as far from UTC as a whole day.
+  let [before, start] = [-36 * 60, 12 * 60]
+  while (start - before > 1) {
+    const middle = Math.floor((before + start) / 2)
+    if (dayOf(noon + middle * 60_000, timeZone) >= day) start = middle
+    else before = middle
+  }
+  return noon + start * 60_000
 }
 
 const extraKey = (day: string) => `day_extra:${day}`
@@ -195,16 +215,17 @@ export function keepOpenCalls(store: Store, runId: string): void {
   store.event('spend.kept', { taskId: store.get<{ task_id: string }>('select task_id from run where id=?', runId)!.task_id, runId })
 }
 
-/** "More time": one more default allowance for the task; for the day limit, for that day. */
+/** "More time": as much again as a new task of this agent gets; for the day limit, for that day. */
 export function addAllowance(store: Store, taskId: string, reached: { limit?: string; day?: string; dayLimit?: number }): void {
-  const l = getLimits(store)
   if (reached.limit !== 'day' || !reached.day) {
+    const l = taskLimits(store, getTask(store, taskId).agent_id)
     store.run('update task set limit_ms=limit_ms+?, limit_tokens=limit_tokens+?, limit_micros=limit_micros+? where id=?', l.runMs, l.runTokens, l.runMicros, taskId)
     return
   }
   // Several tasks can stop at the same day limit. Saying "more time" to each must raise the day once, not once per task.
   if (dayLimit(store, reached.day) !== reached.dayLimit) return
-  const extra = reached.dayLimit - l.dayMicros
-  putSetting(store, extraKey(reached.day), extra + l.dayMicros)
+  const { dayMicros } = getLimits(store)
+  const extra = reached.dayLimit - dayMicros
+  putSetting(store, extraKey(reached.day), extra + dayMicros)
   store.event('limits.changed', {})
 }

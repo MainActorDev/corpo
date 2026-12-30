@@ -4,7 +4,7 @@
 export type ErrorCode =
   | 'not_signed_in' | 'wrong_sign_in' | 'no_account' | 'too_many_tries'
   | 'cross_origin' | 'not_json' | 'wrong_host' | 'bad_input' | 'too_large' | 'not_found'
-  | 'already_answered' | 'request_id_used' | 'in_use' | 'too_many_streams' | 'internal'
+  | 'already_answered' | 'request_id_used' | 'in_use' | 'changed' | 'too_many_streams' | 'internal'
 
 /** Every answer with a status of 400 or more. The message is plain English and may be shown. */
 export interface ApiError { error: ErrorCode; message: string }
@@ -291,7 +291,8 @@ export interface PostsAnswer extends Read { threadId: string; posts: PostInfo[] 
 export interface ThreadAnswer extends Read {
   project: { id: string; name: string }
   thread: { id: string; title: string; createdAt: number; isProjectChat: boolean }
-  task: (TaskInfo & { instructions: string }) | null
+  /** `agentVersion` is what the agent was when the task started, and the task keeps it. Null: not started yet, or it ended before Corpo kept this. */
+  task: (TaskInfo & { instructions: string; agentVersion: number | null; agentVersionNow: number }) | null
   inputs: InputInfo[]
   /** Every version this task saved, oldest first. */
   files: FileInfo[]
@@ -300,6 +301,99 @@ export interface ThreadAnswer extends Read {
   steps: Step[]
 }
 export interface QuestionsAnswer extends Read { questions: QuestionInfo[] }
+
+// Agents. Each change makes a new version. A task keeps the version it started with; the model, a pause and plugins count at once.
+
+export type RunState = 'queued' | 'working' | 'asked' | 'stopped' | 'done'
+/** For one task. Null: the one for everyone. The bounds are those of /api/limits for a task. */
+export interface AgentLimits { ms: number | null; tokens: number | null; micros: number | null }
+/** What a version holds. */
+export interface AgentFields {
+  /** 1 to 60 characters. No two agents have the same one, also when only the capitals differ. */
+  name: string
+  /** One line, 1 to 200 characters. The Coordinator chooses by it. May be empty for an agent from before. */
+  about: string
+  /** 1 to 40,000 characters. */
+  prompt: string
+  /** One line, up to 40 characters, may be empty. */
+  department: string
+  /** 1,000 to 1,000,000. Null only for an agent from before that never had one. */
+  maxOutputTokens: number | null
+  limits: AgentLimits
+}
+
+export interface AgentLine {
+  id: string
+  name: string
+  about: string
+  /** "coordinator", "researcher", "product-manager" or "designer" for those that Corpo made. */
+  builtin: string | null
+  department: string
+  paused: boolean
+  version: number
+  /** The one its next call goes to. `own` is false for the default model. Null while none is chosen. */
+  model: { name: string; own: boolean } | null
+  /** Those it can use now, with the ones of its plugins. */
+  tools: string[]
+  /**
+   * Its newest open task, but one that works comes first. A turn of the Coordinator leads to the project chat. While
+   * `runningSince` is set, add the time since then to `usedMs`. `runId` is null while the task waits or needs the owner.
+   */
+  now: { taskId: string; threadId: string; projectId: string; title: string; state: TaskState; runId: string | null; runningSince: number | null; usedMs: number; limitMs: number } | null
+  /** Of runs that started today, in the time zone of the owner. Work that runs now is counted up to this answer. */
+  usedTodayMs: number
+  /** This week starts on Monday. A run counts where it started. */
+  runsWeek: number
+  /** A call that runs now counts its highest possible number, as in TaskInfo. */
+  tokensWeek: number
+}
+export interface AgentsAnswer extends Read {
+  /** `working`: the runs that work now, of at most `atOnce`. */
+  summary: { agents: number; working: number; atOnce: number; weekMs: number; weekTokens: number }
+  /** The Coordinator first, then in the order they were made. */
+  agents: AgentLine[]
+  /** Those in use, sorted. */
+  departments: string[]
+  /** Oldest first. A run that started yesterday and still works is not in here. */
+  runsToday: { agentId: string; runId: string; taskId: string; threadId: string; projectId: string; title: string; state: RunState; startedAt: number; endedAt: number | null }[]
+  /** `start` is midnight today in the time zone of the owner, `now` the clock of the server. */
+  day: { start: number; now: number; timeZone: string }
+  /** A ready-made start for a new agent. */
+  template: { name: string; about: string; prompt: string }
+}
+
+export interface AgentDetail extends AgentLine, AgentFields {
+  /** The rules that Corpo adds after the instructions. Nobody can change them. */
+  added: string
+  limitsForAll: { ms: number; tokens: number; micros: number }
+  /** What the owner may do with it. Everybody can be changed. */
+  can: { pause: boolean; remove: boolean; copy: boolean; restoreOriginal: boolean; plugins: boolean }
+  /** The instructions and the answer length are still those that Corpo wrote. False for an agent of the owner. */
+  isOriginal: boolean
+  /** Newest first. `by` is null when Corpo itself did it, or before it kept this. `changed`: what differs from the version before. */
+  versions: { nr: number; createdAt: number; by: string | null; changed: (keyof AgentFields)[] }[]
+  /** Empty for the Coordinator and the Designer, who never get one. */
+  plugins: { id: string; name: string; allowed: boolean }[]
+  /** The newest 20. `ms` of one that works is counted up to this answer. `version` is null for work from before Corpo kept it. */
+  runs: { runId: string; taskId: string; threadId: string; projectId: string; title: string; state: RunState; startedAt: number; ms: number; tokensIn: number; tokensOut: number; calls: number; version: number | null }[]
+}
+export interface AgentAnswer extends Read { agent: AgentDetail }
+export interface AgentVersionAnswer extends Read { version: AgentFields & { nr: number; createdAt: number } }
+
+/** `maxOutputTokens` is 32,000 when it is left out. `plugins` are ids. Error in_use: the name is taken. */
+export interface NewAgentRequest extends Omit<AgentFields, 'maxOutputTokens'> { requestId: string; maxOutputTokens?: number; modelId: string | null; plugins: string[] }
+export interface NewAgentAnswer extends Read { agentId: string }
+/** All fields. `basedOn` is the version that the page showed. Error changed: there is a newer one. Counts for tasks that start after it. */
+export interface ChangeAgentRequest extends AgentFields { requestId: string; basedOn: number; maxOutputTokens: number }
+/** The newest version. It is `basedOn` itself when nothing was different. */
+export interface AgentSavedAnswer extends Read { version: number }
+/** A paused agent gets no new work. What it has already goes on. */
+export interface PauseAgentRequest { requestId: string; paused: boolean }
+export interface PauseAgentAnswer extends Read { paused: boolean }
+/** Always makes a new version. "original" takes the instructions and the answer length that Corpo wrote, and leaves the rest. */
+export interface RestoreAgentRequest { requestId: string; basedOn: number; version: number | 'original' }
+/** Error in_use: Corpo made it, or it has worked. The answer is a RemovedAnswer. */
+export interface RemoveAgentRequest { requestId: string }
 
 // Changes. `requestId` is made by the browser, once for each thing the owner does (crypto.randomUUID()).
 // The same id sent again changes nothing and gets the first answer.

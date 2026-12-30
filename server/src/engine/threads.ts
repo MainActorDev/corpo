@@ -1,6 +1,6 @@
 import { newId, type Store } from '../db/store.ts'
 import { arrive, giveFiles, queueIfReady } from './handoff.ts'
-import { getLimits } from './limits.ts'
+import { taskLimits } from './limits.ts'
 import { getTask } from './state.ts'
 
 export interface NewTask {
@@ -22,7 +22,6 @@ export interface Opener { turnId: string; stepId: string; requestId: string }
 /** Makes the tasks, each with its own thread; only inside write(). A task without needs starts at once. */
 export function openThreads(store: Store, projectId: string, tasks: readonly NewTask[], by?: Opener): MadeTasks {
   const made: MadeTasks = {}
-  const limits = getLimits(store)
   const now = store.now()
   // Instructions that were written after reading outside text can carry what it said.
   const untrusted = by ? store.get<{ untrusted: number }>('select untrusted from task where id=?', by.turnId)!.untrusted : 0
@@ -36,6 +35,7 @@ export function openThreads(store: Store, projectId: string, tasks: readonly New
       if (from.state === 'stopped') throw new Error('A task cannot wait for a stopped task.')
       return from
     })
+    const limits = taskLimits(store, t.agentId)
     store.run('insert into thread(id,project_id,title,created_at) values(?,?,?,?)', threadId, projectId, t.title, now)
     store.run(
       `insert into task(id,project_id,thread_id,agent_id,title,instructions,state,limit_ms,limit_tokens,limit_micros,created_at,updated_at,opened_by,untrusted,request_id,step_id)

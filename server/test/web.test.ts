@@ -250,7 +250,7 @@ describe('the tools of the plugin', () => {
     const web = await fakeWeb({ 'evil.example': page('x'), 'tools.example': page('y') })
     const c = await openCompany({ zai, web })
     open.add(c)
-    c.engine.owner.postToProject('request-1', c.engine.createProject('p'), 'Look at https://tools.example/list')
+    c.engine.owner(null).postToProject('request-1', c.engine.createProject('p'), 'Look at https://tools.example/list')
     c.engine.start()
     await until('it is done', () => c.store.get(`select 1 from task where title='Look' and state='done'`) !== undefined)
     expect(web.requests.map(r => r.host)).toEqual(['tools.example'])

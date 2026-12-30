@@ -19,11 +19,11 @@ export function designRoutes(app: FastifyInstance, { engine, links }: Pick<Route
 
   app.post('/api/decisions/:id/answer', async (req): Promise<AnswerAnswer> => {
     const { requestId, pick, feedback } = Pick.parse(req.body)
-    return engine.owner.decide(requestId, Id.parse(req.params).id, pick, feedback)
+    return engine.owner(req.person).decide(requestId, Id.parse(req.params).id, pick, feedback)
   })
   app.post('/api/decisions/:id/undo', async (req): Promise<UndoPickAnswer> => {
     const { requestId } = Only.parse(req.body)
-    return engine.owner.undoPick(requestId, Id.parse(req.params).id)
+    return engine.owner(req.person).undoPick(requestId, Id.parse(req.params).id)
   })
 
   // A link for a frame. It works for ten minutes and for this version only.

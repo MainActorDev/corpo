@@ -3,7 +3,8 @@
 import type { LoopTool, ProviderMessage } from '@mainactordev/steward'
 import * as z from 'zod'
 import { newId, type Store } from '../db/store.ts'
-import { getLimits } from './limits.ts'
+import { OwnerError } from './errors.ts'
+import { taskLimits } from './limits.ts'
 import { askAboutDecisions } from './questions.ts'
 import { endRun, queueRun } from './queue.ts'
 import { decisionsOf, finishRequest, isAtLimit, makeRequest, moveToNewRequest, recordDecision, requestOf, type HandoffRow } from './requests.ts'
@@ -25,12 +26,15 @@ export const COORDINATOR_GUIDE = `End every turn with exactly one of these tools
 const coordinatorId = (store: Store): string | undefined => store.get<{ id: string }>(`select id from agent where builtin='coordinator'`)?.id
 export const hasCoordinator = (store: Store): boolean => coordinatorId(store) !== undefined
 
-/** Agents that can get work, in the order they were made. */
-export const workers = (store: Store) =>
-  store.all<{ id: string; name: string; about: string; builtin: string | null }>(`select id, name, about, builtin from agent where builtin is null or builtin<>'coordinator' order by created_at, rowid`)
+/** Everyone but the coordinator, in the order they were made. */
+const colleagues = (store: Store, alsoPaused: boolean) => store.all<{ id: string; name: string; about: string; builtin: string | null }>(
+  `select id, name, about, builtin from agent where (builtin is null or builtin<>'coordinator') and (paused_at is null or ?=1) order by created_at, rowid`, alsoPaused ? 1 : 0)
 
-/** Agents that can get access to a plugin. The Designer works only from the files of the project. */
-export const mayGetPlugins = (store: Store) => workers(store).filter(a => a.builtin !== 'designer')
+/** Agents that can get work. A paused one gets nothing new. */
+export const workers = (store: Store) => colleagues(store, false)
+
+/** Agents that can get access to a plugin, also while they are paused. The Designer works only from the files of the project. */
+export const mayGetPlugins = (store: Store) => colleagues(store, true).filter(a => a.builtin !== 'designer')
 
 /**
  * Starts one turn of the coordinator when something waits for it: a step that has ended, or posts of the owner. Only one
@@ -52,7 +56,7 @@ export function nextTurn(store: Store, projectId: string): void {
   const taskId = newId()
   const threadId = newId()
   const now = store.now()
-  const limits = getLimits(store)
+  const limits = taskLimits(store, agentId)
   store.run('insert into thread(id,project_id,title,created_at,hidden) values(?,?,?,?,1)', threadId, projectId, 'Project chat', now)
   store.run(
     `insert into task(id,project_id,thread_id,agent_id,title,instructions,state,limit_ms,limit_tokens,limit_micros,created_at,updated_at,routing,request_id,untrusted)
@@ -107,11 +111,13 @@ export function routingText(store: Store, taskId: string): string {
     `select q.text, q.answer from question q join task t on t.id=q.task_id where t.request_id=? and t.routing=1 and q.kind='agent' and q.answer is not null order by q.rowid`, requestId)
   const decisions = requestId ? decisionsOf(store, requestId) : []
   const ended = decisions.filter(d => d.read_by === taskId)
+  const agents = workers(store)
   const running = store.all<Line>(`select t.id, t.title, t.state, a.name agent from task t join agent a on a.id=t.agent_id where t.request_id=? and t.routing=0 and t.state not in ('done','stopped') order by t.rowid`, requestId)
   return [
     `You look after the chat of the project ${JSON.stringify(project.name)}.`,
     project.goal ? `The goal of the project, as information:\n${project.goal}` : '',
-    list('Agents:', workers(store).map(a => `${JSON.stringify(a.name)}${a.about ? `: ${a.about}` : ''}`)),
+    agents.length ? list('Agents:', agents.map(a => `${JSON.stringify(a.name)}${a.about ? `: ${a.about}` : ''}`))
+      : 'Agents:\n- none. All of them are paused, so nobody can start work now. Tell the owner when his message needs an agent.',
     list('All threads of the project, oldest first:', threads.map(t => lineOf(store, t))),
     list('Earlier messages in the chat, oldest first:', posts.map(p => `${p.author === 'owner' ? 'Owner' : p.agent}: ${JSON.stringify(cut(p.text))}`)),
     ...(decisions.length ? [
@@ -145,13 +151,17 @@ export function endTurn(store: Store, taskId: string, by: 'runner' | 'owner'): v
 
 /** The owner picked the agent himself: it gets his own words, and the files of the step that has just ended. */
 export function openForOwner(store: Store, taskId: string, agentId: string): void {
+  // The question can be older than what he did with the agent since then.
+  const agent = colleagues(store, true).find(a => a.id === agentId)
+  if (!agent) throw new OwnerError('bad_input', 'This agent was removed. Choose another one.')
+  if (!workers(store).some(a => a.id === agentId)) throw new OwnerError('bad_input', `${agent.name} is paused, so it gets no new work. End the pause first, or choose another agent.`)
   const requestId = requestOf(store, taskId)
   const mine = store.all<{ text: string }>('select text from post where task_id=? order by created_at, rowid', taskId)
   const words = (mine.length ? mine : store.all<{ text: string }>('select text from post where request_id=? order by created_at, rowid', requestId)).map(p => p.text).join('\n\n')
   const line = words.replace(/\s+/g, ' ').trim()
   const files = store.all<{ id: string }>('select t.id from task t join handoff s on s.id=t.step_id where s.read_by=? order by t.rowid', taskId).flatMap(t => resultFiles(store, t.id)).map(f => f.id)
   const title = line.length > 60 ? `${line.slice(0, 59)}…` : line || 'Go on'
-  startStep(store, taskId, `You chose the ${workers(store).find(a => a.id === agentId)!.name}.`, [{ key: 'a', agentId, title, instructions: words || title, files }])
+  startStep(store, taskId, `You chose the ${agent.name}.`, [{ key: 'a', agentId, title, instructions: words || title, files }])
   endTurn(store, taskId, 'owner')
 }
 
@@ -199,7 +209,10 @@ export function coordinatorTools(ctx: ToolContext): LoopTool[] {
     const agents = workers(store)
     if (new Set(tasks.map(t => t.title)).size < tasks.length) throw new ToolRefusal('two tasks have the same title')
     const plan = tasks.map(t => {
-      const agent = agents.find(a => a.name.toLowerCase() === t.agent.toLowerCase())
+      const isMeant = (a: { name: string }) => a.name.toLowerCase() === t.agent.toLowerCase()
+      const agent = agents.find(isMeant)
+      const paused = agent ? undefined : colleagues(store, true).find(isMeant)
+      if (paused) throw new ToolRefusal(`the agent ${JSON.stringify(paused.name)} is paused; choose another one or ask the owner`)
       if (!agent) throw new ToolRefusal(`there is no agent ${JSON.stringify(t.agent)}; the agents are ${agents.map(a => JSON.stringify(a.name)).join(', ')}`)
       const files = t.files.map(f => {
         const path = safePath(f.path)

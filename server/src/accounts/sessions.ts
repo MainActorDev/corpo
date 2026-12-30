@@ -39,14 +39,18 @@ export const listSessions = (store: Store): Session[] =>
   store.all<Session>('select id, device, created_at, last_seen_at, expires_at from session where expires_at>? order by last_seen_at desc, id', store.now())
 
 /** Only inside write(). */
-export const endSession = (store: Store, id: string): boolean => store.run('delete from session where id=?', id) === 1
+export function endSession(store: Store, id: string): boolean {
+  const ended = store.run('delete from session where id=?', id) === 1
+  if (ended) store.event('session.ended', {}, { session: id })
+  return ended
+}
 
 /** Ends every session but this one and returns their ids. */
-export const endOtherSessions = (store: Store, keep: string): string[] => store.write(() => {
+export const endOtherSessions = (store: Store, keep: string, by: string | null): string[] => store.write(() => {
   const ids = store.all<{ id: string }>('select id from session where id<>?', keep).map(s => s.id)
-  store.run('delete from session where id<>?', keep)
+  for (const id of ids) endSession(store, id)
   return ids
-})
+}, by)
 
 type Names = readonly [RegExp, string][]
 const BROWSERS: Names = [[/Edg(e|A|iOS)?\//, 'Edge'], [/OPR\//, 'Opera'], [/Firefox\/|FxiOS\//, 'Firefox'], [/Chrome\/|CriOS\//, 'Chrome'], [/Safari\//, 'Safari']]
