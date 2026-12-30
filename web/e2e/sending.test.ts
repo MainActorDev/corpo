@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test'
-import { FIRST, SECOND, entry, expect, onNextPost, signIn, test, threadOf, untilState } from './support/test.ts'
+import { FIRST, LAPTOP, PHONE, SECOND, entry, expect, onNextPost, signIn, test, threadOf, untilState } from './support/test.ts'
 
 const box = (page: Page) => page.locator('[data-panel] [data-composer] textarea')
 /** Two clicks in the same moment, before the page can draw anything in between. */
@@ -121,6 +121,24 @@ for (const place of ['Needs you', 'the thread'] as const) {
 
 test.describe(() => {
   test.use({ hold: 1 })
+  for (const [device, size] of [['laptop', LAPTOP], ['phone', PHONE]] as const) {
+    test(`says that the model thinks and writes, and for how long, on a ${device}`, async ({ page, site }) => {
+      await page.setViewportSize(size)
+      await signIn(page, site)
+      const t = await threadOf(page, FIRST)
+      for (const path of [t.path.slice(0, t.path.lastIndexOf('/')), t.path]) {
+        await page.goto(path)
+        const now = page.locator('[data-step-now]').filter({ visible: true }).first()
+        await expect(now).toContainText('Thinking and writing')
+        const seconds = async () => { const [m, s] = (/(\d+):(\d\d)$/.exec((await now.locator('[data-step-time]').innerText()).trim()) ?? []).slice(1).map(Number); return m! * 60 + s! }
+        const first = await seconds()
+        await expect.poll(seconds).toBeGreaterThan(first + 1)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+        if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/thinking-${device}-${path === t.path ? 'thread' : 'chat'}.png` })
+      }
+    })
+  }
+
   test('stop asks first, stops once, and the waiting thread says that its files will not come', async ({ page, site }) => {
     await signIn(page, site)
     const [first, second] = [await threadOf(page, FIRST), await threadOf(page, SECOND)]
