@@ -2,7 +2,7 @@ import { newId, type Store } from '../db/store.ts'
 import { OwnerError } from './errors.ts'
 import { endTurn, isRouting, nextTurn, openForOwner, sayInChat, workers } from './coordinator.ts'
 import { decide } from './decision.ts'
-import { isDesigner } from './designer.ts'
+import { afterRepeats, isDesigner } from './designer.ts'
 import { finishTask } from './handoff.ts'
 import { answerOpenCalls, saveMessage } from './history.ts'
 import { addAllowance } from './limits.ts'
@@ -14,7 +14,7 @@ import { getTask, setTaskState } from './state.ts'
 
 /** Why the engine itself asks. */
 export type Reason = 'time' | 'tokens' | 'money' | 'day' | 'no_progress' | 'no_hand_in' | 'provider' | 'config' | 'no_model' | 'internal'
-  | 'key' | 'credit' | 'busy' | 'too_long' | 'sensitive' | 'context' | 'routing' | 'camera' | 'decisions'
+  | 'key' | 'credit' | 'busy' | 'too_long' | 'sensitive' | 'context' | 'routing' | 'camera' | 'decisions' | 'repeats'
 
 export type QuestionKind = 'agent' | 'engine' | 'decision'
 export interface Question {
@@ -131,7 +131,7 @@ export function closeQuestion(store: Store, questionId: string, answer: string, 
   }
   else {
     if (LIMITS.has(q.reason as Reason)) addAllowance(store, q.task_id, JSON.parse(q.detail) as object)
-    resume(store, q.task_id, 'The owner looked at the task and wants you to go on. Continue from where you were.')
+    resume(store, q.task_id, q.reason === 'repeats' ? afterRepeats(store, q.task_id) : 'The owner looked at the task and wants you to go on. Continue from where you were.')
   }
   return true
 }

@@ -109,6 +109,8 @@ Ask in the project chat for a design, best when there is a brief. The Designer d
 
 - **Pick A or B:** the coordinator goes on with only that page. You can undo the pick until it has started the next step. If it is just deciding, that turn is cancelled.
 - **Neither:** say what should be different. The Designer draws two new ones, with one more allowance of time, tokens and money. Earlier rounds stay on record.
+- **Another pair later:** ask again in the project chat. The new pages are A and B too, as new versions of the same two files. The page you picked before stays saved, and so does your pick.
+- **It repeats itself:** when the Designer tries to save the same direction five times in a row without looking at it, Corpo stops it and asks you.
 
 It has no web search. Give it a model that reads pictures, under Settings, AI models. Its longest answer is 48,000 tokens, and Corpo sets aside the highest cost of a call before it starts. With an expensive model raise the money limit for a task, or its first call does not start.
 
