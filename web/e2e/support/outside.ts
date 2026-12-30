@@ -1,8 +1,8 @@
 // z.ai, OpenAI, Anthropic, Tavily and SearXNG as stand-ins on this machine, and a script that plays the whole company like the approved story.
 import { fakeAnthropic } from '../../../server/test/support/anthropic.ts'
-import { call, closeFakes, fakeOpenAI, fakeSearxng, fakeTavily, fakeZai, plays, roleOf, turns, work, type ModelRequest, type Reply } from '../../../server/test/support/fakes.ts'
+import { call, closeFakes, fakeOpenAI, fakeSearxng, fakeTavily, fakeZai, plays, roleOf, stepsBefore, turns, work, type ModelRequest, type Reply } from '../../../server/test/support/fakes.ts'
 
-export { call, plays, roleOf, type ModelRequest, type Reply }
+export { call, plays, roleOf, stepsBefore, type ModelRequest, type Reply }
 export type Answer = (r: ModelRequest) => Reply | Promise<Reply>
 
 export const FIRST = 'Compare landing page tools'

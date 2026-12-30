@@ -35,7 +35,13 @@ export const elapsed = (t: TaskInfo): number => t.used.ms + (t.runningSince === 
 export const statusOf: Record<TaskState, Status> = { waiting: 'waiting', queued: 'queued', working: 'working', needs_you: 'needs', stopped: 'halted', done: 'done' }
 export const ended = (s: TaskState): boolean => s === 'done' || s === 'stopped'
 
-const TOOLS: Record<string, string> = { list_files: 'Looks at the files', read_file: 'Reads', write_file: 'Writes', ask_owner: 'Asks you', hand_in: 'Hands in the work' }
+/** A task that waits for the page camera waits for no other task, so it says so. Undefined for the usual word. */
+export const wordOf = (t: Pick<TaskInfo, 'waitsForCamera'>): string | undefined => t.waitsForCamera ? 'Waits for pictures of its pages' : undefined
+
+const TOOLS: Record<string, string> = {
+  list_files: 'Looks at the files', read_file: 'Reads', write_file: 'Writes', ask_owner: 'Asks you', hand_in: 'Hands in the work',
+  save_direction: 'Saves', look_at_pages: 'Looks at its pages', show_directions: 'Asks you to pick',
+}
 /** What the agent does now, in words. */
 export function doing(step: StepLine | null | undefined): string {
   if (!step) return 'Between two steps'

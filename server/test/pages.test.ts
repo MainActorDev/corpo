@@ -50,7 +50,7 @@ describe('the address of the pages', () => {
     const { url, until } = await s.link('one')
     expect([url.startsWith(`${PAGES}/page/one?until=${until}&sign=`), until]).toEqual([true, s.clock.now + LINK_MS])
     const res = await s.load(url, { cookie: s.b.cookie })
-    expect([res.statusCode, res.body]).toEqual([200, '<h1>one</h1>'])
+    expect([res.statusCode, res.body]).toEqual([200, '<h1>one</h1><iframe hidden></iframe>'])
     expect(res.headers).toMatchObject({
       'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store',
       'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors ${ORIGIN}; sandbox`,

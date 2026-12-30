@@ -12,6 +12,7 @@ import { newAuthenticatorKey, openAccountVault, saveAccount } from '../src/accou
 import { codeAt, timeStep } from '../src/accounts/codes.ts'
 import type { PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, RequestsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openEngine } from '../src/engine/engine.ts'
+import { SHOWN_MARK } from '../src/pages/address.ts'
 import { NO_MODEL } from './support/models.ts'
 import { seedChain, tempDir, until } from './support/setup.ts'
 import { NAME, PASSWORD } from './support/web.ts'
@@ -103,7 +104,7 @@ async function finishDemo(dir: string, port: number, code: string): Promise<void
   // The page itself comes from the other address.
   const { url } = await owner.get<PageLinkAnswer>(`/api/pages/${d!.decision!.directions[1].versionId}`)
   expect(new URL(url).port).not.toBe(String(port))
-  expect(await (await fetch(url)).text()).toBe(demoPage('B'))
+  expect(await (await fetch(url)).text()).toBe(demoPage('B') + SHOWN_MARK)
   expect(await owner.post(`/api/decisions/${d!.id}/answer`, { requestId: 'request-2', pick: 'B' })).toMatchObject({ answered: true })
   await until('the project is done', () => peek(dir).tasks.every(state => state === 'done'))
 

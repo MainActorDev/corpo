@@ -37,6 +37,13 @@ export const pageHeaders = (appOrigin: string): Record<string, string> => ({
   'x-dns-prefetch-control': 'off',
 })
 
+/**
+ * Stands at the end of every page that is sent. A browser does not tell the app whether a frame of another address really
+ * shows its page, but it does tell how many frames are inside it. This empty one, which nobody sees, is the sign that the
+ * page came: a refusal, an error and a server that is away have none. See web/src/parts/PageFrame.vue.
+ */
+export const SHOWN_MARK = Buffer.from('<iframe hidden></iframe>')
+
 export function buildPages({ config, engine, links, logger = false }: { config: Pick<Config, 'origin' | 'pages'>; engine: Engine; links: PageLinks; logger?: boolean }): FastifyInstance {
   const app = Fastify({ logger, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 1024, requestTimeout: 30_000, exposeHeadRoutes: false })
   const headers = pageHeaders(config.origin)
@@ -52,7 +59,7 @@ export function buildPages({ config, engine, links, logger = false }: { config: 
     if (!links.isGood(versionId, until, sign)) return reply.code(403).send('This link is too old or not right. Open the page in Corpo again.')
     const page = engine.readPage(versionId)
     if (!page) return reply.code(404).send('There is no such page.')
-    return reply.type('text/html; charset=utf-8').send(page)
+    return reply.type('text/html; charset=utf-8').send(Buffer.concat([page, SHOWN_MARK]))
   })
   return app
 }

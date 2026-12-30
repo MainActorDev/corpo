@@ -128,6 +128,7 @@ const found = (m: ModelInfo) => m.found && !m.found.reportsUsage ? ' It does not
           <div class="min-w-56 flex-1 text-[13px]">
             <p class="flex flex-wrap items-center gap-x-3"><span class="font-medium">{{ m.name }}</span><CopyText :text="m.model" what="the model ID" /></p>
             <p class="text-muted-foreground" data-price>Reads {{ count(m.contextTokens) }} tokens at once. <template v-if="m.price">For a million tokens: {{ price(m) }}.</template><template v-else>No price for each call, so its cost is not measured.</template></p>
+            <p class="text-muted-foreground" data-reads-pictures>Reads pictures: {{ { yes: 'yes', no: 'no', unknown: 'not known yet' }[m.readsPictures] }}</p>
           </div>
           <StatusLabel v-if="testing === m.id" status="working" word="Testing" /><StatusLabel v-else-if="m.lastTest" :status="testResults[m.lastTest.result].status" :word="testResults[m.lastTest.result].word" /><span v-else class="text-muted-foreground text-xs">Not tested</span>
           <span class="flex justify-end gap-1.5 max-sm:gap-0">

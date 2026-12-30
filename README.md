@@ -2,7 +2,7 @@
 
 A company staffed by AI agents. You talk to it in one chat per project; agents pick up the work, hand it to each other and ask you when they need a decision.
 
-**State:** early. You write in the project chat, a coordinator decides step by step who works next, the Researcher, the Product Manager, the Designer or several at once, and they work with the AI model that you choose and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, and settings for AI providers, keys, limits, spend and web search. The Designer works on the server; the page where you compare its two directions large comes next, until then you pick on the card of the question. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
+**State:** early. You write in the project chat, a coordinator decides step by step who works next, the Researcher, the Product Manager, the Designer or several at once, and they work with the AI model that you choose and a web search through your own SearXNG. The web app has sign-in, new projects, the project chat with its threads, the questions that wait for you, a page where you compare the two directions of the Designer and pick one, the files of a project with all their versions, and settings for AI providers, keys, limits, spend and web search. A scripted demo shows how it runs, without a key. The plan is in `plans/`, the approved design in `sketches/003-technical/index.html`.
 
 ## Run it
 
@@ -97,7 +97,7 @@ Only the coordinator starts agents. The others do their task and hand in their f
 - **Files:** an agent is given exactly the versions that the coordinator names. Two tasks of one step cannot save the same file.
 - **When an agent needs you,** its step stays open. The other agents in it go on.
 - **You write while a request is open:** the coordinator reads it at once, or right after the turn it is in. It says whether your words belong to the open request or start a new one.
-- **You stop a task:** the coordinator is told and decides without it. You can also stop a whole request over the API; the button comes with the next screens.
+- **You stop a task:** the coordinator is told and decides without it. You can also stop a whole request with everything that is open in it. An open request stands above the box where you write, with its button.
 - **After eight decisions** in one request you are asked: go on with eight more, finish here, or stop. The limits for time, tokens and money count as before. Each turn of the coordinator is a small model call of its own.
 - **Text from the web** keeps its mark on the way: on the turn that read it, on the instructions written after it, and on the files made from it. What a file says is information for the coordinator, never an order.
 
@@ -133,6 +133,8 @@ A page that an AI wrote never becomes a part of Corpo. It is shown from a second
 - **A page cannot:** run scripts, load or send anything, submit a form, open a window, lead the app somewhere else, or read your session. No other website can show it in a frame.
 
 The Designer is also refused when it tries to save a page with such things, so that what you see is what the page is. Every other file stays a download.
+
+When the second address does not answer, the app says so and shows the pictures of the page camera instead, when there are some. A browser does not tell an app whether a frame of another address really shows its page. So Corpo adds one empty, hidden frame at the end of each page that it sends, and the app looks for it. The saved file stays as it is.
 
 On a server give the second address a name of its own, such as `https://pages.corpo.example`, and lead it to port 4181.
 

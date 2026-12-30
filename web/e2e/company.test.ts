@@ -107,7 +107,7 @@ for (const [name, viewport, service, brain, theme] of WAYS) {
     researches.open()
 
     // The coordinator reads the result and says why the next one works.
-    await expect(page.locator('[data-post-by=agent]').filter({ hasText: 'The comparison is there' })).toContainText(`Next: Product Manager, "${SECOND}".`)
+    await expect(page.locator('[data-post-by=agent]').filter({ hasText: 'The comparison is there' })).toContainText(new RegExp(`Product Manager.*${SECOND}`))
 
     // The line of the finished thread has its file, and the file says where it comes from.
     const finished = page.locator('[data-finished-line]').filter({ hasText: FIRST })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AgentInfo, PostInfo, PostsAnswer, ProjectAnswer, ThreadLine } from '../../../../server/src/api-types.ts'
+import type { AgentInfo, PostInfo, PostsAnswer, ProjectAnswer, RequestsAnswer, ThreadLine } from '../../../../server/src/api-types.ts'
 import { computed, onMounted, ref, watch } from 'vue'
 import { announce } from '../../state/announce'
 import { dayOf, timeOf } from '../../state/format'
@@ -13,6 +13,8 @@ import Rule from '../../parts/Rule.vue'
 import YouMessage from '../../parts/YouMessage.vue'
 import CoordinatorNow from './CoordinatorNow.vue'
 import FinishedLine from './FinishedLine.vue'
+import RequestBar from './RequestBar.vue'
+import StepEntry from './StepEntry.vue'
 import ThreadEntry from './ThreadEntry.vue'
 
 const props = defineProps<{ about: ProjectAnswer, thread?: string }>()
@@ -43,6 +45,12 @@ const feed = computed((): (Item & { day?: string })[] => {
   }
   return all.map((x, i) => i && dayOf(all[i - 1]!.at) === dayOf(x.at) ? x : { ...x, day: dayOf(x.at) })
 })
+const requests = useAnswer<RequestsAnswer>(() => `/api/projects/${props.about.project.id}/requests`)
+const open = computed(() => (requests.data?.requests ?? []).filter(r => r.state === 'open' || r.state === 'waiting'))
+/** The steps of the coordinator, by their line in the chat. */
+const stepOf = computed(() => new Map((requests.data?.requests ?? []).flatMap(r => r.decisions.flatMap(d => d.kind === 'step' && d.postId && d.tasks.length ? [[d.postId, d] as const] : []))))
+/** What each finished task handed on. A task that ended twice, after a pick was taken back, counts with its last line. */
+const resultOf = computed(() => new Map((answer.data?.posts ?? []).flatMap(p => p.finished ? [[p.finished.taskId, p.finished.files] as const] : [])))
 const givenBy = (taskId: string): AgentInfo[] => props.about.threads.flatMap(t => t.task?.waitsFor.some(w => w.taskId === taskId && w.arrived) ? [t.task.agent] : [])
 /** Whether the line under the box is still true: the last message had no reader. */
 const unread = computed(() => answer.data?.posts.findLast(p => p.author === 'owner')?.delivery === 'none')
@@ -78,9 +86,10 @@ onMounted(() => {
       <ConversationContent v-else :class="[column, 'gap-5 py-4']">
         <template v-for="x in feed" :key="x.id">
           <Rule v-if="x.day" class="py-1 font-medium">{{ x.day }}</Rule>
-          <ThreadEntry v-if="'line' in x" :project="about.project.id" :line="x.line" :active="thread === x.line.id" :given="givenBy(x.line.task.id)" />
+          <ThreadEntry v-if="'line' in x" :project="about.project.id" :line="x.line" :active="thread === x.line.id" :given="givenBy(x.line.task.id)" :result="resultOf.get(x.line.task.id)" />
           <YouMessage v-else-if="x.post.author === 'owner'" :post="x.post" />
           <FinishedLine v-else-if="x.post.finished" :project="about.project.id" :finished="x.post.finished" :time="timeOf(x.post.createdAt)" />
+          <StepEntry v-else-if="stepOf.get(x.post.id)" :project="about.project.id" :step="stepOf.get(x.post.id)!" :name="x.post.agent?.name ?? 'Coordinator'" :time="timeOf(x.post.createdAt)" :threads="about.threads" :active="thread" />
           <AgentMessage v-else :name="x.post.agent?.name ?? 'Agent'" :time="timeOf(x.post.createdAt)" :text="x.post.text" data-post-by="agent" />
         </template>
         <CoordinatorNow v-if="coordinator" :coordinator="coordinator" @late="q => late = q" />
@@ -90,6 +99,7 @@ onMounted(() => {
     </Conversation>
     <div :style="{ paddingRight: `${box?.gutter ?? 0}px` }"><div :class="[column, 'pb-3']">
       <KeyCard class="mb-3" />
+      <RequestBar v-for="r in open" :key="r.id" class="mb-2" :project="about.project.id" :request="r" />
       <Composer :key="about.project.id" :url="url" :shows="[url, `/api/projects/${about.project.id}`]" placeholder="Message the project"><p class="mt-1.5 text-muted-foreground text-xs" data-reader>{{ reader }}</p></Composer>
     </div></div>
   </section>

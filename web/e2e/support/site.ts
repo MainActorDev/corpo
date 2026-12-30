@@ -44,6 +44,7 @@ export class Site {
   get #holdFile(): string { return join(this.dir, 'hold') }
   /** Lets the agents of the demo go on after the option `hold`. */
   go(): void { rmSync(this.#holdFile) }
+  get pagesOrigin(): string { return `http://127.0.0.1:${this.pagesPort}` }
   get pid(): number | undefined { return this.#child?.pid }
 
   async start(): Promise<void> {

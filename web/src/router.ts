@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { askWho, returnTo, session, whenOver } from './state/session.ts'
+import DecisionView from './views/DecisionView.vue'
+import FilesView from './views/FilesView.vue'
 import NeedsYouView from './views/NeedsYouView.vue'
 import NewProjectView from './views/NewProjectView.vue'
 import NotFoundView from './views/NotFoundView.vue'
@@ -28,6 +30,8 @@ export const router = createRouter({
     { path: '/projects', component: ProjectView },
     { path: '/projects/new', component: NewProjectView, meta: focus },
     { path: '/projects/:project', component: ProjectView, props: true, meta: focus },
+    { path: '/projects/:project/files', component: FilesView, props: true, meta: focus },
+    { path: '/projects/:project/decide/:decision', component: DecisionView, props: true, meta: focus },
     { path: '/projects/:project/:thread', component: ProjectView, props: true, meta: focus },
     { path: '/plugins/:id', component: PluginView, props: true },
     { path: '/settings', component: SettingsView },
