@@ -12,6 +12,8 @@ Open `index.html`. The striped bar on top is not part of the app: it switches de
 
 The writing form, the import check, the agent profile, Hire and the thread are the same in both.
 
+**Picked: A, by the owner on 2026-12-31, with the proposals below.**
+
 **Recommendation: A.** You learn it once, because agents and skills then work the same way, and the table shows what no agent uses. B pays off with dozens of skills that change often. Most parts are shared, so a later move from A to B keeps them.
 
 ## Proposals beyond the plan

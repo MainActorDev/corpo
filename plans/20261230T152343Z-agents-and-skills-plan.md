@@ -1,6 +1,6 @@
 # Step 1: agents and skills
 
-- Status: **r1, approved by the owner on 2026-12-30** ("yes"), with the package `yaml` for stage 2.
+- Status: **r1, approved by the owner on 2026-12-30** ("yes"), with the package `yaml` for stage 2. Stage 1 is merged. For the skill pages the owner picked design A on 2026-12-31 (`sketches/004-skills/`), with the additions in its README.
 - Source: `plans/roadmap.md` step 1; brainstorm B2, B5, B11, B16, B17; approved screens in `sketches/003-technical/` (Company, agent profile, Hire)
 - Code read at `872afe3`; numbers from the owner's database, read only, on 2026-12-30
 
@@ -41,7 +41,7 @@ The owner makes a new agent in the app, gives it skills that he can set up, and 
 
 - A skill is a folder in the open **Agent Skills** format: `SKILL.md` with a name, a description and the text, plus other files.
 - **Write** one in the app, or **import** a folder or a single file. The owner sees all of the text before he saves. Invisible characters are removed, and the page says how many.
-- **Settings:** a skill can bring a small form, in an extra file `corpo.json` in its folder. Kinds: text, number, choice, yes or no; at most 10. Other tools ignore that file, so the skill stays portable. The filled-in values belong to the agent, not to the skill.
+- **Settings:** a skill can bring a small form, in an extra file `corpo.json` in its folder. Kinds: text, number, choice, yes or no; at most 10. Other tools ignore that file, so the skill stays portable. The filled-in values belong to the agent, not to the skill. The agent gets them as a list after the text of the skill; the text itself is never changed.
 - **For each agent:** on or off, its settings, and when it is used:
   - *When it fits* (normal): the agent sees name and description, and opens the skill with a tool.
   - *Always:* the whole text is in its instructions. At most 60,000 characters for all of these together.
@@ -70,7 +70,7 @@ A `person` record, with only the owner in it. Every change made in the app store
 | Company | approved | "Used today" has no daily maximum. Tools show names, because allow, ask and deny do not exist yet. Departments only when there are some |
 | Agent profile | approved | No "Give it a task": work goes through the project chat. No "Add 10 min" while it runs. No temperature or context edit. New: skills, backup, versions, pause |
 | Hire an agent | approved | Offers Copywriter, a copy, or your own; the other examples need plugins that do not exist. No time for one day. New: skills, backup |
-| Skill list and skill page | **not drawn yet** | Two sketches first, the owner picks one |
+| Skill list and skill page | design A in `sketches/004-skills/` | Picked by the owner on 2026-12-31 |
 | Settings, AI models | exists | New: default backup |
 
 Company comes into the main menu, at its place in the approved design. Skills are a second tab there, unless the picked sketch says otherwise.
