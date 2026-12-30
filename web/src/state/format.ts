@@ -42,10 +42,12 @@ const TOOLS: Record<string, string> = {
   list_files: 'Looks at the files', read_file: 'Reads', write_file: 'Writes', ask_owner: 'Asks you', hand_in: 'Hands in the work',
   save_direction: 'Saves', look_at_pages: 'Looks at its pages', show_directions: 'Asks you to pick',
 }
+/** While the answer of a model is on its way. Nobody sees more of it until it is whole. */
+export const THINKING = 'Thinking and writing'
 /** What the agent does now, in words. */
 export function doing(step: StepLine | null | undefined): string {
   if (!step) return 'Between two steps'
-  if (step.kind === 'model') return 'Decides what to do next'
+  if (step.kind === 'model') return THINKING
   const words = TOOLS[step.tool ?? ''] ?? 'Uses a tool'
   return step.target ? `${words} ${step.target}` : words
 }

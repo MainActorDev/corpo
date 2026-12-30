@@ -1,4 +1,5 @@
 import type { StepLine } from '../../../../server/src/api-types.ts'
+import { THINKING } from '../../state/format'
 import { CheckCircleIcon, EyeIcon, FileIcon, FilePlusIcon, FolderIcon, InfoIcon, MessageCircleQuestionIcon, MessageSquareIcon, UserRoundIcon, WrenchIcon } from '@lucide/vue'
 
 const tools: Record<string, typeof FileIcon> = {
@@ -7,6 +8,6 @@ const tools: Record<string, typeof FileIcon> = {
 const kinds = { model: MessageSquareIcon, tool: WrenchIcon, owner: UserRoundIcon, question: MessageCircleQuestionIcon, result: CheckCircleIcon, notice: InfoIcon }
 export const stepIcon = (s: StepLine) => tools[s.tool ?? ''] ?? kinds[s.kind]
 /** What the line says when the step has no text of its own. */
-export const stepText = (s: StepLine): string => s.target ?? (s.kind !== 'model' ? '' : s.state === 'running' ? 'Decides what to do next' : s.state === 'failed' ? 'No answer from the model' : 'Answered without words')
+export const stepText = (s: StepLine): string => s.target ?? (s.kind !== 'model' ? '' : s.state === 'running' ? THINKING : s.state === 'failed' ? 'No answer from the model' : 'Answered without words')
 /** One line for a step where there is no room for more. */
 export const stepLine = (s: StepLine): string => s.title ?? (s.kind === 'tool' ? `${s.tool} ${s.target ?? ''}`.trim() : stepText(s))

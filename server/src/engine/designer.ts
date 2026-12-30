@@ -74,11 +74,19 @@ function missing(store: Store, taskId: string): string {
 export const afterRepeats = (store: Store, taskId: string): string =>
   `You saved the same direction again and again, and the owner wants you to go on. Do not save that one again now. ${missing(store, taskId) || 'Go on with look_at_pages, or with show_directions when you have looked.'}`
 
+/** One line of at most `max` characters, cut after a whole word. A page is never refused for the words about it: writing it again takes minutes. */
+export function shortLine(text: string, max: number): string {
+  const line = text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
+  if (line.length <= max) return line
+  const cut = line.slice(0, max - 1)
+  const words = line[max - 1] === ' ' ? cut : cut.slice(0, Math.max(cut.lastIndexOf(' '), 0)) || cut
+  return `${words.replace(/[\s,;:.–—-]+$|[\uD800-\uDBFF]$/u, '')}…`
+}
+
 /** `sees` says whether the model of the Designer can read pictures, as far as anybody knows. */
 export function designerTools(ctx: ToolContext & { sees(): boolean }): LoopTool[] {
   const { store, files, claim } = ctx
   const { read, list, ask, change, projectId } = commonTools(ctx)
-  const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, 'must be one line of plain text')
 
   const both = () => {
     const { A, B } = newestDirections(store, claim.taskId)
@@ -104,8 +112,8 @@ export function designerTools(ctx: ToolContext & { sees(): boolean }): LoopTool[
     orAsk(tool(SAVE, 'Save one of the two page directions as a whole HTML file. Saving the same direction again makes a new version. A page with scripts, forms, or anything that is loaded from outside is refused, with the reasons.',
       z.object({
         direction: z.enum(['A', 'B'], { error: 'there are only "A" and "B". Your first page is "A", your second page is "B", also when the task uses other letters' }),
-        name: line(60).describe('A short name for the idea, such as "One day on paper"'),
-        line: line(200).describe('One plain sentence for the owner: what this direction is, and how it differs from the other'),
+        name: z.string().trim().min(1).describe('A short name for the idea, such as "One day on paper". At most 60 characters'),
+        line: z.string().trim().min(1).describe('One plain sentence for the owner: what this direction is, and how it differs from the other. At most 200 characters, the rest is cut off'),
         html: z.string().describe('The whole HTML file, with its CSS inside'),
       }), args => {
         const content = Buffer.from(args.html, 'utf8')
@@ -118,7 +126,7 @@ export function designerTools(ctx: ToolContext & { sees(): boolean }): LoopTool[
           const path = `design/direction-${args.direction.toLowerCase()}.html`
           mustBeFree(store, claim.taskId, path)
           const { id, version } = saveVersion(store, { projectId, path, sha256, size: content.length, lines: args.html.split('\n').length, taskId: claim.taskId, runId: claim.runId })
-          store.run('insert into direction(file_version_id,task_id,letter,name,line) values(?,?,?,?,?)', id, claim.taskId, args.direction, args.name, args.line)
+          store.run('insert into direction(file_version_id,task_id,letter,name,line) values(?,?,?,?,?)', id, claim.taskId, args.direction, shortLine(args.name, 60) || `Direction ${args.direction}`, shortLine(args.line, 200))
           return `Saved direction ${args.direction} as ${JSON.stringify(path)} version ${version}. ${missing(store, claim.taskId)}`.trim()
         })
       })),
