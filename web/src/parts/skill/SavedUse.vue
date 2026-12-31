@@ -12,5 +12,5 @@ const change = (c: Partial<AgentUse>) => saved.set({ ...saved.value.value, ...c 
 </script>
 
 <template>
-  <UseRow :name="name" :sub="sub" :to="to" :use="saved.value.value" :settings="settings" :label="label" :problem="saved.problem.value" :busy="saved.busy.value" @change="change" @again="saved.again"><template #mark><slot name="mark" /></template></UseRow>
+  <UseRow :name="name" :sub="sub" :to="to" :use="saved.value.value" :settings="settings" :label="label" :problem="saved.problem.value" :busy="saved.busy.value" @change="change" @again="saved.again" />
 </template>

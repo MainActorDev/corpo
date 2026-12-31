@@ -99,8 +99,13 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     expect(made.allFiles.find(f => f.path === 'examples.md')?.text).toBe('Your order comes on Friday.')
     // The other page knows it without a reload.
     await expect(list.locator('[data-skill=house-voice]')).toContainText(size === 'phone' ? 'No agent, not opened this week' : 'None')
-    await toggle(page, 'Product Manager').click()
-    await expect(page.locator('[data-fact=Agents]')).toHaveText('1')
+    // It is given on the page of the agent. The skill only says who uses it.
+    await expect(page.locator('[data-name=Agents]').getByRole('switch')).toHaveCount(0)
+    await page.getByRole('link', { name: 'Choose an agent' }).click()
+    await page.locator('[data-company]').getByRole('link', { name: 'Product Manager' }).click()
+    await page.locator('[data-others]').click()
+    await toggle(page, 'house-voice').click()
+    await expect(page.locator('[data-agent-skills]')).toContainText('Skills1')
     await expect(list.locator('[data-skill=house-voice]')).toContainText(size === 'phone' ? '1 agent, not opened this week' : 'Product Manager')
 
     await page.goto(`/projects/${project}`)
@@ -321,69 +326,75 @@ test('what an agent does with a skill is saved at once, with its own values, and
   ]
   const id = await writeSkill(page, { body: 'x'.repeat(40_000), settings })
   const second = await writeSkill(page, { name: 'second', body: 'x'.repeat(30_000) })
-  const agent = await context.newPage()
-  await agent.goto(`/company/${await agentId(page, 'Researcher')}`)
-  await expect(agent.locator('[data-others]')).toHaveText('2 to choose from')
-  await open(page, id)
+  const skill = await context.newPage()
+  await open(skill, id)
+  const agents = skill.locator('[data-fact=Agents]')
+  await page.goto(`/company/${await agentId(page, 'Researcher')}`)
+  await expect(page.locator('[data-others]')).toHaveText('Add a skill, 2 to choose from')
+  await page.locator('[data-others]').click()
 
   // While it is on its way the switch stays where it was put.
   const way = door()
   await onNextPost(page, '**/agents/*', async r => { await way.wait(); await r.continue() })
-  await toggle(page, 'Researcher').click()
+  await toggle(page, 'tone').click()
   await way.arrived
-  await expect(toggle(page, 'Researcher')).toHaveAttribute('aria-checked', 'true')
-  await expect(page.locator('[data-fact=Agents]')).toHaveText('0')
+  await expect(toggle(page, 'tone')).toHaveAttribute('aria-checked', 'true')
+  await expect(agents).toHaveText('0')
   way.open()
-  await expect(page.locator('[data-fact=Agents]')).toHaveText('1')
-  await expect(toggle(page, 'Researcher')).toHaveAttribute('aria-checked', 'true')
-  await toggle(page, 'Designer').click()
+  await expect(agents).toHaveText('1')
+  await expect(toggle(page, 'tone')).toHaveAttribute('aria-checked', 'true')
 
-  const values = async (who: string) => (await skillOf(page, id)).agents.find(a => a.name === who)!.values
-  await row(page, 'Researcher').locator('[data-settings]').click()
+  const values = async () => (await skillOf(page, id)).agents.find(a => a.name === 'Researcher')!.values
+  await row(page, 'tone').locator('[data-settings]').click()
   const posts: string[] = []
   page.on('request', r => { if (r.method() === 'POST') posts.push(r.url()) })
-  await field(page, 'Brand, for Researcher').fill('Northwind Sho')
+  await field(page, 'Brand, for tone').fill('Northwind Sho')
   await page.keyboard.type('p')
   expect(posts).toEqual([])
   await page.keyboard.press('Enter')
-  await expect.poll(() => values('Researcher')).toEqual({ brand: 'Northwind Shop' })
-  await field(page, 'Words, for Researcher').fill('many')
+  await expect.poll(values).toEqual({ brand: 'Northwind Shop' })
+  await field(page, 'Words, for tone').fill('many')
   await page.keyboard.press('Tab')
-  await expect(row(page, 'Researcher').getByRole('alert')).toHaveText('Type a whole number up to 1,000,000.')
-  await field(page, 'Words, for Researcher').fill('12')
-  await field(page, 'How formal, for Researcher').selectOption('Formal')
-  await page.getByRole('switch', { name: 'Emoji, for Researcher' }).click()
-  await expect.poll(() => values('Researcher')).toEqual({ brand: 'Northwind Shop', words: '12', formal: 'Formal', emoji: 'yes' })
-  await row(page, 'Designer').locator('[data-settings]').click()
-  await field(page, 'How formal, for Designer').selectOption('Casual')
-  await expect.poll(() => values('Designer')).toEqual({ formal: 'Casual' })
-  await expect(row(page, 'Researcher').locator('[data-settings]')).toHaveText('4 settings, 4 changed')
-  await expect(row(page, 'Designer').locator('[data-settings]')).toHaveText('4 settings, 1 changed')
+  await expect(row(page, 'tone').getByRole('alert')).toHaveText('Type a whole number up to 1,000,000.')
+  await field(page, 'Words, for tone').fill('12')
+  await field(page, 'How formal, for tone').selectOption('Formal')
+  await page.getByRole('switch', { name: 'Emoji, for tone' }).click()
+  await expect.poll(values).toEqual({ brand: 'Northwind Shop', words: '12', formal: 'Formal', emoji: 'yes' })
+  await expect(row(page, 'tone').locator('[data-settings]')).toHaveText('4 settings, 4 changed')
 
-  // On the profile: the first fits, the second does not any more.
-  await row(page, 'Researcher').locator('[data-kind=always]').click()
-  await expect(agent.locator('[data-always]')).toHaveText('Always used: 40,000 of 60,000 characters')
-  await agent.locator('[data-others]').click()
-  await toggle(agent, 'second').click()
-  await expect(agent.locator('[data-agent-skills]')).toContainText('Skills2')
-  await row(agent, 'second').locator('[data-kind=always]').click()
-  await expect(row(agent, 'second').getByRole('alert')).toContainText('All skills that are always used may have 60,000 characters together.')
-  await expect(row(agent, 'second').locator('[data-kind=fits]')).toHaveAttribute('aria-pressed', 'true')
-  await expect(row(agent, 'tone').getByRole('alert')).toHaveCount(0)
+  // The page of the skill says who uses it and how, and leads there. It changes nothing itself.
+  await give(page, id, 'Designer', { values: { formal: 'Casual' } })
+  await expect(row(skill, 'Researcher')).toContainText('When it fits, 4 settings changed')
+  await expect(row(skill, 'Designer')).toContainText('When it fits, 1 setting changed')
+  await expect(skill.locator('[data-name=Agents] [data-use]')).toHaveCount(2)
+  await expect(skill.locator('[data-name=Agents]').locator('button, input, select')).toHaveCount(0)
+  await expect(row(skill, 'Designer').getByRole('link')).toHaveAttribute('href', `/company/${await agentId(page, 'Designer')}`)
+
+  // The first fits, the second does not any more.
+  await row(page, 'tone').locator('[data-kind=always]').click()
+  await expect(page.locator('[data-always]')).toHaveText('Always used: 40,000 of 60,000 characters')
+  await expect(row(skill, 'Researcher')).toContainText('Always, 4 settings changed')
+  await toggle(page, 'second').click()
+  await expect(page.locator('[data-agent-skills]')).toContainText('Skills2')
+  await row(page, 'second').locator('[data-kind=always]').click()
+  await expect(row(page, 'second').getByRole('alert')).toContainText('All skills that are always used may have 60,000 characters together.')
+  await expect(row(page, 'second').locator('[data-kind=fits]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(row(page, 'tone').getByRole('alert')).toHaveCount(0)
   expect((await skillOf(page, second)).agents.find(a => a.name === 'Researcher')).toMatchObject({ on: true, use: 'fits' })
   // Switched on with "Always" from before: it is off again, and the reason still stands there.
   await give(page, second, 'Researcher', { on: false, use: 'always' })
-  await expect(toggle(agent, 'second')).toHaveAttribute('aria-checked', 'false')
-  await toggle(agent, 'second').click()
-  await expect(row(agent, 'second').getByRole('alert')).toContainText('60,000 characters together')
-  await expect(toggle(agent, 'second')).toHaveAttribute('aria-checked', 'false')
+  await expect(toggle(page, 'second')).toHaveAttribute('aria-checked', 'false')
+  await toggle(page, 'second').click()
+  await expect(row(page, 'second').getByRole('alert')).toContainText('60,000 characters together')
+  await expect(toggle(page, 'second')).toHaveAttribute('aria-checked', 'false')
   // Without an answer nobody knows, so it can be sent again.
   await onNextPost(page, '**/agents/*', r => r.abort())
-  await toggle(page, 'Product Manager').click()
-  await expect(row(page, 'Product Manager').getByRole('alert')).toContainText('Not saved. The server cannot be reached.')
+  await toggle(page, 'tone').click()
+  await expect(row(page, 'tone').getByRole('alert')).toContainText('Not saved. The server cannot be reached.')
+  await expect(agents).toHaveText('2')
   await button(page, 'Try again').click()
-  await expect(row(page, 'Product Manager').getByRole('alert')).toHaveCount(0)
-  await expect(page.locator('[data-fact=Agents]')).toHaveText('3')
+  await expect(row(page, 'tone').getByRole('alert')).toHaveCount(0)
+  await expect(agents).toHaveText('1')
 })
 
 test('a corpo.json that cannot be read is shown, can be saved like that, and can be repaired', async ({ page, site }) => {
@@ -615,7 +626,7 @@ test('a new agent gets skills with its hire, a copy takes them along, and the Co
   await expect(page.locator('[data-agent-skills]')).toHaveText(/^\s*Skills\s*The Coordinator works without skills\.\s*$/)
   await open(page, tone)
   await expect(row(page, 'Coordinator')).toHaveCount(0)
-  await expect(page.locator('[data-name=Agents] [data-use]')).toHaveCount(5)
+  await expect(page.locator('[data-name=Agents] [data-use]')).toHaveText([/Copywriter.*Always, 1 setting changed/, /Copywriter 2.*Always, 1 setting changed/])
 })
 
 test('writing, importing and giving a skill with the keyboard alone', async ({ page, site }) => {
@@ -641,11 +652,20 @@ test('writing, importing and giving a skill with the keyboard alone', async ({ p
   await tabTo('Save')
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-skill-page]')).toBeVisible()
-  await tabTo('Let the Designer use night-voice')
+  await tabTo('Choose an agent')
+  await page.keyboard.press('Enter')
+  await page.locator('[data-company]').waitFor()
+  await tabTo('Designer')
+  await page.keyboard.press('Enter')
+  await page.locator('[data-others]').waitFor()
+  await tabTo('Add a skill, 1 to choose from')
+  await page.keyboard.press('Enter')
+  // The row opens above the button.
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.getByRole('switch', { name: 'Let the Designer use night-voice' })).toBeFocused()
   await page.keyboard.press('Space')
   await tabTo('Always')
   await page.keyboard.press('Enter')
-  await expect(page.locator('[data-fact=Agents]')).toHaveText('1')
   await expect.poll(async () => (await detail(page, 'Designer')).skills[0]).toMatchObject({ name: 'night-voice', on: true, use: 'always' })
 
   await page.goto('/company/skills/import')
@@ -683,13 +703,13 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     const dir = folder({ 'SKILL.md': main('tone', 'x\n'.repeat(80)), 'b.py': 'x\n'.repeat(80) })
     const { dead, pressed } = await pressAll(page, [
       ['list', '/company/skills', '[data-skill]'], ['company', '/company', '[data-company]'],
-      ['skill', `/company/skills/${id}`, '[data-skill-page]', () => page.locator('[data-name=Agents] [data-settings]').click()],
+      ['skill', `/company/skills/${id}`, '[data-skill-page]'],
       ['broken', `/company/skills/${broken}`, '[data-problem]'],
       ['remove', `/company/skills/${id}`, '[data-skill-page]', async () => { await more(page, 'Remove'); await expect(page.locator('[role=menu]')).toHaveCount(0) }],
       ['form', `/company/skills/${id}?edit=1`, '[data-editor]'], ['new file', '/company/skills/new', '[data-editor]', () => button(page, 'Add a file').click()],
       ['repair', `/company/skills/${broken}?edit=1`, '[data-read]'],
       ['check', '/company/skills/import', '[data-choose]', async () => { await choose(page, dir); await page.locator('[data-import]').waitFor() }],
-      ['profile', `/company/${await agentId(page, 'Designer')}`, '[data-agent-skills]'],
+      ['profile', `/company/${await agentId(page, 'Designer')}`, '[data-agent-skills]', () => row(page, 'tone').locator('[data-settings]').click()],
     ], true)
     expect(dead).toEqual([])
     expect(pressed).toBeGreaterThan(60)
@@ -716,8 +736,6 @@ test('hostile text in every part of a skill stays text, on every page that shows
   await open(page, id)
   await page.locator(`[data-file='${path}']`).click()
   await expect(page.locator('[data-text]')).toContainText('<script>top.location=')
-  await row(page, 'Designer').locator('[data-settings]').click()
-  await expect(page.getByLabel(`${short}, for Designer`)).toHaveValue(`${short}!`)
   await check('skill')
   await button(page, 'Show version 1').click()
   await expect(page.locator('[data-old-version]')).toContainText(path)
@@ -730,6 +748,8 @@ test('hostile text in every part of a skill stays text, on every page that shows
   await button(page, 'Cancel').click()
   await page.goto(`/company/${await agentId(page, 'Designer')}`)
   await expect(page.locator('[data-agent-skills]')).toContainText(short)
+  await row(page, 'tone').locator('[data-settings]').click()
+  await expect(page.getByLabel(`${short}, for tone`)).toHaveValue(`${short}!`)
   await check('profile')
   await page.goto('/company/hire')
   await expect(page.locator('[data-hire-skills]')).toContainText(short)

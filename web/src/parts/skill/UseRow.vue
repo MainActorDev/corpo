@@ -25,7 +25,6 @@ const set = (s: SkillSetting, v: string) => emit('change', { values: { ...props.
   <li :data-use="name" :data-on="use.on || undefined">
     <button v-if="tick" type="button" role="checkbox" :aria-checked="use.on" :aria-label="name" class="flex min-h-10 w-full items-center gap-2.5 px-4 text-left text-[13px] outline-none transition-colors hover:bg-foreground/[0.035] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-md:min-h-11" @click="flip"><Tick :on="use.on" /><span class="max-w-[60%] shrink-0 truncate">{{ name }}</span><span class="truncate text-muted-foreground text-xs">{{ sub }}</span></button>
     <div v-else class="flex min-h-11 items-center gap-3 px-4 py-1.5 text-[13px]">
-      <slot name="mark" />
       <span class="flex-1"><RouterLink v-if="to" :to="to" class="tap flex max-w-full items-center rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"><span class="truncate">{{ name }}</span></RouterLink><span v-if="sub" class="block truncate text-muted-foreground text-xs">{{ sub }}</span></span>
       <Toggle :model-value="use.on" :label="label" @update:model-value="flip" />
     </div>

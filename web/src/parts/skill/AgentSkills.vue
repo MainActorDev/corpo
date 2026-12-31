@@ -25,10 +25,10 @@ const others = computed(() => a.value.skills.filter(s => !seen.has(s.id)))
     <template v-else>
       <ul class="divide-y divide-border/60 border-y">
         <SavedUse v-for="s in [...mine, ...all ? others : []]" :key="s.id" :skill-id="s.id" :agent-id="a.id" :answer="answer" :use="s" :name="s.name" :to="`/company/skills/${s.id}`" :sub="s.description" :settings="s.settings" :label="`Let the ${a.name} use ${s.name}`" />
-        <li v-if="others.length"><button type="button" :aria-expanded="all" class="flex min-h-10 w-full items-center gap-2 px-4 text-left text-[13px] text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-md:min-h-11" data-others @click="all = !all"><ChevronDownIcon :class="['size-3.5', !all && '-rotate-90']" />{{ others.length }} {{ mine.length ? 'more' : 'to choose from' }}</button></li>
+        <li v-if="others.length"><button type="button" :aria-expanded="all" class="flex min-h-10 w-full items-center gap-2 px-4 text-left text-[13px] text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-md:min-h-11" data-others @click="all = !all"><ChevronDownIcon :class="['size-3.5', !all && '-rotate-90']" />Add a skill, {{ others.length }} to choose from</button></li>
       </ul>
       <p v-if="a.always.used" class="px-4 pt-2 text-muted-foreground text-xs" data-always>Always used: <span class="data">{{ grouped(a.always.used) }}</span> of <span class="data">{{ grouped(a.always.max) }}</span> characters</p>
-      <p class="px-4 pt-1 text-muted-foreground text-xs">Changes count for tasks that start after them.</p>
+      <p class="px-4 pt-1 text-muted-foreground text-xs">When it fits: the agent reads the description and opens the skill itself. Always: the whole text is in its instructions. Changes count for tasks that start after them.</p>
     </template>
   </section>
 </template>

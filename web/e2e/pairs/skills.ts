@@ -33,7 +33,6 @@ for (const [size, viewport] of [['1440', LAPTOP], ['390', PHONE]] as const) {
     await open(tone, '[data-skill-page]')
     await all('skill')
     await down(page, '[data-name=Agents]')
-    await page.locator('[data-use="Product Manager"] [data-settings]').click()
     await all('skill-agents')
     await down(page, '[data-name=Versions]')
     await all('skill-versions')

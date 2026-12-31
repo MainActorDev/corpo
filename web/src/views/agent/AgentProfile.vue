@@ -119,6 +119,7 @@ const fact = 'flex min-h-7 items-center gap-3 px-4 text-[13px] max-md:min-h-9'
         </div>
 
         <aside class="divide-y max-@4xl:border-t">
+          <AgentSkills :answer="answer" />
           <ModelPart :agent="a" />
           <section class="pb-2" data-name="Tools">
             <Head title="Tools and plugins" as="h3" />
@@ -127,7 +128,6 @@ const fact = 'flex min-h-7 items-center gap-3 px-4 text-[13px] max-md:min-h-9'
             <p class="mt-2.5 px-4 text-muted-foreground text-xs">It has these {{ a.tools.length }} tools now:</p>
             <ul class="data flex flex-wrap gap-x-4 px-4 pt-1" data-tools><li v-for="t in a.tools" :key="t">{{ t }}</li></ul>
           </section>
-          <AgentSkills :answer="answer" />
           <template v-if="!kept">
             <section class="pb-2" data-name="Limits">
               <Head title="Limits" as="h3" />
