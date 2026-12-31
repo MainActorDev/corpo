@@ -1,6 +1,6 @@
 # Step 1: agents and skills
 
-- Status: **r1, approved by the owner on 2026-12-30** ("yes"), with the package `yaml` for stage 2. Stage 1 is merged. For the skill pages the owner picked design A on 2026-12-31 (`sketches/004-skills/`), with the additions in its README.
+- Status: **r1, approved by the owner on 2026-12-30** ("yes"), with the package `yaml` for stage 2. Stages 1 and 2 are merged. For the skill pages the owner picked design A on 2026-12-31 (`sketches/004-skills/`), with the additions in its README.
 - Source: `plans/roadmap.md` step 1; brainstorm B2, B5, B11, B16, B17; approved screens in `sketches/003-technical/` (Company, agent profile, Hire)
 - Code read at `872afe3`; numbers from the owner's database, read only, on 2026-12-30
 
