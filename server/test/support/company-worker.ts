@@ -7,7 +7,7 @@ export interface CompanyPlan {
   zai?: string
   tavily: string
   /** SIGKILL at the nth event of this type, in a task of this agent. */
-  kill?: { event: string; agent?: string; data?: Record<string, unknown>; nth?: number }
+  kill?: { event: string; agent?: string; data?: Record<string, unknown>; nth?: number; /** Before the change is saved, and not right after it. */ inside?: true }
   /** What the owner does at the start. The request id makes sure that it happens once. */
   post?: { project: string; text: string }
   answer?: string
@@ -26,11 +26,18 @@ const c = await openCompany({
 let left = plan.kill?.nth ?? 1
 c.engine.subscribe(e => {
   const k = plan.kill
-  if (!k || e.type !== k.event) return
+  if (!k || k.inside || e.type !== k.event) return
   if (k.agent && c.store.get<{ n: string }>('select a.builtin n from task t join agent a on a.id=t.agent_id where t.id=?', e.taskId)?.n !== k.agent) return
   if (Object.entries(k.data ?? {}).some(([key, v]) => e.data[key] !== v)) return
   if (--left === 0) process.kill(process.pid, 'SIGKILL')
 })
+if (plan.kill?.inside) {
+  const { event } = c.store
+  c.store.event = (type, ...rest) => {
+    if (type === plan.kill!.event) process.kill(process.pid, 'SIGKILL')
+    event.call(c.store, type, ...rest)
+  }
+}
 if (plan.post) c.engine.owner(null).postToProject('request-post', plan.post.project, plan.post.text)
 if (plan.answer) for (const q of c.engine.openQuestions()) c.engine.answerQuestion(q.id, plan.answer)
 if (plan.pick) for (const q of c.engine.openQuestions()) if (q.kind === 'decision') c.engine.owner(null).decide(`request-pick-${q.id}`, q.id, plan.pick, '')

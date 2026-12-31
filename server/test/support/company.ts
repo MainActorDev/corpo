@@ -26,7 +26,7 @@ export async function openCompany({ zai, brain = { provider: ZAI, key: ZAI_KEY, 
   const site = await openSite({
     ...rest, searxng: start.address,
     engine: {
-      modelFor: (agentId, routing) => models.forAgent(agentId, routing),
+      modelFor: (...asked) => models.forAgent(...asked),
       plugins: [webPlugin({
         searches: { searxng: searxngSearch({ address: () => openSearchChoice(opened.store, start).address() }), tavily: tavilySearch(() => keys.use('tavily'), tavily?.url ?? 'http://127.0.0.1:9/none') },
         ...(web ? { fetchPage: (url, o) => web.open(url, o) } : {}) })],

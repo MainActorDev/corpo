@@ -1,7 +1,8 @@
 // The company: who works here, what each one is, and what it did today and this week.
-import type { AgentAnswer, AgentLine, AgentsAnswer, AgentVersionAnswer, RunState, TaskState } from '../api-types.ts'
+import type { AgentAnswer, AgentLine, AgentsAnswer, AgentVersionAnswer, BackupInfo, RunState, TaskState } from '../api-types.ts'
 import { copywriter, originalOf } from '../agents/first.ts'
 import { differences, fieldsOf, hasWorked, mustAgent, mustVersion, versionsOf, type AgentRow } from '../engine/agents.ts'
+import { modelName } from '../engine/backup.ts'
 import type { Engine } from '../engine/engine.ts'
 import { dayOf, getLimits, startOfDay, used } from '../engine/limits.ts'
 import { guideFor } from '../engine/runner.ts'
@@ -48,6 +49,11 @@ export function agentPages(engine: Engine, models: Models) {
   function modelOf(a: AgentRow): AgentLine['model'] {
     const name = store.get<{ name: string }>('select name from model where id=?', a.model_id ?? models.defaultId())?.name
     return name === undefined ? null : { name, own: a.model_id !== null }
+  }
+
+  function backupOf(id: string): BackupInfo & { backupName: string | null } {
+    const backup = models.backupOf(id)
+    return { ...backup, backupName: backup.backupNow === null ? null : modelName(store, backup.backupNow) }
   }
 
   /** The newest open task, but one that works comes first. */
@@ -98,7 +104,7 @@ export function agentPages(engine: Engine, models: Models) {
       const people = new Map(store.all<{ id: string; name: string }>('select id, name from person').map(p => [p.id, p.name]))
       return {
         agent: {
-          ...lineOf(a, thisWeek()), prompt, maxOutputTokens, limits, added: guideFor(a.builtin),
+          ...lineOf(a, thisWeek()), prompt, maxOutputTokens, limits, added: guideFor(a.builtin), ...backupOf(id),
           limitsForAll: { ms: runMs, tokens: runTokens, micros: runMicros },
           can: { pause: a.builtin !== 'coordinator', remove: a.builtin === null && !hasWorked(store, id), copy: !isSpecial(a), restoreOriginal: original !== undefined, plugins: !isSpecial(a), skills: a.builtin !== 'coordinator' },
           isOriginal: original !== undefined && original.prompt === prompt && original.maxOutputTokens === maxOutputTokens,

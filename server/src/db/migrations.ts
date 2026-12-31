@@ -412,4 +412,22 @@ export const MIGRATIONS: readonly string[] = [
   ) strict;
   create index task_skill_version on task_skill(skill_version_id);
   `,
+  `
+  -- backup: empty means the one for everyone, which is the setting "default_backup". Else "none" or the id of a model.
+  alter table agent add column backup text;
+  -- rest: this model failed, so new tasks with a backup do not call it for a while. JSON with until, reason and text.
+  alter table model add column rest text;
+
+  -- One row for each time a task went on with its backup. The names stay when a model is removed. who: the provider of the
+  -- first model. text: what the owner is told about it, in our own words. rested: the first model was not called, because it
+  -- rests. after_seq and after_spend: the last message and the last call before the switch.
+  create table model_switch(
+    id integer primary key, task_id text not null references task(id), from_id text not null, to_id text not null,
+    from_name text not null, to_name text not null, who text not null, reason text not null, text text not null, rested integer not null,
+    after_seq integer not null, after_spend integer not null, at integer not null,
+    ended_at integer, ended_seq integer, ended_by text check(ended_by in ('again','changed','end'))
+  ) strict;
+  create unique index model_switch_one_open on model_switch(task_id) where ended_at is null;
+  create index model_switch_task on model_switch(task_id);
+  `,
 ]

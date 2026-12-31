@@ -386,18 +386,59 @@ describe('a page that follows live updates', () => {
     const researcher = c.researcher
     for (const [url, body] of [
       [`/api/models/${c.first().model}/test`, {}], [`/api/providers/${c.first().provider}`, { provider: ZAI, key: 'another-key-1' }],
-      ['/api/models', { providerId: c.first().provider, model: { ...PLAIN, price: null } }], ['/api/models/choose', { agentId: researcher, modelId: 'the second' }], ['/api/keys/tavily/remove', {}], ['/api/limits', { limits: { atOnce: 2, timeZone: 'Asia/Jakarta' } }],
+      ['/api/models', { providerId: c.first().provider, model: { ...PLAIN, price: null } }], ['/api/models/choose', { agentId: researcher, modelId: 'the second' }], ['/api/models/choose-backup', { agentId: null, backup: 'the second' }], ['/api/keys/tavily/remove', {}], ['/api/limits', { limits: { atOnce: 2, timeZone: 'Asia/Jakarta' } }],
       ['/api/plugins/web-search/access', { agentId: researcher, allowed: false }],
       ['/api/plugins/web-search/service', { service: 'searxng', address: 'http://127.0.0.1:9' }], ['/api/plugins/web-search/service/test', {}],
       ['/api/agents', { name: 'Copywriter', about: 'Writes.', prompt: 'Write.', department: 'Marketing', modelId: null, plugins: ['web-search'], limits: { ms: null, tokens: null, micros: null } }],
       [`/api/agents/${researcher}`, { basedOn: 1, name: 'Analyst', about: 'Finds.', prompt: 'Find.', department: '', maxOutputTokens: 5000, limits: { ms: 60_000, tokens: null, micros: null } }],
       [`/api/agents/${researcher}/restore`, { basedOn: 2, version: 1 }], [`/api/agents/${researcher}/pause`, { paused: true }],
     ] as const) {
-      const second = 'modelId' in body ? { modelId: c.models.models()[1]!.id } : {}
+      const second = 'modelId' in body ? { modelId: c.models.models()[1]!.id } : 'backup' in body ? { backup: c.models.models()[1]!.id } : {}
       expect((await b.post(url, { requestId: `request-${url.replace(/\W/g, '-')}`, ...body, ...second })).statusCode).toBe(200)
       await compare(url)
     }
     page.stop()
     expect(page.cuts).toBeGreaterThan(4)
+  })
+
+  it('does the same for a task that goes on with its backup, comes back and switches again', async () => {
+    let fails = true
+    const zai = await fakeZai(() => fails ? { status: 402 } : call('write_file', { path: 'a.md', content: 'x' }))
+    const reserve = await fakeZai(() => fails ? { status: 401 } : call('ask_owner', { question: 'Sure?' }))
+    const port = await freePort()
+    const c = await openCompany({ zai, origin: `http://127.0.0.1:${port}` })
+    open.add(c)
+    await c.app.listen({ host: '127.0.0.1', port })
+    const b = await c.owner()
+    const { modelId } = c.store.write(() => c.models.addProvider({ ...ZAI, name: 'Reserve', address: reserve.baseUrl }, 'reserve-key-1', PLAIN))
+    c.store.write(() => c.models.chooseBackup(null, modelId!))
+    const t = c.give(c.manager, 'Write', 'x')
+    const page = new Page(port, b)
+    const urls = [`/api/projects/${t.projectId}`, `/api/threads/${t.threadId}`, '/api/questions', '/api/models', '/api/agents', `/api/agents/${c.manager}`, '/api/spend']
+    for (const url of urls) await page.load(url)
+    page.connect()
+    const compare = async (when: string) => {
+      await page.reaches(c.store.lastEventId())
+      for (const url of urls) {
+        const plain = ({ asOf: _asOf, day: _day, ...rest }: Record<string, unknown>) => JSON.parse(JSON.stringify(rest, (k, v: unknown) => k === 'keyUsedAt' ? null : v)) as unknown
+        expect(plain(page.answers.get(url) as never), `${when}: ${url}`).toEqual(plain((await b.get(url)).json()))
+      }
+    }
+    c.engine.start()
+    await until('both have failed', () => c.engine.openQuestions().length === 1)
+    await compare('both have failed')
+    expect((page.answers.get('/api/models') as unknown as { models: { rest: unknown }[] }).models[0]!.rest).not.toBeNull()
+    fails = false
+    c.engine.setLimits({ runMicros: 50_000_000 })
+    c.engine.answerQuestion(c.engine.openQuestions()[0]!.id, 'more')
+    await until('the first one works again', () => c.store.get('select 1 from file_version') !== undefined)
+    c.store.write(() => c.models.removeKey(c.first().provider))
+    await until('the backup asks', () => c.engine.openQuestions().length === 1)
+    await compare('the backup asks')
+    expect(page.answers.get(`/api/threads/${t.threadId}`)).toMatchObject({ task: { backup: { model: 'Plain 1', first: 'GLM-5.4', reason: 'no_key' } } })
+    c.store.write(() => c.models.chooseBackup(c.manager, 'none'))
+    await compare('there is no backup any more')
+    expect(page.answers.get(`/api/threads/${t.threadId}`)).toMatchObject({ task: { backup: null } })
+    page.stop()
   })
 })

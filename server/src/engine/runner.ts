@@ -5,9 +5,10 @@ import type { ModelAnswer, ModelInUse } from '../models/connect.ts'
 import { isUnbilled, ModelRefusal, NotReached } from '../models/refusal.ts'
 import { mayUse } from '../plugins/access.ts'
 import type { Plugin } from '../plugins/plugin.ts'
+import { endRest, likelyTokens, modelName, openSwitch, pairOf, restOf, revOf, startRest, startSwitch, type Pair, type SwitchRow } from './backup.ts'
 import { COORDINATOR_GUIDE, coordinatorTools, isLost, isRouting } from './coordinator.ts'
 import { DESIGNER_GUIDE, designerTools, isDesigner } from './designer.ts'
-import { finishWord, problemOfFailure, problemOfFinish, type Problem } from './failures.ts'
+import { bothFailed, finishWord, notFit, problemOfFailure, problemOfFinish, type Problem } from './failures.ts'
 import { CUT_ANSWER, deliverPosts, prepareHistory, readHistory, saveStep, type NoStart } from './history.ts'
 import { getLimits, inputBound, keepOpenCalls, release, remainingMs, reserve, settle, type LimitName } from './limits.ts'
 import { hasPictures, isBlind, setBlind, withBytes, withNewestPictures } from './looks.ts'
@@ -23,9 +24,10 @@ export interface RunnerOptions {
   bootId: string
   /**
    * The model that this agent thinks with now, or why there is none. Asked before every call, so a change counts at once.
+   * `modelId` is given for the backup of the agent.
    * Its own repeats must be off: every repeat needs its own reservation.
    */
-  modelFor(agentId: string, routing: boolean): ModelAnswer
+  modelFor(agentId: string, routing: boolean, modelId?: string): ModelAnswer
   plugins: readonly Plugin[]
   /** The waits before the second and the third try of a failed model call. */
   retryDelaysMs: readonly number[]
@@ -56,6 +58,13 @@ const LIMIT_TEXT: Record<LimitName, string> = {
   tokens: 'The next step could pass the token limit of this task, so it was not started.',
   money: 'The next step could cost more than this task may spend, so it was not started.',
   day: 'The next step could cost more than may be spent today, so it was not started.',
+}
+
+const OF_SERVICE: ReadonlySet<Problem['reason']> = new Set<Problem['reason']>(['provider', 'no_model', 'key', 'credit', 'busy'])
+/** While a task works with its backup, a question about a service names both models. */
+function withFirst(store: Store, taskId: string, problem: Problem): Problem {
+  const on = openSwitch(store, taskId)
+  return on && OF_SERVICE.has(problem.reason) ? bothFailed({ name: on.from_name, reason: on.reason, text: on.text }, { name: on.to_name, text: problem.text }) : problem
 }
 
 /** The largest answer length that Steward passes on. It drops a higher number, and the answer would have no end. */
@@ -169,7 +178,10 @@ export class Runner {
       store.write(() => {
         if (!isOwn(store, claim)) return
         if (this.#state === 'closing') putBack(store, claim.runId, 'clean')
-        else if (problem) askAboutProblem(store, claim.runId, problem.reason, problem.text, problem.detail)
+        else if (problem) {
+          const { reason, text, detail } = withFirst(store, claim.taskId, problem)
+          askAboutProblem(store, claim.runId, reason, text, detail)
+        }
       })
     } catch (e) { this.halt(e) }
   }
@@ -183,9 +195,7 @@ export class Runner {
       'select v.prompt, v.max_output_tokens from task t join agent_version v on v.id=t.agent_version_id where t.id=?', task.id)!
     const longest = agent.max_output_tokens
     const routing = isRouting(store, task.id)
-    const service = () => this.#o.modelFor(task.agent_id, routing)
-    const first = service()
-    if ('none' in first) return { reason: 'no_model', text: first.none }
+    const service = (modelId = openSwitch(store, task.id)?.to_id) => this.#o.modelFor(task.agent_id, routing, modelId)
     if (!longest || longest > MAX_OUTPUT_TOKENS) return { reason: 'config', text: 'This agent has no usable maximum answer length, so its model was not called.' }
 
     let problem: Problem | undefined
@@ -242,8 +252,50 @@ export class Runner {
     }
     refreshTools()
 
+    const canRead = (model: ModelInUse, messages: ProviderMessage[], toolDefs: ProviderTool[]): boolean =>
+      likelyTokens(store, task.id, withNewestPictures(messages, sees(model)), toolDefs) + model.hiddenTokens <= model.contextTokens - Math.min(longest, model.maxOutputTokens)
+
+    /**
+     * After the last try of a call, or instead of a call when the key is gone. Nothing: there is a model for the next call.
+     * Else it is what the owner is asked. `close` ends the failed call in the same transaction.
+     */
+    const goOn = (why: Problem, call: { on: SwitchRow | undefined; pair: Pair; rev?: string }, messages: ProviderMessage[], toolDefs: ProviderTool[], close = () => {}): Problem | undefined => {
+      const { first, backup } = pairOf(store, task.agent_id)
+      const isFirst = (call.on?.to_id ?? call.pair.first) === first
+      // With an open switch it was the backup that failed.
+      const switchFor = openSwitch(store, task.id) ? undefined : why.switchFor
+      const to = switchFor && isFirst && backup ? service(backup) : undefined
+      return store.write(() => {
+        close()
+        // The owner chose other models during the call, so this failure says nothing about the ones that count now.
+        if (switchFor && !isFirst && (call.pair.backup || backup)) return undefined
+        if (!to || !switchFor || !first || !backup) return why
+        // Without a key nothing is called, so there is nothing to rest. And a key that is new by now has not failed.
+        if (switchFor !== 'no_key' && call.rev === revOf(store, first)) startRest(store, first, switchFor, why.text)
+        const no = 'none' in to ? to.none : canRead(to, messages, toolDefs) ? undefined : notFit()
+        if (no) return bothFailed({ name: modelName(store, first), reason: switchFor, text: why.text }, { name: modelName(store, backup), text: no })
+        mustOwn(store, claim)
+        startSwitch(store, task.id, { from: first, to: backup, reason: switchFor, text: why.text, rested: false })
+        return undefined
+      })
+    }
+
+    /** A task that has not called any model yet does not start with one that rests, when its backup can do the work. */
+    const passOverRest = ({ first, backup }: Pair, messages: ProviderMessage[], toolDefs: ProviderTool[]): void => {
+      if (!first || !backup || openSwitch(store, task.id) || store.get('select 1 from spend where task_id=?', task.id)) return
+      const rest = restOf(store, first)
+      if (!rest || restOf(store, backup)) return
+      const to = service(backup)
+      if ('none' in to || !canRead(to, messages, toolDefs)) return
+      store.write(() => {
+        mustOwn(store, claim)
+        startSwitch(store, task.id, { from: first, to: backup, reason: rest.reason, text: rest.text, rested: true })
+      })
+    }
+
     const provider: Provider = {
-      model: first.model,
+      // Each call says itself which model it goes to.
+      model: '',
       complete: async (messages, _tools, opts) => {
         if (routing && isLost(store, task.id)) {
           problem = { reason: 'routing', text: NO_START.routing }
@@ -256,10 +308,16 @@ export class Runner {
           // Lets a stop, a timer or another run in, also when a model service answers without any waiting.
           await new Promise(resolve => setImmediate(resolve))
           opts.signal?.throwIfAborted()
-          const model = guard(service)
+          const pair = guard(() => pairOf(store, task.agent_id))
+          guard(() => passOverRest(pair, messages, toolDefs))
+          const on = guard(() => openSwitch(store, task.id))
+          const model = guard(() => service())
           if ('none' in model) {
-            problem = { reason: 'no_model', text: model.none }
-            throw new Error('no model')
+            problem = guard(() => goOn({ reason: 'no_model', text: model.none, ...(model.noKey ? { switchFor: 'no_key' } : {}) }, { on, pair }, messages, toolDefs))
+            if (problem) throw new Error('no model')
+            attempt = -1
+            withoutPictures = false
+            continue
           }
           const { price, who } = model
           const maxOutput = Math.min(longest, model.maxOutputTokens)
@@ -282,7 +340,7 @@ export class Runner {
             const { retryable, status } = e as { retryable?: unknown; status?: unknown }
             const aboutRequest = e instanceof ModelRefusal && e.kind === 'request' && !e.about.model && [400, 415, 422].includes(e.status ?? 0)
             const maybePictures = aboutRequest && hasPictures(shown) && model.images === null
-            guard(() => store.write(() => {
+            const close = () => {
               if (e instanceof NotReached) release(store, claim, reservation.spendId, 0)
               else if (isUnbilled(status)) release(store, claim, reservation.spendId, status as number)
               else keepOpenCalls(store, claim.runId)
@@ -292,25 +350,30 @@ export class Runner {
                 this.#setSees(model, null)
                 setBlind(store, task.id, false)
               }
-            }))
+            }
+            const delay = this.#o.retryDelaysMs[attempt]
+            if (!opts.signal?.aborted && !maybePictures && (retryable !== true || delay === undefined)) {
+              problem = guard(() => goOn(problemOfFailure(e, attempt + 1, who), { on, pair, rev: model.rev }, messages, toolDefs, close))
+              if (problem) throw e
+              attempt = -1
+              withoutPictures = false
+              continue
+            }
+            guard(() => store.write(close))
             if (opts.signal?.aborted) throw e
             if (maybePictures) {
               withoutPictures = true
               attempt--
               continue
             }
-            const delay = this.#o.retryDelaysMs[attempt]
-            if (retryable !== true || delay === undefined) {
-              problem = problemOfFailure(e, attempt + 1, who)
-              throw e
-            }
-            await wait(Math.max(delay, e instanceof ModelRefusal ? e.retryAfterMs : 0), opts.signal)
+            await wait(Math.max(delay ?? 0, e instanceof ModelRefusal ? e.retryAfterMs : 0), opts.signal)
             continue
           }
           // The answer and its cost are saved together, before anything acts on the answer.
           const answer = guard(() => store.write(() => {
             mustOwn(store, claim)
             settle(store, claim, reservation.spendId, res.usage, price)
+            if (model.id) endRest(store, model.id)
             store.run('update spend set finish=? where id=?', finishWord(res.finishReason), reservation.spendId)
             problem = problemOfFinish(res.finishReason, who)
             if (problem) return res

@@ -9,9 +9,9 @@ import { connect } from '../src/models/connect.ts'
 import { webPlugin } from '../src/plugins/web/plugin.ts'
 import { serve } from '../src/server.ts'
 import { demoCamera } from './camera.ts'
-import { saveDemoModel, stayHere } from './model.ts'
+import { saveDemoBackup, stayHere } from './model.ts'
 import { demoPaths } from './paths.ts'
-import { DEMO_MODEL, demoProvider } from './provider.ts'
+import { DEMO_MODEL, demoProvider, failsFor } from './provider.ts'
 import { seedSkills } from './skills.ts'
 import { BRIEF_TASK, COMPARISON_TASK, DESIGN_TASK, PROJECT } from './texts.ts'
 import { demoWeb } from './web.ts'
@@ -43,17 +43,20 @@ const pace = Number(process.env.CORPO_DEMO_PACE || 1)
 /** Only for tests: while this file is there, no agent goes past the number of steps in it. */
 const holdFile = process.env.CORPO_DEMO_HOLD
 const model = demoProvider(pace, done => !!holdFile && existsSync(holdFile) && done >= Number(readFileSync(holdFile, 'utf8')))
+/** Only for tests: while this file is there, every call of the first model fails with the reason in it, such as "credit". */
+const failFile = process.env.CORPO_DEMO_FAIL
+const first = failsFor(model, () => failFile && existsSync(failFile) ? readFileSync(failFile, 'utf8').trim() : undefined)
 const { dataDir } = demoPaths()
 const keyFile = join(dataDir, 'master.key')
 stayHere()
 await serve({
   config: { ...readConfig(process.env), dataDir, keyFile },
   // Whatever is chosen on the page, the script plays it.
-  connect: (p, m, key, effort) => ({ ...connect(p, m, key, effort), provider: model }),
+  connect: (p, m, key, effort) => ({ ...connect(p, m, key, effort), provider: m.model === DEMO_MODEL ? first : model }),
   plugins: [webPlugin(demoWeb)],
   camera: demoCamera(pace),
   prepare: (engine, models) => {
     seed(engine)
-    saveDemoModel(engine, models)
+    saveDemoBackup(engine, models)
   },
 })

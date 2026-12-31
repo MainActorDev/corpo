@@ -688,13 +688,13 @@ describe('a database from before', () => {
     for (const [table, rows] of before) {
       // The way from the first layout adds the chat of each project.
       expect(after.get(table)!.length, table).toBe(rows.length + (name !== 'layout 9' && table === 'thread' ? 1 : 0))
-      if (name === 'layout 9') expect(after.get(table), table).toEqual(rows)
+      if (name === 'layout 9') expect(after.get(table), table).toMatchObject(rows)
     }
     for (const table of ['skill', 'skill_version', 'skill_file', 'agent_skill', 'task_skill']) expect(after.get(table)).toEqual([])
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([10, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([11, [], 'ok'])
       db.close()
       return dump(path)
     }

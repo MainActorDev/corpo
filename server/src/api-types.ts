@@ -36,6 +36,12 @@ export interface Amounts { ms: number; tokens: number; costMicros: number }
  */
 export type Measured = 'all' | 'some' | 'none'
 
+/**
+ * Why a task goes on with its backup model. credit: no credit. key: the key was not accepted. no_key: it was removed.
+ * missing: the address or the model is not known. busy: too many requests. failing: errors, or no whole answer.
+ */
+export type SwitchReason = 'credit' | 'key' | 'no_key' | 'missing' | 'busy' | 'failing' | 'unreachable'
+
 export interface TaskInfo {
   id: string
   threadId: string
@@ -51,6 +57,8 @@ export interface TaskInfo {
   runningSince: number | null
   /** The Designer waits for pictures of its pages. The state is "waiting" then, and no time is counted. */
   waitsForCamera: boolean
+  /** Set while it works with its backup, by the names of both models. It stays there until it ends, or until the owner chooses "Try again" on a question about a model. */
+  backup: { model: string; first: string; reason: SwitchReason; since: number } | null
   /** The request and the decision that started it, see RequestInfo. Null for work that was given without the coordinator. */
   requestId: string | null
   decisionId: string | null
@@ -80,9 +88,16 @@ export interface StepLine {
   endedAt: number | null
   /** For kind "model". */
   usage: { tokens: number; tokensIn: number | null; tokensCached: number | null; tokensOut: number | null; costMicros: number; measured: Measured; /** The real numbers are not known, so these are the highest possible ones. */ reserved: boolean } | null
+  /** For kind "model": the name of the one that was called. */
+  model: string | null
 }
 
 export interface Step extends StepLine {
+  /**
+   * Of a "notice" that the backup goes on, or with `back` that the first model is asked again. `rested`: the first model was
+   * not called, because it had failed in another task shortly before. `target` says it in fixed words.
+   */
+  backup: { first: string; backup: string; reason: SwitchReason; rested: boolean; back: boolean } | null
   /** Of a look at the pages, in the order in which the Designer got them. Empty for every other step. */
   pictures: PictureInfo[]
   /**
@@ -118,6 +133,7 @@ export interface QuestionInfo {
    * agent, time, tokens, money, day, no_progress, no_hand_in, provider, config, no_model or internal;
    * key and credit (these two and no_model are solved under Settings, AI models), busy, too_long, sensitive, context;
    * repeats (the Designer saved one page again and again);
+   * When neither the first model nor its backup could go on, it is the reason of the first one, and the text names both.
    * routing: the coordinator could not decide, the choices are the agents;
    * decisions: the limit of decisions in one request is reached, the choices are more, finish and stop;
    * camera: the page camera does not run or failed, the choices are more, without and stop; decision: see `decision`.
@@ -376,7 +392,9 @@ export interface AgentsAnswer extends Read {
   template: { name: string; about: string; prompt: string }
 }
 
-export interface AgentDetail extends AgentLine, AgentFields {
+export interface AgentDetail extends AgentLine, AgentFields, BackupInfo {
+  /** The name of `backupNow`. */
+  backupName: string | null
   /** The rules that Corpo adds after the instructions. Nobody can change them. */
   added: string
   limitsForAll: { ms: number; tokens: number; micros: number }
@@ -398,8 +416,8 @@ export interface AgentDetail extends AgentLine, AgentFields {
 export interface AgentAnswer extends Read { agent: AgentDetail }
 export interface AgentVersionAnswer extends Read { version: AgentFields & { nr: number; createdAt: number } }
 
-/** `maxOutputTokens` is 32,000 when it is left out. `plugins` are ids. `skills` are those that are on from its first task. Error in_use: the name is taken. */
-export interface NewAgentRequest extends Omit<AgentFields, 'maxOutputTokens'> { requestId: string; maxOutputTokens?: number; modelId: string | null; plugins: string[]; skills?: { skillId: string; use: SkillUse; values: Record<string, string> }[] }
+/** `maxOutputTokens` is 32,000 when it is left out. `backup` is "same", "none" or the id of a model, and "same" when it is left out. `plugins` are ids. `skills` are those that are on from its first task. Error in_use: the name is taken. */
+export interface NewAgentRequest extends Omit<AgentFields, 'maxOutputTokens'> { requestId: string; maxOutputTokens?: number; modelId: string | null; backup?: string; plugins: string[]; skills?: { skillId: string; use: SkillUse; values: Record<string, string> }[] }
 export interface NewAgentAnswer extends Read { agentId: string }
 /** All fields. `basedOn` is the version that the page showed. Error changed: there is a newer one. Counts for tasks that start after it. */
 export interface ChangeAgentRequest extends AgentFields { requestId: string; basedOn: number; maxOutputTokens: number }
@@ -629,10 +647,17 @@ export interface ModelInfo {
   found: { answerLimit: 'max_tokens' | 'max_completion_tokens'; usageAsked: boolean; reportsUsage: boolean } | null
   /** `status` is the number that the service answered with, when it refused. */
   lastTest: { at: number; result: ModelTestResult; status: number | null } | null
+  /** It failed, so new tasks that have a backup start with that one until then. No live event comes when the time is over. */
+  rest: { until: number; reason: SwitchReason } | null
 }
+/**
+ * `backup` is the choice: "same" as everyone, "none" or the id of a model. `backupNow` is the model that it leads to. When
+ * there is none, `noBackup` says why: "none" was chosen, or it would be the "first" model itself.
+ */
+export interface BackupInfo { backup: string; backupNow: string | null; noBackup: 'none' | 'first' | null }
 /** Who thinks with what. `choice` is null for the default model. The coordinator is the first one. */
-export interface ModelUse { agent: { id: string; name: string }; choice: string | null }
-export interface ModelsAnswer extends Read { providers: ProviderInfo[]; models: ModelInfo[]; defaultModel: string | null; uses: ModelUse[] }
+export interface ModelUse extends BackupInfo { agent: { id: string; name: string }; choice: string | null }
+export interface ModelsAnswer extends Read { providers: ProviderInfo[]; models: ModelInfo[]; defaultModel: string | null; /** The backup for everyone. Null: none. */ defaultBackup: string | null; uses: ModelUse[] }
 
 export interface ProviderFields { name: string; format: ProviderFormat; address: string; keyHeader: KeyHeader }
 export interface ModelFields {
@@ -651,6 +676,11 @@ export interface NewModelAnswer extends Read { modelId: string }
 export interface ChangeModelRequest { requestId: string; model: ModelFields }
 /** `agentId` null is the default for all. `modelId` null gives an agent the default again. Counts from the next model call. */
 export interface ChooseModelRequest { requestId: string; agentId: string | null; modelId: string | null }
+/**
+ * `agentId` null is the backup for everyone, a model or "none". For an agent it can also be "same". Counts from the next model
+ * call. Error bad_input: it is the first model of this agent, or it cannot be an agent.
+ */
+export interface ChooseBackupRequest { requestId: string; agentId: string | null; backup: string }
 export interface SavedAnswer extends Read { saved: true }
 export interface RemovedAnswer extends Read { removed: true }
 export interface TestModelAnswer extends Read { result: ModelTestResult; status: number | null }

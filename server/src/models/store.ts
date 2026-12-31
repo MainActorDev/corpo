@@ -1,14 +1,14 @@
 // The AI providers and models that the owner entered, and who thinks with which one. Nothing here ever gives a key to a browser or a log.
-import type { ModelFields, ModelInfo, ModelTestResult, ModelUse, ProviderFields, ProviderFormat, ProviderInfo, PictureTest } from '../api-types.ts'
+import type { BackupInfo, ModelFields, ModelInfo, ModelTestResult, ModelUse, ProviderFields, ProviderFormat, ProviderInfo, PictureTest } from '../api-types.ts'
 import { serviceAddress } from '../address.ts'
 import { newId, type Store } from '../db/store.ts'
+import { DEFAULT_BACKUP, DEFAULT_MODEL, endOldSwitches, endRestOfAccount, pairOf, restOf, savedModel } from '../engine/backup.ts'
 import { OwnerError } from '../engine/errors.ts'
 import type { Vault } from '../secrets.ts'
 import { connect, effortFor, type ConnectOptions, type ModelAnswer, type ModelInUse, type ModelRow, type ProviderRow } from './connect.ts'
 import { PROTECTED } from './http.ts'
 import { probe } from './probe.ts'
 
-const DEFAULT = 'default_model'
 /** Under this name the key of z.ai was saved before there were providers. */
 const OLD_KEY = 'zai'
 const MAX_EXTRA = 4000
@@ -57,14 +57,9 @@ export interface ModelsOptions extends Pick<ConnectOptions, 'timeoutMs'> {
   connect?: typeof connect
 }
 
-const defaultModel = (store: Store): string | null => {
-  const saved = store.get<{ value: string }>('select value from setting where key=?', DEFAULT)
-  return saved ? JSON.parse(saved.value) as string : null
-}
-
 /** The default model with its provider and key, for the trial, which works outside this database. */
 export function chosenModel(store: Store, vault: Vault): { p: ProviderRow; m: ModelRow; key: string | null } | undefined {
-  const m = store.get<ModelRow>('select * from model where id=?', defaultModel(store))
+  const m = store.get<ModelRow>('select * from model where id=?', savedModel(store, DEFAULT_MODEL))
   const p = m && store.get<ProviderRow>('select * from provider where id=?', m.provider_id)
   if (!p || p.key_removed) return undefined
   return { p, m, key: p.sealed === null ? null : vault.open(purposeOfProvider(p), p.sealed).toString('utf8') }
@@ -82,8 +77,8 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
   const keyOf = (p: ProviderRow): string | null => p.sealed === null ? null : vault.open(purposeOfProvider(p), p.sealed).toString('utf8')
   const changed = (type: string, data: Record<string, string> = {}) => store.event(type, {}, data)
 
-  const defaultId = () => defaultModel(store)
-  const setDefault = (id: string) => store.run('insert into setting(key,value) values(?,?) on conflict(key) do update set value=excluded.value', DEFAULT, JSON.stringify(id))
+  const defaultId = () => savedModel(store, DEFAULT_MODEL)
+  const setDefault = (id: string | null, key = DEFAULT_MODEL) => store.run('insert into setting(key,value) values(?,?) on conflict(key) do update set value=excluded.value', key, JSON.stringify(id))
 
   // The key from before is sealed under its old name. It moves in one step, so a crash loses nothing.
   const old = store.get<{ sealed: string }>('select sealed from secret where name=?', OLD_KEY)
@@ -97,9 +92,12 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
 
   /** Who would think with something else, or with nothing, if these models were gone. */
   function usersOf(ids: readonly string[]): string[] {
-    const own = store.all<{ name: string; model_id: string }>('select name, model_id from agent where model_id is not null order by created_at, rowid').filter(a => ids.includes(a.model_id)).map(a => a.name)
-    const main = defaultId()
-    return [...(main && ids.includes(main) ? ['the default for all agents'] : []), ...own]
+    const agents = store.all<{ name: string; model_id: string | null; backup: string | null }>('select name, model_id, backup from agent order by created_at, rowid')
+    const has = (id: string | null) => id !== null && ids.includes(id)
+    return [
+      ...(has(defaultId()) ? ['the default for all agents'] : []), ...agents.filter(a => has(a.model_id)).map(a => a.name),
+      ...(has(savedModel(store, DEFAULT_BACKUP)) ? ['the default backup'] : []), ...agents.filter(a => has(a.backup)).map(a => `the backup of ${a.name}`),
+    ]
   }
   function mustBeUnused(ids: readonly string[], what: string): void {
     const users = usersOf(ids)
@@ -109,7 +107,7 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
   /** Nothing that was found out or counted at the old place holds at the new one. */
   const forget = (modelIds: readonly string[], ways: boolean): void => {
     for (const id of modelIds) {
-      store.run('update model set tested_at=null, test_result=null, test_status=null, rev=rev+1 where id=?', id)
+      store.run('update model set tested_at=null, test_result=null, test_status=null, rest=null, rev=rev+1 where id=?', id)
       if (!ways) continue
       store.run(`update model set answer_limit='max_tokens', usage_asked=1, thinking_field=1, reports_usage=null, images=null, images_test=null where id=?`, id)
       store.run('update spend set start_hash=null where model_id=?', id)
@@ -131,18 +129,39 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
     return id
   }
 
+  const restInfo = (id: string): ModelInfo['rest'] => {
+    const rest = restOf(store, id)
+    return rest ? { until: rest.until, reason: rest.reason } : null
+  }
+  const backupOf = (agentId: string): BackupInfo => {
+    const { choice, backup, why } = pairOf(store, agentId)
+    return { backup: choice, backupNow: backup, noBackup: why }
+  }
+  /** One that an agent can work with. */
+  const mustFit = (id: string): ModelRow => {
+    const m = mustModel(id)
+    const unfit = UNFIT[m.test_result as ModelTestResult]
+    if (unfit) throw bad(`The model ${m.name} ${unfit}.`)
+    return m
+  }
+  const mustAgent = (id: string) => {
+    const agent = store.get<{ name: string }>('select name from agent where id=?', id)
+    if (!agent) throw missing('agent')
+    return agent
+  }
+
   return {
     // For the runner
 
-    /** The model of this agent now, or why there is none. */
-    forAgent(agentId: string, routing: boolean): ModelAnswer {
-      const chosen = store.get<{ model_id: string | null }>('select model_id from agent where id=?', agentId)?.model_id ?? defaultId()
+    /** The model of this agent now, or why there is none. With `modelId` it is that one. */
+    forAgent(agentId: string, routing: boolean, modelId?: string): ModelAnswer {
+      const chosen = modelId ?? store.get<{ model_id: string | null }>('select model_id from agent where id=?', agentId)?.model_id ?? defaultId()
       const m = chosen === null ? undefined : modelRow(chosen)
       if (!m) return { none: `No AI model is set up on this server yet, so the agent could not work. Add an AI provider under ${PLACE}, then choose "Try again".` }
       const p = providerRow(m.provider_id)!
       const unfit = UNFIT[m.test_result as ModelTestResult]
       if (unfit) return { none: `The model ${m.name} ${unfit}. Choose another one under ${PLACE}, then choose "Try again".` }
-      if (p.key_removed) return { none: `The key of ${p.name} was removed, so the agent could not work. Save one under ${PLACE}, then choose "Try again".` }
+      if (p.key_removed) return { none: `The key of ${p.name} was removed, so the agent could not work. Save one under ${PLACE}, then choose "Try again".`, noKey: true }
       const key = keyOf(p)
       if (key !== null) store.write(() => store.run('update provider set key_used_at=? where id=?', store.now(), p.id))
       return make(p, m, key, effortFor(m, routing), { timeoutMs: options.timeoutMs })
@@ -162,10 +181,13 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
       readsPictures: m.images === null ? 'unknown' : m.images === 1 ? 'yes' : 'no',
       pictureTest: m.images_test === null ? null : JSON.parse(m.images_test) as PictureTest,
       lastTest: m.tested_at === null ? null : { at: m.tested_at, result: m.test_result as ModelTestResult, status: m.test_status },
+      rest: restInfo(m.id),
     })),
     defaultId,
+    defaultBackup: () => savedModel(store, DEFAULT_BACKUP),
+    backupOf,
     uses: (): ModelUse[] => store.all<{ id: string; name: string; model_id: string | null }>(
-      `select id, name, model_id from agent order by builtin is 'coordinator' desc, created_at, rowid`).map(a => ({ agent: { id: a.id, name: a.name }, choice: a.model_id })),
+      `select id, name, model_id from agent order by builtin is 'coordinator' desc, created_at, rowid`).map(a => ({ agent: { id: a.id, name: a.name }, choice: a.model_id, ...backupOf(a.id) })),
 
     // Changes, only inside write()
 
@@ -237,15 +259,24 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
     /** `agentId` null is the default for all. `modelId` null gives an agent the default again. */
     choose(agentId: string | null, modelId: string | null): void {
       if (agentId === null && modelId === null) throw bad('There must be a default model.')
-      if (agentId !== null && !store.get('select 1 from agent where id=?', agentId)) throw missing('agent')
-      if (modelId !== null) {
-        const m = mustModel(modelId)
-        const unfit = UNFIT[m.test_result as ModelTestResult]
-        if (unfit) throw bad(`The model ${m.name} ${unfit}.`)
-      }
+      if (agentId !== null) mustAgent(agentId)
+      if (modelId !== null) mustFit(modelId)
       if (agentId === null) setDefault(modelId!)
       else store.run('update agent set model_id=? where id=?', modelId, agentId)
       changed('model.chosen', { model: modelId ?? '' })
+      endOldSwitches(store)
+    },
+
+    /** `agentId` null is the backup for everyone. `choice` is "same" as everyone, "none" or the id of a model. */
+    chooseBackup(agentId: string | null, choice: string): void {
+      if (agentId === null && choice === 'same') throw bad('Choose a model as the backup for everyone, or none.')
+      const agent = agentId === null ? null : mustAgent(agentId)
+      const m = choice === 'same' || choice === 'none' ? null : mustFit(choice)
+      if (agent && m && pairOf(store, agentId!).first === m.id) throw bad(`${agent.name} already thinks with ${m.name}, so it cannot be the backup too. Choose another model.`)
+      if (agentId === null) setDefault(m?.id ?? null, DEFAULT_BACKUP)
+      else store.run('update agent set backup=? where id=?', choice === 'same' ? null : choice, agentId)
+      changed('model.backup', { model: m?.id ?? '' })
+      endOldSwitches(store)
     },
 
     /** One tiny real call. Returns how to save the result; that counts only while model and provider are unchanged. */
@@ -265,6 +296,7 @@ export function openModels(store: Store, vault: Vault, options: ModelsOptions = 
             if (pictures.why.kind !== 'no_answer') store.run('update model set images=? where id=?', pictures.reads === null ? null : Number(pictures.reads), id)
           }
           changed('model.tested', { model: id, result })
+          if (result === 'works') endRestOfAccount(store, id)
         }
         return { result, status }
       }
@@ -278,6 +310,6 @@ export const providerKeysOpen = (store: Store, vault: Vault): boolean => store.a
 })
 
 /** The name that is shown for an agent's model: the one that its next call goes to. */
-export const MODEL_OF_AGENT = `coalesce((select m.model from model m where m.id=coalesce(a.model_id,(select json_extract(value,'$') from setting where key='${DEFAULT}'))), a.model)`
+export const MODEL_OF_AGENT = `coalesce((select m.model from model m where m.id=coalesce(a.model_id,(select json_extract(value,'$') from setting where key='default_model'))), a.model)`
 
 export type { ModelInUse }

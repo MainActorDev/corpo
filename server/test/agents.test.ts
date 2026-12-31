@@ -390,7 +390,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([10, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([11, [], 'ok'])
       db.close()
       return dump(path)
     }
@@ -460,6 +460,7 @@ describe('who did it', () => {
       ['/api/providers/:id', `/api/providers/${spare.providerId}`, () => ({ provider: { ...ZAI, name: 'Renamed' } })],
       ['/api/models', '/api/models', () => ({ providerId: spare.providerId, model: PLAIN })],
       ['/api/models/choose', '/api/models/choose', () => ({ agentId: c.manager, modelId: c.first().model })],
+      ['/api/models/choose-backup', '/api/models/choose-backup', () => ({ agentId: c.manager, backup: 'none' })],
       ['/api/models/:id', `/api/models/${extra}`, () => ({ model: { ...PLAIN, name: 'Other' } })],
       ['/api/models/:id/test', `/api/models/${c.first().model}/test`],
       ['/api/models/:id/remove', `/api/models/${extra}/remove`],
