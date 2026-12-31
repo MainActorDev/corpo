@@ -70,7 +70,7 @@ A `person` record, with only the owner in it. Every change made in the app store
 | Company | approved | "Used today" has no daily maximum. Tools show names, because allow, ask and deny do not exist yet. Departments only when there are some |
 | Agent profile | approved | No "Give it a task": work goes through the project chat. No "Add 10 min" while it runs. No temperature or context edit. New: skills, backup, versions, pause |
 | Hire an agent | approved | Offers Copywriter, a copy, or your own; the other examples need plugins that do not exist. No time for one day. New: skills, backup |
-| Skill list and skill page | design A in `sketches/004-skills/` | Picked by the owner on 2026-12-31 |
+| Skill list and skill page | design A in `sketches/004-skills/` | Picked by the owner on 2026-12-31. After his first real use, on the same day: skills are given to an agent only on the page of the agent and when it is hired. The skill page only shows who uses it, and leads there. Skills stand first in the right column of the profile |
 | Settings, AI models | exists | New: default backup |
 
 Company comes into the main menu, at its place in the approved design. Skills are a second tab there, unless the picked sketch says otherwise.

@@ -34,7 +34,6 @@ for (const [name, { body, files, open }] of Object.entries(LARGEST)) {
     await timed(page, `${name}, page`, async () => { await page.goto(`/company/skills/${id}`); await page.locator('[data-text]').waitFor() })
     await timed(page, `${name}, open a file`, () => page.locator(`[data-file="${open}"]`).click())
     await timed(page, `${name}, scroll to the end`, () => page.locator('[data-skill-page]').evaluate(e => { e.scrollTop = e.scrollHeight }))
-    await timed(page, `${name}, switch an agent on`, () => page.getByRole('switch', { name: 'Let the Designer use' }).click())
     await timed(page, `${name}, old version`, async () => { await page.getByRole('button', { name: 'Show version 1' }).click(); await page.locator('[data-old-version] pre').last().waitFor() })
     await page.keyboard.press('Escape')
     await timed(page, `${name}, form`, async () => { await page.locator('[data-edit]').click(); await page.locator('[data-editor]').waitFor() })

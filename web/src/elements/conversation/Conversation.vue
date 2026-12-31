@@ -39,8 +39,11 @@ function onScroll() {
   const top = box.value?.scrollTop ?? 0
   if (isAtBottom.value)
     follow = true
-  else if (top < lastTop)
+  else if (top < lastTop - 1)
     follow = false
+  // The browser itself can move the box up by one pixel when content comes. Slow moves of the reader still add up.
+  else if (top < lastTop)
+    return
   lastTop = top
 }
 function scrollToBottom() {
