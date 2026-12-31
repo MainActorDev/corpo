@@ -27,6 +27,8 @@ The writing form, the import check, the agent profile, Hire and the thread are t
 8. Remove: new tasks work without the skill, tasks that have started keep it.
 9. Changes of switch, use and settings count for tasks that start after them, like the text.
 
+Changed after the first real use (2026-12-31): the switches on the skill page are gone. An agent gets its skills on its own page, so that one place shows all it has.
+
 Open for stage 2: how the values of the settings get into the text. The pages promise only that each agent has its own.
 
 ## Sample
