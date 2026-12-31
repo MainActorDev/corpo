@@ -49,6 +49,7 @@ const said = computed(() => props.step.kind !== 'tool')
     <TextFile v-if="d.error" path="Error" :text="d.error" language="md" class="border-bad/40" content-class="max-h-80" data-part="error" />
     <p v-if="step.state === 'running'" class="data rounded-md border bg-inset px-3 py-2 text-muted-foreground">Waiting for the answer</p>
     <p v-if="d.cut" class="text-muted-foreground text-xs" data-cut>This text is cut. Only the first 20 KB of each part are shown.</p>
+    <p v-if="step.model" class="data text-muted-foreground [overflow-wrap:anywhere]" data-called>Model: {{ step.model }}</p>
     <p v-if="usage.length" class="data flex flex-wrap gap-x-4 text-muted-foreground"><span v-for="x in usage" :key="x">{{ x }}</span></p>
     <OpenedSkill v-if="step.skill" :skill="step.skill" />
     <RouterLink v-if="step.fileVersionId" :to="{ path: thread, query: { file: step.fileVersionId } }" class="open tap data inline-flex items-center">Open {{ step.target }}</RouterLink>

@@ -1,16 +1,35 @@
 // Plays the agents of the demo. No model is called: the texts are fixed, and the next step follows from the saved history,
 // so a restart in the middle goes on at the right place.
-import type { Provider, ProviderMessage } from '@mainactordev/steward'
+import { ProviderError, type Provider, type ProviderMessage } from '@mainactordev/steward'
+import type { SwitchReason } from '../src/api-types.ts'
 import { CUT, NOT_RUN } from '../src/engine/history.ts'
 import type { Price } from '../src/engine/limits.ts'
 import { ANSWERED } from '../src/engine/questions.ts'
 import type { Letter } from '../src/engine/designer.ts'
+import { ModelRefusal, NotReached } from '../src/models/refusal.ts'
 import { demoPage } from './camera.ts'
 import { OPENED } from './skills.ts'
 import { BRIEF_TASK, CHAT_ANSWER, CHAT_LIST, CHAT_NOTE, CHAT_POINTS, CHAT_READY, CHAT_REASON, CHAT_TASK, COMPARISON, COMPARISON_TASK, DESIGN_QUESTION, DESIGN_TASK, DIRECTIONS, SAME_AGAIN, brief } from './texts.ts'
 
 export const DEMO_MODEL = 'demo-script'
 export const DEMO_PRICE: Price = { input: 1_000_000, cachedInput: 100_000, output: 4_000_000 }
+export const DEMO_BACKUP = 'demo-backup'
+export const DEMO_BACKUP_PRICE: Price = { input: 3_000_000, cachedInput: 300_000, output: 15_000_000 }
+
+/** What a service would do, for each reason to go on with the backup. The key is removed on the page. */
+const FAILURES: Record<Exclude<SwitchReason, 'no_key'>, () => Error> = {
+  credit: () => new ModelRefusal('credit', 402), key: () => new ModelRefusal('key', 401), missing: () => new ModelRefusal('missing', 404), busy: () => new ModelRefusal('busy', 429),
+  failing: () => new ProviderError('the demo fails', 'PROVIDER_UNAVAILABLE', 500, true), unreachable: () => new NotReached(),
+}
+/** Fails while `reason` gives one of the reasons above. */
+export const failsFor = (provider: Provider, reason: () => string | undefined): Provider => ({
+  ...provider,
+  complete: async (...call) => {
+    const fail = FAILURES[reason() as keyof typeof FAILURES]
+    if (fail) throw fail()
+    return provider.complete(...call)
+  },
+})
 
 interface Turn { say: string; tool: string; args: Record<string, unknown>; seconds: number }
 

@@ -1,4 +1,5 @@
 import { newId, type Store } from '../db/store.ts'
+import { firstModelAgain } from './backup.ts'
 import { OwnerError } from './errors.ts'
 import { endTurn, isRouting, nextTurn, openForOwner, sayInChat, workers } from './coordinator.ts'
 import { decide } from './decision.ts'
@@ -31,6 +32,9 @@ export interface Question {
 interface QuestionRow { id: string; task_id: string; run_id: string; kind: QuestionKind; reason: string; text: string; choices: string; detail: string; created_at: number; closed_at: number | null }
 
 const LIMITS: ReadonlySet<Reason> = new Set<Reason>(['time', 'tokens', 'money', 'day'])
+
+/** Questions about what a model or its service did. "Try again" goes back to the first model of the agent. */
+const ABOUT_MODEL: ReadonlySet<string> = new Set<Reason>(['provider', 'no_model', 'key', 'credit', 'busy', 'sensitive', 'context'])
 
 /** Ends the run, when it is still open, and puts the task under "Needs you". Returns the id of the question. */
 export function ask(store: Store, runId: string, q: { kind: QuestionKind; reason: string; text: string; choices: Question['choices']; detail?: object }): string {
@@ -132,6 +136,7 @@ export function closeQuestion(store: Store, questionId: string, answer: string, 
   else {
     if (LIMITS.has(q.reason as Reason)) addAllowance(store, q.task_id, JSON.parse(q.detail) as object)
     resume(store, q.task_id, q.reason === 'repeats' ? afterRepeats(store, q.task_id) : 'The owner looked at the task and wants you to go on. Continue from where you were.')
+    if (ABOUT_MODEL.has(q.reason)) firstModelAgain(store, q.task_id)
   }
   return true
 }

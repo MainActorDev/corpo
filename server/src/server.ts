@@ -40,7 +40,7 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
   let search: SearchChoice
   const engine = openEngine({
     dataDir: config.dataDir, ...(parts.camera ? { camera: parts.camera } : {}),
-    modelFor: (agentId, routing) => models.forAgent(agentId, routing),
+    modelFor: (...asked) => models.forAgent(...asked),
     plugins: parts.plugins ?? [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address(), engines: config.searxng.engines }), tavily: tavilySearch(() => keys.use('tavily')) } })],
     onHalt: e => {
       console.error(`The database or the disk failed (${codeOf(e)}), so the server stops. Start it again to go on.`)

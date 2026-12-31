@@ -7,7 +7,7 @@ import { PRICE } from './model.ts'
 
 /** What stands in for a saved model where only the engine is tested. */
 export const fixed = (provider: Provider, price: Price | null = PRICE): ModelInUse => ({
-  id: null, model: 'stand-in', who: 'The model service', price, maxOutputTokens: 1_000_000, images: null, hiddenTokens: 0, provider,
+  id: null, model: 'stand-in', who: 'The model service', price, maxOutputTokens: 1_000_000, contextTokens: 2_000_000, rev: '', images: null, hiddenTokens: 0, provider,
   fields: max => ({ max_tokens: max }),
 })
 export const NO_MODEL = { none: 'No AI model is set up on this server yet.' }

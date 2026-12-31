@@ -28,6 +28,7 @@ const ChangeProvider = z.object({ requestId, provider: Provider, key: Key.option
 const NewModel = z.object({ requestId, providerId: id, model: Model })
 const ChangeModel = z.object({ requestId, model: Model })
 const Choose = z.object({ requestId, agentId: id.nullable(), modelId: id.nullable() })
+const ChooseBackup = z.object({ requestId, agentId: id.nullable(), backup: id })
 
 export function modelRoutes(app: FastifyInstance, { store }: Engine, models: Models): void {
   const saved = { saved: true as const }
@@ -70,6 +71,13 @@ export function modelRoutes(app: FastifyInstance, { store }: Engine, models: Mod
     const { requestId, agentId, modelId } = Choose.parse(req.body)
     return once(store, requestId, req.person, ['choose-model', agentId ?? '', modelId ?? ''], () => {
       models.choose(agentId, modelId)
+      return saved
+    })
+  })
+  app.post('/api/models/choose-backup', async (req): Promise<SavedAnswer> => {
+    const { requestId, agentId, backup } = ChooseBackup.parse(req.body)
+    return once(store, requestId, req.person, ['choose-backup', agentId ?? '', backup], () => {
+      models.chooseBackup(agentId, backup)
       return saved
     })
   })

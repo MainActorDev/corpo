@@ -55,7 +55,7 @@ export function settingsPages(engine: Engine, keys: Keys, models: Models, search
   return {
     keys: (): KeysAnswer => store.read(() => ({ keys: keys.list() })),
 
-    models: (): ModelsAnswer => store.read(() => ({ providers: models.providers(), models: models.models(), defaultModel: models.defaultId(), uses: models.uses() })),
+    models: (): ModelsAnswer => store.read(() => ({ providers: models.providers(), models: models.models(), defaultModel: models.defaultId(), defaultBackup: models.defaultBackup(), uses: models.uses() })),
 
     limits: (): LimitsAnswer => store.read(() => {
       const limits = getLimits(store)

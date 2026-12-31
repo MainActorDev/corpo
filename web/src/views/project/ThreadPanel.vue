@@ -4,7 +4,7 @@ import { ArrowLeftIcon, XIcon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { useTitle } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ended, statusOf, wordOf } from '../../state/format'
+import { ended, modelOf, statusOf, wordOf } from '../../state/format'
 import { useAnswer } from '../../state/live'
 import { Conversation } from '../../elements/conversation'
 import Composer from '../../parts/Composer.vue'
@@ -75,7 +75,7 @@ watch(() => [task.value?.state, a.value?.question?.id], () => setTimeout(() => {
       <RoleMark v-if="name && !missing" :name="name" class="size-7" />
       <div class="flex-1">
         <h2 ref="heading" tabindex="-1" class="font-semibold text-sm leading-5 outline-none">{{ missing ? 'Thread' : a?.thread.title }}</h2>
-        <p v-if="task && !missing" class="flex items-center gap-4 text-xs max-md:hidden"><span class="shrink-0 text-muted-foreground">{{ name }}</span><span v-if="task.state !== 'waiting'" class="data text-muted-foreground">{{ task.agent.model }}</span></p>
+        <p v-if="task && !missing" class="flex items-center gap-4 text-xs max-md:hidden"><span class="shrink-0 text-muted-foreground">{{ name }}</span><span v-if="task.state !== 'waiting'" class="data truncate text-muted-foreground" data-model-now>{{ modelOf(task) }}</span></p>
       </div>
       <StatusLabel v-if="task && !missing" :status="statusOf[task.state]" :word="wordOf(task)" class="pr-1" />
       <Button v-if="!back" variant="ghost" size="icon-sm" as-child><RouterLink :to="close" aria-label="Close thread"><XIcon /></RouterLink></Button>

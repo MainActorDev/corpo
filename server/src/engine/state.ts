@@ -35,5 +35,7 @@ export function setTaskState(store: Store, taskId: string, to: TaskState, by: Ac
   if (!ALLOWED[from].includes(to)) throw new Error(`A task cannot go from ${from} to ${to}.`)
   if (to === 'working' && by !== 'runner') throw new Error('Only the runner sets a task to working.')
   store.run('update task set state=?, updated_at=? where id=?', to, store.now(), taskId)
+  // A task stays with its backup model until it ends.
+  if (to === 'done' || to === 'stopped') store.run(`update model_switch set ended_at=?, ended_by='end' where task_id=? and ended_at is null`, store.now(), taskId)
   store.event('task.state', { taskId }, { from, to, by })
 }

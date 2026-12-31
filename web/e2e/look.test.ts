@@ -1,6 +1,6 @@
 // Measured on every screen and state, in both sizes and both themes. The rules are those of sketches/003-technical/src/check.
 import type { AgentAnswer, AgentsAnswer, QuestionsAnswer } from '../../server/src/api-types.ts'
-import { send } from './support/company.ts'
+import { send, theModels } from './support/company.ts'
 import { look } from './support/look.ts'
 import { agentId, allSkills, changeSkill, choose, folder, main, PNG, skillNamed, writeSkill } from './support/skills.ts'
 import { FIRST, LAPTOP, PHONE, SECOND, api, expect, onNextPost, signIn, test, theProject, threadOf, untilState } from './support/test.ts'
@@ -356,6 +356,90 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['tablet', { width: 768, hei
 
     test.describe(() => {
       test.use({ hold: 1 })
+      test('the backup model', async ({ page, site }) => {
+        test.setTimeout(180_000)
+        const seen = async (what: string) => {
+          await look(page, `backup, ${what}`)
+          if (size !== 'laptop') return
+          await page.setViewportSize({ width: 1280, height: 800 })
+          await look(page, `backup, ${what}`)
+          await page.setViewportSize(viewport)
+        }
+        const open = async (path: string, there: string) => {
+          await page.goto(path)
+          await page.locator(there).filter({ visible: true }).first().waitFor()
+          await expect(page.locator('[data-loading]')).toHaveCount(0)
+        }
+        const settings = async (what: string) => {
+          await open('/settings/models', '[data-name="By agent"]')
+          await page.locator('[data-name="By agent"]').evaluate(e => e.scrollIntoView())
+          await seen(what)
+        }
+        await signIn(page, site)
+        const first = await threadOf(page, FIRST)
+        const [one, two] = (await theModels(page)).models
+        const [manager, researcher] = [await agentId(page, 'Product Manager'), await agentId(page, 'Researcher')]
+        await open(first.path, '[data-steps]')
+        site.fail('credit')
+        site.hold(3)
+        await expect(page.locator('[data-on-backup]').filter({ visible: true })).toBeVisible()
+        await seen('thread at work')
+        await page.locator('[data-step] > button').filter({ hasText: 'Demo backup' }).first().click()
+        await seen('thread with an open step')
+        await open(first.project, '[data-runline]')
+        await seen('project chat')
+        await open('/settings/models', '[data-rests]')
+        await page.locator('[data-rests]').scrollIntoViewIfNeeded()
+        await seen('a model that rests')
+        await settings('settings')
+        await open(`/company/${manager}`, '[data-name=Model]')
+        await page.locator('[data-name=Model]').scrollIntoViewIfNeeded()
+        await seen('profile')
+
+        // The longest names, and every line that says that something does not fit.
+        for (const [m, letter] of [[one!, 'W'], [two!, 'M']] as const) {
+          const { id: _id, providerId: _providerId, found: _found, readsPictures: _reads, pictureTest: _picture, lastTest: _last, rest: _rest, ...fields } = m
+          await send(page, `/api/models/${m.id}`, { model: { ...fields, name: letter.repeat(60), ...m === two ? { price: null } : {} } })
+        }
+        await send(page, '/api/models/choose-backup', { agentId: manager, backup: two!.id })
+        await send(page, '/api/models/choose', { agentId: manager, modelId: two!.id })
+        await settings('settings with long names')
+        await open(`/company/${manager}`, '[data-no-backup]')
+        await page.locator('[data-no-backup]').scrollIntoViewIfNeeded()
+        await onNextPost(page, '**/choose-backup', r => r.abort())
+        await page.getByLabel('Backup model for Product Manager').selectOption('none')
+        await expect(page.locator('[data-name=Model] [role=alert]')).toBeVisible()
+        await seen('profile without a backup, not saved')
+        await open(`/company/hire?from=${researcher}`, '[data-review-backup]')
+        await page.getByLabel('Backup model', { exact: true }).selectOption(two!.id)
+        await page.getByLabel('Model', { exact: true }).selectOption(two!.id)
+        await expect(page.locator('#hire-twice')).toBeVisible()
+        await page.locator('#hire-twice').scrollIntoViewIfNeeded()
+        await seen('hire with one model twice')
+        await send(page, '/api/models/choose-backup', { agentId: null, backup: one!.id })
+        await settings('the default as its own backup')
+        await onNextPost(page, '**/choose-backup', r => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'bad_input', message: `The model ${'M'.repeat(60)} cannot use tools, so it cannot be an agent.` }) }))
+        await page.getByLabel('Backup model for all').selectOption(two!.id)
+        await page.locator('[data-name="By agent"] [role=alert]').scrollIntoViewIfNeeded()
+        await seen('a refused choice')
+        const all = await theModels(page)
+        await page.route('**/api/models', r => r.fulfill({ json: { ...all, models: all.models.slice(0, 1), defaultBackup: null } }))
+        await settings('one model only')
+        await page.unroute('**/api/models')
+
+        // The reserve has no key either, so the owner is asked. The task keeps the names from its switch.
+        await send(page, '/api/models/choose-backup', { agentId: null, backup: two!.id })
+        await send(page, `/api/providers/${two!.providerId}/key/remove`)
+        site.go()
+        await untilState(page, FIRST, 'needs_you')
+        await open(first.path, '[data-need]')
+        await seen('question about both')
+        await open(first.project, '[data-entry]')
+        await seen('question in the chat')
+        await open('/needs', '[data-need]')
+        await seen('question on Needs you')
+      })
+
       test('a thread that works with older instructions', async ({ page, site }) => {
         await signIn(page, site)
         const thread = await threadOf(page, FIRST)

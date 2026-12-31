@@ -10,7 +10,7 @@ import { boundsOf, draftOfAgent, fieldsOfAgent, focusField, freeName, limitNames
 import { announce } from '../state/announce'
 import { get, problemOf, type Problem } from '../state/api'
 import { changed, useAnswer } from '../state/live'
-import { modelOptions } from '../state/models'
+import { backupOptions, modelOptions } from '../state/models'
 import { useSending } from '../state/sending'
 import AgentFields from '../parts/agent/AgentFields.vue'
 import Ask from '../parts/Ask.vue'
@@ -38,12 +38,14 @@ const ready = computed(() => agents.data && plugins.data && models.data && limit
 const problemOfPage = computed(() => answers.find(a => a.problem)?.problem ?? null)
 const reload = () => { for (const a of answers) if (!a.data) a.reload() }
 
-interface Values { draft: AgentDraft, modelId: string, plugins: string[], /** By the id of the skill. */ skills: Record<string, AgentUse> }
+interface Values { draft: AgentDraft, modelId: string, backup: string, plugins: string[], /** By the id of the skill. */ skills: Record<string, AgentUse> }
 /** `choice` is "template", "own" or the id of the agent that is copied. `from` is what the choice brought along. */
 const kept = useKept<{ choice: string, from: Values, now: Values }>('hire')
 // What was typed before there were skills has none.
 if (kept.value && !kept.value.now.skills)
   kept.value.from.skills = kept.value.now.skills = {}
+if (kept.value && !kept.value.now.backup)
+  kept.value.from.backup = kept.value.now.backup = 'same'
 const now = computed(() => kept.value!.now)
 const typed = computed(() => !!kept.value && JSON.stringify(kept.value.from) !== JSON.stringify(kept.value.now))
 const copies = computed(() => (ready.value?.agents.agents ?? []).filter(a => a.builtin !== 'coordinator' && a.builtin !== 'designer'))
@@ -55,7 +57,7 @@ function begin(choice: string, values: () => Values) {
   kept.value = { choice, from: values(), now: values() }
   wrong.value = null
 }
-const plain = (draft: Partial<AgentDraft>): Values => ({ draft: { name: '', about: '', prompt: '', department: '', output: '32,000', limits: { ms: null, tokens: null, micros: null }, ...draft }, modelId: '', plugins: [], skills: {} })
+const plain = (draft: Partial<AgentDraft>): Values => ({ draft: { name: '', about: '', prompt: '', department: '', output: '32,000', limits: { ms: null, tokens: null, micros: null }, ...draft }, modelId: '', backup: 'same', plugins: [], skills: {} })
 /** The copy that is being fetched, and why it did not come. */
 const copying = ref('')
 const copyProblem = shallowRef<Problem | null>(null)
@@ -76,7 +78,7 @@ async function start(choice: string) {
       return void (copyProblem.value = { ...problemOf(null), message: `The ${agent.name} cannot be copied.` })
     begin(choice, () => ({
       draft: { ...draftOfAgent(agent), name: freeName(agent.name, names()) },
-      modelId: ready.value!.models.uses.find(u => u.agent.id === agent.id)?.choice ?? '', plugins: agent.plugins.filter(p => p.allowed).map(p => p.id),
+      modelId: ready.value!.models.uses.find(u => u.agent.id === agent.id)?.choice ?? '', backup: agent.backup, plugins: agent.plugins.filter(p => p.allowed).map(p => p.id),
       skills: Object.fromEntries(agent.skills.filter(s => s.on).map(s => [s.id, { on: true, use: s.use, values: { ...s.values } }])),
     }))
     copying.value = ''
@@ -134,6 +136,18 @@ const tools = computed(() => {
 const flip = (id: string) => { now.value.plugins = now.value.plugins.includes(id) ? now.value.plugins.filter(p => p !== id) : [...now.value.plugins, id] }
 const reviewLimits = computed(() => limitNames.map(k => now.value.draft.limits[k] === null ? limitWord(k, ready.value!.everyone[k]) : k === 'ms' ? `${now.value.draft.limits[k]} min` : k === 'tokens' ? `${now.value.draft.limits[k]} tokens` : `$${now.value.draft.limits[k]}`).join(', '))
 
+/** A backup that was removed since it was picked is not there any more. */
+const backup = computed({
+  get: () => now.value.backup === 'none' || ready.value!.models.models.some(m => m.id === now.value.backup) ? now.value.backup : 'same',
+  set: v => { now.value.backup = v },
+})
+/** The server refuses one model as both, so it is said before. */
+const twice = computed(() => {
+  const { models: all, defaultModel } = ready.value!.models
+  const m = all.find(x => x.id === backup.value)
+  return m && m.id === (now.value.modelId || defaultModel) ? `It already thinks with ${m.name}, so that cannot be the backup too. Choose another model.` : ''
+})
+
 const fields = computed(() => fieldsOfAgent(now.value.draft, ready.value!.bounds))
 const missing = computed(() => 'field' in fields.value ? fields.value : null)
 watch(() => kept.value?.now, () => { wrong.value = null }, { deep: true })
@@ -146,8 +160,10 @@ const { busy, problem, send } = useSending('hire')
 async function hire() {
   if (missing.value)
     return say(missing.value)
+  if (twice.value)
+    return page.value?.querySelector<HTMLElement>('[data-review-backup] select')?.focus()
   const { modelId, plugins: ids, draft } = now.value
-  const made = await send<NewAgentAnswer>('/api/agents', { ...fields.value, modelId: modelId || null, plugins: ids, skills: skills.value.map(s => ({ skillId: s.id, use: now.value.skills[s.id]!.use, values: now.value.skills[s.id]!.values })) })
+  const made = await send<NewAgentAnswer>('/api/agents', { ...fields.value, modelId: modelId || null, backup: backup.value, plugins: ids, skills: skills.value.map(s => ({ skillId: s.id, use: now.value.skills[s.id]!.use, values: now.value.skills[s.id]!.values })) })
   if (!made) {
     if (problem.value?.code !== 'in_use')
       return
@@ -201,6 +217,7 @@ const on = (yes: boolean, press = true) => yes ? 'bg-foreground/[0.07]' : press 
           <Failed class="px-4 pb-3" :problem="problem" :busy="busy" what="Not hired. Your text is still here." @again="hire" />
           <dl class="border-t py-1.5 text-[13px]">
             <div class="flex min-h-9 items-center px-4 max-md:min-h-12"><dt class="w-24 shrink-0 text-muted-foreground">Model</dt><dd class="flex-1"><Pick v-if="ready.models.models.length" v-model="kept.now.modelId" label="Model" :options="modelOptions(ready.models)" /><span v-else data-no-models>None yet, so it cannot work. <RouterLink to="/settings/models" class="open tap inline-flex items-center">Open AI models</RouterLink></span></dd></div>
+            <div v-if="ready.models.models.length" class="flex min-h-9 flex-wrap items-center px-4 max-md:min-h-12" data-review-backup><dt class="w-24 shrink-0 text-muted-foreground">Backup model</dt><dd class="flex-1"><Pick v-model="backup" label="Backup model" :options="backupOptions(ready.models, now.modelId, backup)" :aria-invalid="!!twice || undefined" :aria-describedby="twice ? 'hire-twice' : undefined" /></dd><p v-if="twice" id="hire-twice" role="alert" class="w-full py-1 text-[13px] text-bad [overflow-wrap:anywhere]">{{ twice }}</p></div>
             <div class="flex min-h-9 items-center px-4"><dt class="w-24 shrink-0 text-muted-foreground">Limits</dt><dd class="data [overflow-wrap:anywhere]" data-review-limits>{{ reviewLimits }}</dd></div>
             <div class="flex min-h-9 items-center px-4"><dt class="w-24 shrink-0 text-muted-foreground">Skills</dt><dd class="[overflow-wrap:anywhere]" data-review-skills>{{ skills.map(s => s.name).join(', ') || 'None' }}</dd></div>
           </dl>

@@ -7,12 +7,15 @@ import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { demoPage } from '../demo/camera.ts'
+import { failsFor } from '../demo/provider.ts'
 import { brief, COMPARISON } from '../demo/texts.ts'
 import { newAuthenticatorKey, openAccountVault, saveAccount } from '../src/accounts/account.ts'
 import { codeAt, timeStep } from '../src/accounts/codes.ts'
-import type { PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, RequestsAnswer, SkillsAnswer, ThreadAnswer } from '../src/api-types.ts'
+import type { ModelsAnswer, PageLinkAnswer, PostAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, RequestsAnswer, SkillsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openEngine } from '../src/engine/engine.ts'
+import { problemOfFailure } from '../src/engine/failures.ts'
 import { SHOWN_MARK } from '../src/pages/address.ts'
+import { standIn } from './support/model.ts'
 import { NO_MODEL } from './support/models.ts'
 import { seedChain, tempDir, until } from './support/setup.ts'
 import { NAME, PASSWORD } from './support/web.ts'
@@ -174,6 +177,30 @@ describe('the server', () => {
     expect(requests).toMatchObject([{ state: 'finished', decisions: [{ kind: 'step', tasks: [{ agent: { name: 'Researcher' }, state: 'done' }, { agent: { name: 'Product Manager' }, state: 'done' }] }, { kind: 'finish' }] }])
     demo.child.kill('SIGTERM')
     expect((await demo.exit).code).toBe(0)
+  })
+
+  it('goes on in the demo with the backup while a file makes the first model fail', async () => {
+    const dir = tempDir()
+    const codes = await withAccount(dir)
+    const failFile = join(dir, 'fail')
+    writeFileSync(failFile, 'credit')
+    const demo = await serve('demo/main.ts', { CORPO_DEMO_DIR: dir, CORPO_DEMO_PACE: '0.05', CORPO_DEMO_FAIL: failFile })
+    await finishDemo(dir, demo.port, codes[0]!)
+    const owner = await client(demo.port, codes[1]!)
+    const { projects: [p] } = await owner.get<ProjectsAnswer>('/api/projects')
+    const { threads } = await owner.get<ProjectAnswer>(`/api/projects/${p!.id}`)
+    const said = await Promise.all(threads.map(async t => (await owner.get<ThreadAnswer>(`/api/threads/${t.id}`)).steps.filter(s => s.backup).map(s => s.target)))
+    const rested = 'Demo script rests for a while after a failure, so Demo backup does this task.'
+    expect(said).toEqual([['No credit at Demo, so Demo backup goes on.'], [rested], [rested]])
+    const answer = await owner.get<ModelsAnswer>('/api/models')
+    expect(answer.models.map(m => [m.name, m.rest?.reason ?? null])).toEqual([['Demo script', 'credit'], ['Demo backup', null]])
+    demo.child.kill('SIGTERM')
+    expect((await demo.exit).code).toBe(0)
+  })
+
+  it.each(['credit', 'key', 'missing', 'busy', 'failing', 'unreachable'])('can make the first model of the demo fail for the reason %s', async reason => {
+    const failure = await failsFor(standIn(), () => reason).complete([], [], { remainingMs: 1000 }).catch((e: unknown) => e)
+    expect(problemOfFailure(failure, 1, 'Demo').switchFor).toBe(reason)
   })
 
   it('shows in the demo six skills, a thread that opened one and two that opened none', async () => {

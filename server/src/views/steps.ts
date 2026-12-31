@@ -1,6 +1,7 @@
 // Builds the list of steps of a task from what is saved. Nothing here is stored a second time.
 import type { ProviderMessage } from '@mainactordev/steward'
-import type { Step, StepKind, StepLine } from '../api-types.ts'
+import type { Step, StepKind, StepLine, SwitchReason } from '../api-types.ts'
+import type { SwitchRow } from '../engine/backup.ts'
 import type { Engine } from '../engine/engine.ts'
 import { CUT, NOT_RUN, TOO_LONG, type MessageKind } from '../engine/history.ts'
 import { resultFiles } from '../engine/results.ts'
@@ -19,13 +20,18 @@ const LINE_LENGTH = 120
 interface MessageRow { seq: number; run_id: string; kind: MessageKind; body: string; created_at: number; failed: number }
 interface SpendRow {
   id: number; run_id: string; state: 'open' | 'settled' | 'kept'; micros: number; tokens: number; tokens_in: number | null; tokens_cached: number | null
-  tokens_out: number | null; created_at: number; closed_at: number | null; after_seq: number | null; message_seq: number | null; refused: number | null; finish: string | null; priced: number
+  tokens_out: number | null; created_at: number; closed_at: number | null; after_seq: number | null; message_seq: number | null; refused: number | null; finish: string | null; priced: number; model: string; name: string | null
 }
 const ENDED: Record<string, string> = {
   length: 'The answer was too long and was cut, so nothing in it was done.',
   other: 'The model service ended the answer for a reason that Corpo does not know.',
   sensitive: 'The model service stopped because it sees the content as sensitive.',
   model_context_window_exceeded: 'The history of this task is longer than the model can read.',
+}
+/** Why the backup goes on. `who` is the provider of the first model. */
+const SWITCHED: Record<SwitchReason, (who: string) => string> = {
+  credit: who => `No credit at ${who}`, key: who => `${who} did not accept the key`, no_key: who => `The key of ${who} was removed`, missing: who => `${who} does not know the address or the model`,
+  busy: who => `${who} gets too many requests`, failing: who => `${who} failed several times`, unreachable: who => `${who} cannot be reached`,
 }
 /** Where a step stands: after which message, then what comes first at the same place. */
 type Placed = { step: Step; seq: number; order: number }
@@ -47,7 +53,7 @@ export function oneLine(text: string): string {
 function makeStep(kind: StepKind, id: string | number, startedAt: number, rest: Partial<Omit<Step, 'detail'>>, detail: { arguments?: string | null; result?: string | null; error?: string | null } = {}): Step {
   const texts = [detail.arguments, detail.result, detail.error].map(t => t == null ? null : cutText(t))
   return {
-    id: `${kind}-${id}`, kind, tool: null, target: null, title: null, state: 'ok', startedAt, endedAt: startedAt, usage: null, fileVersionId: null, pictures: [], skill: null, ...rest,
+    id: `${kind}-${id}`, kind, tool: null, target: null, title: null, state: 'ok', startedAt, endedAt: startedAt, usage: null, model: null, fileVersionId: null, pictures: [], skill: null, backup: null, ...rest,
     detail: { arguments: texts[0]?.text ?? null, result: texts[1]?.text ?? null, error: texts[2]?.text ?? null, cut: texts.some(t => t?.cut) },
   }
 }
@@ -64,7 +70,20 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
   const bodies = messages.map(row => ({ row, body: JSON.parse(row.body) as ProviderMessage }))
   for (const { row, body } of bodies) if (body.role === 'tool' && body.tool_call_id) results.set(body.tool_call_id, { row, content: body.content ?? '' })
 
-  for (const s of store.all<SpendRow>('select * from spend where task_id=? order by id', taskId)) {
+  const switches = store.all<SwitchRow>('select * from model_switch where task_id=? order by id', taskId)
+  const backupOf = (w: SwitchRow, back: boolean): Step['backup'] => ({ first: w.from_name, backup: w.to_name, reason: w.reason, rested: w.rested === 1, back })
+  /** Those that came before this call. */
+  const addSwitches = (beforeSpend: number) => {
+    while (switches[0] && switches[0].after_spend < beforeSpend) {
+      const w = switches.shift()!
+      add(w.after_seq, 1, makeStep('notice', `switch-${w.id}`, w.at, { backup: backupOf(w, false), target: w.rested
+        ? `${w.from_name} rests for a while after a failure, so ${w.to_name} does this task.` : `${SWITCHED[w.reason](w.who)}, so ${w.to_name} goes on.` }))
+      // After the answer of the owner, before the next call.
+      if (w.ended_by === 'again') add(w.ended_seq!, 0.5, makeStep('notice', `back-${w.id}`, w.ended_at!, { backup: backupOf(w, true), target: `You chose "Try again", so ${w.from_name} is asked again.` }))
+    }
+  }
+  for (const s of store.all<SpendRow>('select s.*, m.name from spend s left join model m on m.id=s.model_id where s.task_id=? order by s.id', taskId)) {
+    addSwitches(s.id)
     const running = s.state === 'open' && engine.isLive(s.run_id)
     const said = s.message_seq === null ? undefined : bodies.find(m => m.row.seq === s.message_seq)?.body.content
     const unusable = s.finish !== null && s.finish in ENDED && (s.finish !== 'other' || s.message_seq === null)
@@ -73,9 +92,12 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
       target: said ? oneLine(said) : null,
       state: running ? 'running' : failed ? 'failed' : 'ok',
       endedAt: s.closed_at,
+      model: s.name ?? s.model,
       usage: { tokens: s.tokens, tokensIn: s.tokens_in, tokensCached: s.tokens_cached, tokensOut: s.tokens_out, costMicros: s.micros, measured: s.priced ? 'all' : 'none', reserved: s.state !== 'settled' },
     }, { result: said || null, error: !failed ? null : s.refused === 0 ? 'The model service could not be reached. It cost nothing.' : s.refused !== null ? `The model service refused this call (code ${s.refused}). It cost nothing.` : unusable ? ENDED[s.finish!]! : 'No answer came from the model.' }))
   }
+
+  addSwitches(Infinity)
 
   const skills = skillsOfTask(store, taskId)
   const goesOn = (runId: string) => store.get(`select 1 from run where id=? and state in ('queued','working')`, runId) !== undefined
@@ -193,4 +215,4 @@ function describeCall(tool: string, json: string, result: string | null, fileVer
   }
 }
 
-export const lineOf = ({ detail: _detail, fileVersionId: _fileVersionId, pictures: _pictures, skill: _skill, ...line }: Step): StepLine => line
+export const lineOf = ({ detail: _detail, fileVersionId: _fileVersionId, pictures: _pictures, skill: _skill, backup: _backup, ...line }: Step): StepLine => line

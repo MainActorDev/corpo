@@ -144,7 +144,7 @@ describe('a database from before', () => {
     })
     const c = await openCompany({ dir, zai })
     open.add(c)
-    expect([c.store.db.pragma('user_version', { simple: true }), c.store.db.pragma('foreign_key_check')]).toEqual([10, []])
+    expect([c.store.db.pragma('user_version', { simple: true }), c.store.db.pragma('foreign_key_check')]).toEqual([11, []])
     expect(c.store.all('select id, state from work_request order by id')).toEqual([{ id: 'old-turn-1', state: 'open' }, { id: 'old-turn-2', state: 'finished' }])
     c.engine.start()
     await until('the request is finished', () => c.store.get(`select 1 from work_request where id='old-turn-1' and state='finished'`) !== undefined)

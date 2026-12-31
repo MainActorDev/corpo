@@ -19,6 +19,8 @@ export interface ModelRow {
   images: number | null
   /** How the last test of that went, as JSON. */
   images_test: string | null
+  /** Set after a failure, as JSON. */
+  rest: string | null
   tested_at: number | null; test_result: string | null; test_status: number | null; rev: number; created_at: number
 }
 
@@ -33,6 +35,10 @@ export interface ModelInUse {
   /** Null: there is no price for each call. */
   price: Price | null
   maxOutputTokens: number
+  /** What it can read at once, with its answer. */
+  contextTokens: number
+  /** Of the key, the address and the model that this call uses, see revOf. */
+  rev: string
   /** What a request has besides messages and tools, for the highest number of its tokens. */
   fields(maxTokens: number): object
   /** Whether it reads pictures. Null: not known, so the first picture finds it out. */
@@ -41,8 +47,8 @@ export interface ModelInUse {
   hiddenTokens: number
   provider: Provider
 }
-/** Or in plain words why no model can be called. */
-export type ModelAnswer = ModelInUse | { none: string }
+/** Or in plain words why no model can be called. `noKey`: only because its key was removed. */
+export type ModelAnswer = ModelInUse | { none: string; noKey?: true }
 
 export interface ConnectOptions { timeoutMs?: number | undefined; onThought?: (() => void) | undefined }
 
@@ -58,7 +64,7 @@ export function connect(p: ProviderRow, m: ModelRow, key: string | null, effort:
   return {
     id: m.id, model: m.model, who: p.name, price: priceOf(m),
     // Of a small context the answer never takes more than half.
-    maxOutputTokens: Math.min(m.max_output_tokens, Math.floor(m.context_tokens / 2)),
+    maxOutputTokens: Math.min(m.max_output_tokens, Math.floor(m.context_tokens / 2)), contextTokens: m.context_tokens, rev: `${p.rev}.${m.rev}`,
     fields: max => isAnthropic ? { max_tokens: max, ...anthropicFields(o) } : { [m.answer_limit]: max, ...openaiFields(o) },
     images: m.images === null ? null : m.images === 1,
     hiddenTokens: isAnthropic ? HIDDEN_TOKENS : 0,

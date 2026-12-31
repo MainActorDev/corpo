@@ -21,8 +21,8 @@ export type { NewTask } from './threads.ts'
 export interface EngineOptions {
   /** Holds the database, its lock and the files folder. */
   dataDir: string
-  /** Without a model the run ends with a question that says why. */
-  modelFor(agentId: string, routing: boolean): ModelAnswer
+  /** `modelId` is given for the backup. Without a model the run ends with a question that says why. */
+  modelFor(agentId: string, routing: boolean, modelId?: string): ModelAnswer
   now?: () => number
   plugins?: readonly Plugin[]
   retryDelaysMs?: readonly number[]
