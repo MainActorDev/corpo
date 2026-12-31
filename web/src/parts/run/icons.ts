@@ -1,9 +1,9 @@
 import type { StepLine } from '../../../../server/src/api-types.ts'
 import { THINKING } from '../../state/format'
-import { CheckCircleIcon, EyeIcon, FileIcon, FilePlusIcon, FolderIcon, InfoIcon, MessageCircleQuestionIcon, MessageSquareIcon, UserRoundIcon, WrenchIcon } from '@lucide/vue'
+import { CheckCircleIcon, EyeIcon, FileIcon, FilePlusIcon, FolderIcon, GraduationCapIcon, InfoIcon, MessageCircleQuestionIcon, MessageSquareIcon, UserRoundIcon, WrenchIcon } from '@lucide/vue'
 
 const tools: Record<string, typeof FileIcon> = {
-  list_files: FolderIcon, read_file: FileIcon, write_file: FilePlusIcon, save_direction: FilePlusIcon, look_at_pages: EyeIcon, ask_owner: MessageCircleQuestionIcon, show_directions: MessageCircleQuestionIcon, hand_in: CheckCircleIcon,
+  open_skill: GraduationCapIcon, list_files: FolderIcon, read_file: FileIcon, write_file: FilePlusIcon, save_direction: FilePlusIcon, look_at_pages: EyeIcon, ask_owner: MessageCircleQuestionIcon, show_directions: MessageCircleQuestionIcon, hand_in: CheckCircleIcon,
 }
 const kinds = { model: MessageSquareIcon, tool: WrenchIcon, owner: UserRoundIcon, question: MessageCircleQuestionIcon, result: CheckCircleIcon, notice: InfoIcon }
 export const stepIcon = (s: StepLine) => tools[s.tool ?? ''] ?? kinds[s.kind]

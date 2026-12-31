@@ -10,9 +10,9 @@ import { count } from '../state/format'
 import { useAnswer } from '../state/live'
 import AgentRow from '../parts/agent/AgentRow.vue'
 import DayLanes from '../parts/agent/DayLanes.vue'
+import CompanyBar from '../parts/CompanyBar.vue'
 import Head from '../parts/Head.vue'
 import Loading from '../parts/Loading.vue'
-import BackBar from '../shell/BackBar.vue'
 
 useTitle('Company - Corpo')
 const route = useRoute()
@@ -37,7 +37,7 @@ watch(() => a.value && (joined.value?.id ?? true), async () => {
 
 <template>
   <main class="flex flex-col">
-    <BackBar title="Company"><Button size="sm" as-child><RouterLink to="/company/hire" aria-label="Hire an agent"><UserPlusIcon class="size-3.5" /><span>Hire<span class="max-md:hidden"> an agent</span></span></RouterLink></Button></BackBar>
+    <CompanyBar tab="agents"><Button size="sm" as-child><RouterLink to="/company/hire" aria-label="Hire an agent"><UserPlusIcon class="size-3.5" /><span>Hire<span class="max-md:hidden"> an agent</span></span></RouterLink></Button></CompanyBar>
     <Loading v-if="!a" class="flex-1" :problem="answer.problem" @retry="answer.reload" />
     <div v-else class="flex-1 overflow-y-auto" data-company>
       <header class="flex flex-wrap items-center gap-x-8 gap-y-3 border-b px-4 py-3" data-name="Heading">
