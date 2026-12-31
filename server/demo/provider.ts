@@ -6,6 +6,7 @@ import type { Price } from '../src/engine/limits.ts'
 import { ANSWERED } from '../src/engine/questions.ts'
 import type { Letter } from '../src/engine/designer.ts'
 import { demoPage } from './camera.ts'
+import { OPENED } from './skills.ts'
 import { BRIEF_TASK, CHAT_ANSWER, CHAT_LIST, CHAT_NOTE, CHAT_POINTS, CHAT_READY, CHAT_REASON, CHAT_TASK, COMPARISON, COMPARISON_TASK, DESIGN_QUESTION, DESIGN_TASK, DIRECTIONS, SAME_AGAIN, brief } from './texts.ts'
 
 export const DEMO_MODEL = 'demo-script'
@@ -37,6 +38,7 @@ const productManager = (answer: string): Turn[] => [
 const DESIGNER: Turn[] = [
   { say: 'I will see which files I was given.', tool: 'list_files', args: {}, seconds: 2 },
   { say: 'The brief is there. I read it before I draw.', tool: 'read_file', args: { path: 'docs/brief.md' }, seconds: 3 },
+  { say: `This fits the skill ${OPENED}. I open it before I draw.`, tool: 'open_skill', args: { name: OPENED }, seconds: 1 },
 ]
 const draw = (letter: Letter, again: boolean): Turn => ({
   say: letter === 'A' ? 'First the quiet direction: one day of work, told from top to bottom.' : 'Now the opposite: the whole company on one board.',

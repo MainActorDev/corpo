@@ -8,7 +8,17 @@ const SENT = 'corpo.sent:'
 /** Private windows and full storage throw. Then the text just does not survive a reload. */
 const store = {
   get: (key: string): string | null => { try { return sessionStorage.getItem(key) } catch { return null } },
-  set: (key: string, value: string): void => { try { if (value) sessionStorage.setItem(key, value); else sessionStorage.removeItem(key) } catch { /* see above */ } },
+  /** False when there is no room. Then the older text goes too, because it would come back as if it were the newest. */
+  set: (key: string, value: string): boolean => {
+    try {
+      if (value) sessionStorage.setItem(key, value)
+      else sessionStorage.removeItem(key)
+      return true
+    } catch {
+      try { sessionStorage.removeItem(key) } catch { /* see above */ }
+      return false
+    }
+  },
 }
 
 export function forgetTyped(): void {
@@ -17,11 +27,11 @@ export function forgetTyped(): void {
   } catch { /* see above */ }
 }
 
-/** A text box that keeps what is typed under this name until it is sent. */
-export function useTyped(name: MaybeRefOrGetter<string>): Ref<string> {
+/** A text box that keeps what is typed under this name until it is sent. `full` hears that it could not be kept. */
+export function useTyped(name: MaybeRefOrGetter<string>, full?: () => void): Ref<string> {
   const text = ref('')
   watch(() => toValue(name), n => { text.value = store.get(TYPED + n) ?? '' }, { immediate: true, flush: 'sync' })
-  watch(text, t => store.set(TYPED + toValue(name), t), { flush: 'sync' })
+  watch(text, t => { if (!store.set(TYPED + toValue(name), t)) full?.() }, { flush: 'sync' })
   return text
 }
 
@@ -40,7 +50,8 @@ function requestIdFor(name: string, what: string): string {
   return id
 }
 
-export function useSending(name: MaybeRefOrGetter<string>) {
+/** `inMemory`: the content does not survive a reload, so nothing of it is written into the browser either. */
+export function useSending(name: MaybeRefOrGetter<string>, inMemory = false) {
   const busy = ref(false)
   const problem = ref<Problem | null>(null)
   let last: { what: string; id: string } | null = null
@@ -52,7 +63,7 @@ export function useSending(name: MaybeRefOrGetter<string>) {
     problem.value = null
     const key = toValue(name)
     const what = JSON.stringify([url, content])
-    if (last?.what !== what) last = { what, id: requestIdFor(key, what) }
+    if (last?.what !== what) last = { what, id: inMemory ? newId() : requestIdFor(key, what) }
     try {
       const answer = await post<T>(url, { requestId: last.id, ...content })
       last = null
@@ -65,5 +76,10 @@ export function useSending(name: MaybeRefOrGetter<string>) {
       busy.value = false
     }
   }
-  return { busy, problem, send }
+  /** The owner gave it up, so nothing of its content stays in the browser. */
+  function forget(): void {
+    last = null
+    store.set(SENT + toValue(name), '')
+  }
+  return { busy, problem, send, forget }
 }

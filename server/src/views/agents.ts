@@ -5,18 +5,14 @@ import { differences, fieldsOf, hasWorked, mustAgent, mustVersion, versionsOf, t
 import type { Engine } from '../engine/engine.ts'
 import { dayOf, getLimits, startOfDay, used } from '../engine/limits.ts'
 import { guideFor } from '../engine/runner.ts'
+import { alwaysOf, MAX_ALWAYS, OPEN_SKILL } from '../engine/skills.ts'
+import { OWN_TOOLS, TOOLS } from '../engine/tools.ts'
 import type { Models } from '../models/store.ts'
 import { mayUse } from '../plugins/access.ts'
-import { dayBefore } from './settings.ts'
+import { startOfWeek } from './settings.ts'
+import { hasSkills, skillsFor } from './skills.ts'
 
 const LAST_RUNS = 20
-
-/** The names of the tools that an agent has without any plugin. A test compares them with what the model really gets. */
-const TOOLS = ['write_file', 'read_file', 'list_files', 'ask_owner', 'hand_in']
-const OWN_TOOLS: Record<string, readonly string[]> = {
-  coordinator: ['list_files', 'read_file', 'start_step', 'finish', 'ask_owner'],
-  designer: ['read_file', 'list_files', 'save_direction', 'look_at_pages', 'show_directions', 'ask_owner'],
-}
 
 interface RunRow {
   runId: string; agentId: string; taskId: string; threadId: string; projectId: string; title: string; state: RunState; startedAt: number; endedAt: number | null
@@ -43,10 +39,9 @@ export function agentPages(engine: Engine, models: Models) {
     const { timeZone } = getLimits(store)
     const now = store.now()
     const today = dayOf(now, timeZone)
-    const monday = dayBefore(today, (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7)
     return {
       day: { start: startOfDay(today, timeZone), now, timeZone },
-      runs: store.all<RunRow>(`${RUNS} where r.started_at>=? group by r.id order by r.started_at, r.rowid`, startOfDay(monday, timeZone)),
+      runs: store.all<RunRow>(`${RUNS} where r.started_at>=? group by r.id order by r.started_at, r.rowid`, startOfWeek(store)),
     }
   }
 
@@ -72,7 +67,7 @@ export function agentPages(engine: Engine, models: Models) {
     return {
       id: a.id, name: a.name, about: a.about, builtin: a.builtin, department: a.department, paused: a.paused_at !== null, version: a.version,
       model: modelOf(a), now: nowOf(a),
-      tools: [...OWN_TOOLS[a.builtin ?? ''] ?? TOOLS, ...pluginsOf(a).filter(p => p.allowed).flatMap(p => p.manifest.tools.map(t => t.name))],
+      tools: [...OWN_TOOLS[a.builtin ?? ''] ?? TOOLS, ...(hasSkills(store, a.id) ? [OPEN_SKILL] : []), ...pluginsOf(a).filter(p => p.allowed).flatMap(p => p.manifest.tools.map(t => t.name))],
       usedTodayMs: sum(mine.filter(r => r.startedAt >= day.start), msOf), weekMs: sum(mine, msOf), runsWeek: mine.length, tokensWeek: sum(mine, r => r.tokens),
     }
   }
@@ -105,13 +100,15 @@ export function agentPages(engine: Engine, models: Models) {
         agent: {
           ...lineOf(a, thisWeek()), prompt, maxOutputTokens, limits, added: guideFor(a.builtin),
           limitsForAll: { ms: runMs, tokens: runTokens, micros: runMicros },
-          can: { pause: a.builtin !== 'coordinator', remove: a.builtin === null && !hasWorked(store, id), copy: !isSpecial(a), restoreOriginal: original !== undefined, plugins: !isSpecial(a) },
+          can: { pause: a.builtin !== 'coordinator', remove: a.builtin === null && !hasWorked(store, id), copy: !isSpecial(a), restoreOriginal: original !== undefined, plugins: !isSpecial(a), skills: a.builtin !== 'coordinator' },
           isOriginal: original !== undefined && original.prompt === prompt && original.maxOutputTokens === maxOutputTokens,
           versions: versions.map((v, i) => ({
             nr: v.nr, createdAt: v.created_at, by: v.person_id === null ? null : people.get(v.person_id) ?? null,
             changed: versions[i + 1] ? differences(fieldsOf(versions[i + 1]!), fieldsOf(v)) : [],
           })),
           plugins: pluginsOf(a).map(p => ({ id: p.manifest.id, name: p.manifest.name, allowed: p.allowed })),
+          skills: a.builtin === 'coordinator' ? [] : skillsFor(store, id),
+          always: { used: alwaysOf(store, id), max: MAX_ALWAYS },
           runs: store.all<RunRow>(`${RUNS} where t.agent_id=? and r.started_at is not null group by r.id order by r.started_at desc, r.rowid desc limit ?`, id, LAST_RUNS)
             .map(r => ({ runId: r.runId, taskId: r.taskId, threadId: r.threadId, projectId: r.projectId, title: r.title, state: r.state, startedAt: r.startedAt, ms: msOf(r), tokensIn: r.tokensIn, tokensOut: r.tokensOut, calls: r.calls, version: r.version })),
         },

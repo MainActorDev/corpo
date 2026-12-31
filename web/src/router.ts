@@ -5,13 +5,17 @@ import CompanyView from './views/CompanyView.vue'
 import DecisionView from './views/DecisionView.vue'
 import FilesView from './views/FilesView.vue'
 import HireView from './views/HireView.vue'
+import ImportSkillView from './views/ImportSkillView.vue'
 import NeedsYouView from './views/NeedsYouView.vue'
 import NewProjectView from './views/NewProjectView.vue'
+import NewSkillView from './views/NewSkillView.vue'
 import NotFoundView from './views/NotFoundView.vue'
 import PluginView from './views/PluginView.vue'
 import ProjectView from './views/ProjectView.vue'
 import SettingsView from './views/SettingsView.vue'
 import SignInView from './views/SignInView.vue'
+import SkillsView from './views/SkillsView.vue'
+import SkillView from './views/SkillView.vue'
 import StartView from './views/StartView.vue'
 
 declare module 'vue-router' {
@@ -38,6 +42,10 @@ export const router = createRouter({
     { path: '/projects/:project/:thread', component: ProjectView, props: true, meta: focus },
     { path: '/company', component: CompanyView },
     { path: '/company/hire', component: HireView, meta: focus },
+    { path: '/company/skills', component: SkillsView },
+    { path: '/company/skills/new', component: NewSkillView, meta: focus },
+    { path: '/company/skills/import', component: ImportSkillView, meta: focus },
+    { path: '/company/skills/:skill', component: SkillView, props: true, meta: focus },
     { path: '/company/:agent', component: AgentView, props: true, meta: focus },
     { path: '/plugins/:id', component: PluginView, props: true },
     { path: '/settings', component: SettingsView },

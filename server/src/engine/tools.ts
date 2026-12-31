@@ -28,6 +28,13 @@ export interface ToolContext {
 
 export const MAX_FILE_BYTES = 1_000_000
 
+/** The names of the tools that an agent has without any plugin or skill. A test compares them with what the model really gets. */
+export const TOOLS = ['write_file', 'read_file', 'list_files', 'ask_owner', 'hand_in']
+export const OWN_TOOLS: Record<string, readonly string[]> = {
+  coordinator: ['list_files', 'read_file', 'start_step', 'finish', 'ask_owner'],
+  designer: ['read_file', 'list_files', 'save_direction', 'look_at_pages', 'show_directions', 'ask_owner'],
+}
+
 const path = z.string().describe('Path inside the project, for example "docs/brief.md"')
 
 /** `run` gets arguments that fit the schema, and the signal that stops a slow tool. */

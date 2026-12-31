@@ -13,6 +13,7 @@ import { agentRoutes } from './http/agents.ts'
 import { designRoutes } from './http/design.ts'
 import { modelRoutes } from './http/models.ts'
 import { settingsRoutes } from './http/settings.ts'
+import { skillRoutes } from './http/skills.ts'
 import { openKeys, type Keys } from './keys.ts'
 import { openModels, type Models } from './models/store.ts'
 import { pageLinks, type PageLinks } from './pages/address.ts'
@@ -84,7 +85,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
     req.log.info({ method: req.method, route: req.routeOptions.url ?? 'unknown', status: reply.statusCode, ms: Math.round(reply.elapsedTime) }, 'request')
   })
   app.setErrorHandler((e, req, reply) => {
-    const problem = toProblem(e)
+    const problem = toProblem(e, req.routeOptions.bodyLimit)
     if (problem.status >= 500) req.log.error({ route: req.routeOptions.url, ...whereFrom(e) }, 'request failed')
     if (problem.retryAfter !== undefined) reply.header('retry-after', problem.retryAfter)
     return reply.code(problem.status).send(answerOf(problem))
@@ -99,6 +100,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   settingsRoutes(app, engine, keys, search, models)
   modelRoutes(app, engine, models)
   agentRoutes(app, engine, models)
+  skillRoutes(app, engine)
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })

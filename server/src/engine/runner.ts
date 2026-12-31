@@ -13,6 +13,7 @@ import { getLimits, inputBound, keepOpenCalls, release, remainingMs, reserve, se
 import { hasPictures, isBlind, setBlind, withBytes, withNewestPictures } from './looks.ts'
 import { askAboutProblem } from './questions.ts'
 import { claimRun, isOwn, mustOwn, nextQueued, putBack, type Claim } from './queue.ts'
+import { knownTools, skillPart, skillTools } from './skills.ts'
 import { getTask } from './state.ts'
 import { makeTools, ToolRefusal } from './tools.ts'
 
@@ -223,7 +224,8 @@ export class Runner {
     const designs = isDesigner(store, task.id)
     /** Not known counts as yes: the first request with a picture finds it out. */
     const sees = (model: ModelInUse) => model.images !== false && !this.#cannotSee.has(model.model)
-    const own = (routing ? coordinatorTools(context) : designs ? designerTools({ ...context, sees: () => { const now = service(); return 'none' in now || sees(now) } }) : makeTools(context)).map(guarded)
+    const known = knownTools(store, this.#o.plugins)
+    const own = (routing ? coordinatorTools(context) : designs ? designerTools({ ...context, sees: () => { const now = service(); return 'none' in now || sees(now) } }) : makeTools(context)).concat(routing ? [] : skillTools(context, known)).map(guarded)
     const added = routing || designs ? [] : this.#o.plugins.map(p => ({ id: p.id, tools: p.tools(context).map(t => guarded({
       ...t,
       // Also here: the access can go away between the answer of the model and this call.
@@ -325,8 +327,10 @@ export class Runner {
       },
     }
 
+    // The rules of Corpo come last, so that they hold whatever a skill says.
+    const skills = routing ? '' : skillPart(store, task.id, known)
     try {
-      await runLoop(`${agent.prompt}\n\n${guideFor(routing ? 'coordinator' : designs ? 'designer' : null)}`, start.userMessage, {
+      await runLoop(`${agent.prompt}\n\n${skills ? `${skills}\n\n` : ''}${guideFor(routing ? 'coordinator' : designs ? 'designer' : null)}`, start.userMessage, {
         // All pictures come through as they are saved: which of them the model gets is decided above.
         provider, tools, history: start.history, images: start.images, maxImagesPerTurn: Number.MAX_SAFE_INTEGER, signal: stop.signal,
         // The limits are ours, checked before every call. Steward only cuts a call that outlasts the run's time.

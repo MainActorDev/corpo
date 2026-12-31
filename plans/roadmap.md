@@ -8,7 +8,7 @@ Every step ends with a proof from real work. The next step waits for it.
 
 | # | Step | What it adds | Proof | Plan |
 |---|---|---|---|---|
-| 1 | Agents and skills | Create agents; skills, a model and a backup model for each; a record of who changed what | A new Copywriter finishes real work, also when its first model is down | `20261230T152343Z-agents-and-skills-plan.md`, approved, stage 1 in work |
+| 1 | Agents and skills | Create agents; skills, a model and a backup model for each; a record of who changed what | A new Copywriter finishes real work, also when its first model is down | `20261230T152343Z-agents-and-skills-plan.md`, approved, stage 1 merged, stage 2 in work |
 | 2 | Morning brief | First plugin standard, private catalogue, scheduler, one display; speed is measured | Seven useful briefs in a row | later |
 | 3 | Knowledge | Knowledge for each project and one for all | A second project starts without explaining things again | later |
 | 4 | Server, phone and people | Runs without the Mac, backups, phone notices, one versioned API; then invites, approval and roles | The brief arrives while the Mac is off | later |

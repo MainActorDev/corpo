@@ -39,7 +39,7 @@ export const ended = (s: TaskState): boolean => s === 'done' || s === 'stopped'
 export const wordOf = (t: Pick<TaskInfo, 'waitsForCamera'>): string | undefined => t.waitsForCamera ? 'Waits for pictures of its pages' : undefined
 
 const TOOLS: Record<string, string> = {
-  list_files: 'Looks at the files', read_file: 'Reads', write_file: 'Writes', ask_owner: 'Asks you', hand_in: 'Hands in the work',
+  list_files: 'Looks at the files', read_file: 'Reads', write_file: 'Writes', ask_owner: 'Asks you', hand_in: 'Hands in the work', open_skill: 'Opens the skill',
   save_direction: 'Saves', look_at_pages: 'Looks at its pages', show_directions: 'Asks you to pick',
 }
 /** While the answer of a model is on its way. Nobody sees more of it until it is whole. */

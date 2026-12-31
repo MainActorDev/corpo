@@ -6,11 +6,13 @@ import { addAgent, changeAgent, pauseAgent, removeAgent, restoreAgent } from '..
 import type { Engine } from '../engine/engine.ts'
 import { once } from '../engine/owner.ts'
 import { MAX_OUTPUT_TOKENS } from '../engine/runner.ts'
+import { setUse } from '../engine/skills.ts'
 import type { Models } from '../models/store.ts'
 import { changeAccess } from '../plugins/access.ts'
 import { agentPages } from '../views/agents.ts'
 import { BOUNDS } from '../views/settings.ts'
 import { id, line, requestId, whole } from './input.ts'
+import { useFields } from './skills.ts'
 
 const Id = z.object({ id })
 const nr = z.int().positive()
@@ -26,7 +28,7 @@ const fields = {
   maxOutputTokens: whole(1000, MAX_OUTPUT_TOKENS),
   limits: z.strictObject({ ms: own(BOUNDS.taskMs), tokens: own(BOUNDS.taskTokens), micros: own(BOUNDS.taskMicros) }),
 }
-const NewAgent = z.object({ requestId, ...fields, maxOutputTokens: fields.maxOutputTokens.default(32_000), modelId: id.nullable(), plugins: z.array(id).max(100) })
+const NewAgent = z.object({ requestId, ...fields, maxOutputTokens: fields.maxOutputTokens.default(32_000), modelId: id.nullable(), plugins: z.array(id).max(100), skills: z.array(z.strictObject({ skillId: id, ...useFields })).max(1000).default([]) })
 /** An agent from before may have no line about it, and must not need one for another change. */
 const ChangeAgent = z.object({ requestId, basedOn: nr, ...fields, about: words(200, 0) })
 const Pause = z.object({ requestId, paused: z.boolean() })
@@ -45,11 +47,12 @@ export function agentRoutes(app: FastifyInstance, engine: Engine, models: Models
   })
 
   app.post('/api/agents', async (req): Promise<NewAgentAnswer> => {
-    const { requestId, modelId, plugins, ...f } = NewAgent.parse(req.body)
-    return once(store, requestId, req.person, ['new-agent', JSON.stringify([f, modelId, plugins])], () => {
+    const { requestId, modelId, plugins, skills, ...f } = NewAgent.parse(req.body)
+    return once(store, requestId, req.person, ['new-agent', JSON.stringify([f, modelId, plugins, skills])], () => {
       const agentId = addAgent(store, f)
       if (modelId !== null) models.choose(agentId, modelId)
       for (const plugin of plugins) changeAccess(store, engine.plugins, plugin, agentId, true)
+      for (const { skillId, ...use } of skills) setUse(store, skillId, agentId, { on: true, ...use })
       return { agentId }
     })
   })

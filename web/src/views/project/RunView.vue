@@ -2,7 +2,8 @@
 import type { AgentInfo, ProjectAnswer, Step, ThreadAnswer } from '../../../../server/src/api-types.ts'
 import { ArrowRightIcon } from '@lucide/vue'
 import { computed, nextTick, reactive, ref } from 'vue'
-import { elapsed, span } from '../../state/format'
+import { elapsed, ended, span } from '../../state/format'
+import { listed } from '../../state/skills'
 import { isCall, placed } from '../../state/steps'
 import { Conversation, ConversationScrollButton } from '../../elements/conversation'
 import QuestionCard from '../../parts/QuestionCard.vue'
@@ -12,6 +13,7 @@ import RunFacts from '../../parts/run/RunFacts.vue'
 import RunTrace from '../../parts/run/RunTrace.vue'
 import StepRow from '../../parts/run/StepRow.vue'
 import Segments from '../../parts/Segments.vue'
+import SkillLine from '../../parts/skill/SkillLine.vue'
 import WebMark from '../../parts/WebMark.vue'
 import YouMessage from '../../parts/YouMessage.vue'
 
@@ -47,6 +49,16 @@ const agentOf = (threadId: string): AgentInfo | undefined => props.project?.thre
 const given = computed(() => (props.project?.threads ?? []).flatMap(t => t.task?.waitsFor.some(w => w.taskId === task.value.id && w.arrived) ? [t.task.agent] : []))
 const waits = computed(() => task.value.waitsFor.filter(w => !w.arrived))
 
+/** A skill in the instructions is never opened, so without this line it would seem that it was not used. */
+const always = computed(() => {
+  const all = task.value.skills.filter(s => s.use === 'always')
+  return all.length ? `Always in its instructions: ${all.map(s => `${s.name}, version ${s.version}`).join('; ')}.` : ''
+})
+const unopened = computed(() => {
+  const fits = task.value.skills.filter(s => s.use === 'fits')
+  return ended(task.value.state) && fits.length && !fits.some(s => s.opened) ? `No skill was opened. It could have opened ${listed(fits.map(s => s.name))}.` : ''
+})
+
 async function show(id: string) {
   kind.value = 'all'
   toggle(id, true)
@@ -76,7 +88,7 @@ async function show(id: string) {
         </p>
         <p v-for="w in waits" :key="w.taskId" class="mt-1 text-muted-foreground text-xs">Files of "{{ w.title }}" {{ w.state === 'stopped' ? 'will not come, because that task was stopped' : 'have not come yet' }}</p>
       </div>
-      <div class="divide-y divide-border/60 pb-2" data-steps><StepRow v-for="p in steps" :key="p.step.id" :placed="p" :thread="path" :open="opened[p.step.id] ?? false" @update:open="v => toggle(p.step.id, v)" /></div>
+      <div class="divide-y divide-border/60 pb-2" data-steps><SkillLine v-if="kind === 'all' && always" :text="always" :at="0" /><StepRow v-for="p in steps" :key="p.step.id" :placed="p" :thread="path" :open="opened[p.step.id] ?? false" @update:open="v => toggle(p.step.id, v)" /><SkillLine v-if="kind === 'all' && unopened" :text="unopened" :at="used" /></div>
       <div v-if="answer.files.length || answer.posts.length || answer.question || late" class="space-y-4 border-t bg-inset px-4 py-4 max-md:px-3" data-name="Outcome">
         <div v-if="answer.files.length" class="divide-y overflow-hidden rounded-md border bg-card" data-files><FileRow v-for="f in answer.files" :key="f.versionId" :file="f" :thread="path" :by="task.agent" :given="given" /></div>
         <YouMessage v-for="p in answer.posts" :key="p.id" :post="p" in-thread />

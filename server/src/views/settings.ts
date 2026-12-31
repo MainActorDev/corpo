@@ -3,7 +3,7 @@ import type { AgentInfo, LimitsAnswer, LimitValues, ModelsAnswer, PluginsAnswer,
 import { mayGetPlugins } from '../engine/coordinator.ts'
 import type { Engine } from '../engine/engine.ts'
 import type { Store } from '../db/store.ts'
-import { dayLimit, dayOf, getLimits, measuredOf, measuredOnDay, type Limits } from '../engine/limits.ts'
+import { dayLimit, dayOf, getLimits, measuredOf, measuredOnDay, startOfDay, type Limits } from '../engine/limits.ts'
 import type { Keys } from '../keys.ts'
 import { MODEL_OF_AGENT, type Models } from '../models/store.ts'
 import { mayUse } from '../plugins/access.ts'
@@ -26,6 +26,13 @@ export const limitValues = (l: Limits): LimitValues =>
 
 /** The day `back` days before this one. Counted on the calendar, so a change of the clock does not matter. */
 export const dayBefore = (day: string, back: number): string => new Date(Date.parse(`${day}T00:00:00Z`) - back * DAY_MS).toISOString().slice(0, 10)
+
+/** Midnight of this week's Monday in the time zone of the owner. */
+export function startOfWeek(store: Store): number {
+  const { timeZone } = getLimits(store)
+  const today = dayOf(store.now(), timeZone)
+  return startOfDay(dayBefore(today, (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7), timeZone)
+}
 
 const SUMS = `count(*) calls,
   coalesce(sum(case when s.state='settled' then s.micros else 0 end),0) settledMicros, coalesce(sum(case when s.state<>'settled' then s.micros else 0 end),0) reservedMicros,

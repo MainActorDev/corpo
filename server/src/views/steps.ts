@@ -8,6 +8,8 @@ import { DECIDE } from '../engine/coordinator.ts'
 import { NEITHER } from '../engine/decision.ts'
 import { DESIGNER_TOO_LONG } from '../engine/designer.ts'
 import { ANSWERED } from '../engine/questions.ts'
+import { MAIN } from '../engine/skill-files.ts'
+import { OPEN_SKILL, skillsOfTask, type KeptSkill } from '../engine/skills.ts'
 import { projectPath } from '../files.ts'
 import { picturesOfRun } from './design.ts'
 
@@ -45,7 +47,7 @@ export function oneLine(text: string): string {
 function makeStep(kind: StepKind, id: string | number, startedAt: number, rest: Partial<Omit<Step, 'detail'>>, detail: { arguments?: string | null; result?: string | null; error?: string | null } = {}): Step {
   const texts = [detail.arguments, detail.result, detail.error].map(t => t == null ? null : cutText(t))
   return {
-    id: `${kind}-${id}`, kind, tool: null, target: null, title: null, state: 'ok', startedAt, endedAt: startedAt, usage: null, fileVersionId: null, pictures: [], ...rest,
+    id: `${kind}-${id}`, kind, tool: null, target: null, title: null, state: 'ok', startedAt, endedAt: startedAt, usage: null, fileVersionId: null, pictures: [], skill: null, ...rest,
     detail: { arguments: texts[0]?.text ?? null, result: texts[1]?.text ?? null, error: texts[2]?.text ?? null, cut: texts.some(t => t?.cut) },
   }
 }
@@ -75,6 +77,7 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
     }, { result: said || null, error: !failed ? null : s.refused === 0 ? 'The model service could not be reached. It cost nothing.' : s.refused !== null ? `The model service refused this call (code ${s.refused}). It cost nothing.` : unusable ? ENDED[s.finish!]! : 'No answer came from the model.' }))
   }
 
+  const skills = skillsOfTask(store, taskId)
   const goesOn = (runId: string) => store.get(`select 1 from run where id=? and state in ('queued','working')`, runId) !== undefined
   const fileVersion = (path: string, version: number) => store.get<{ id: string }>(
     'select v.id from file_version v join file f on f.id=v.file_id where f.project_id=? and f.path=? and v.version=?', projectId, path, version)?.id ?? null
@@ -105,6 +108,15 @@ export function stepsOf(engine: Engine, taskId: string): Step[] {
       // A call that was cut or never ran got its note later, so the time of the note is not its end.
       const endedAt = effect?.created_at ?? (result && result.content !== CUT && result.content !== NOT_RUN ? result.row.created_at : null)
       const { target, fileVersionId } = describeCall(name, call.function.arguments, failed ? null : text, fileVersion)
+      if (name === OPEN_SKILL) {
+        const skill = failed || live ? null : skillOf(call.function.arguments, skills)
+        const title = skill && (skill.file === null ? `Opened the skill ${skill.name}, version ${skill.version}` : `Read ${oneLine(skill.file)} of the skill ${skill.name}, version ${skill.version}`)
+        add(row.seq, 2 + i, makeStep('tool', `${row.seq}-${i}`, startedAt, { tool: name, target: skill ? null : target, title, skill, state: live ? 'running' : failed ? 'failed' : 'ok', endedAt },
+          { arguments: call.function.arguments, result: failed ? null : text, error: failed ? text : null }))
+        if (live) break
+        startedAt = endedAt ?? startedAt
+        continue
+      }
       // The call itself is over at once. The look lasts until the pictures are there.
       const look = name === 'look_at_pages' && !failed && !live ? store.get<{ state: string; closed_at: number | null; created_at: number }>('select state, closed_at, created_at from look where run_id=?', row.run_id) : undefined
       if (look && look.state !== 'done') {
@@ -152,10 +164,19 @@ function titleOf(tool: string, result: string | null): string | null {
   return tool === 'look_at_pages' ? 'Looked at the pages' : tool === 'show_directions' ? 'Asked you to pick' : null
 }
 
+/** Null for one that is always in the instructions: the agent was only told so, and nothing was opened. */
+function skillOf(json: string, skills: readonly KeptSkill[]): Step['skill'] {
+  const args = Object(JSON.parse(json)) as { name?: unknown; file?: unknown }
+  const s = skills.find(x => x.name === args.name)
+  const file = typeof args.file === 'string' && args.file !== MAIN ? args.file : null
+  return s && (file !== null || s.use === 'fits') ? { id: s.id, name: s.name, version: s.version, file, versionNow: s.versionNow } : null
+}
+
 function describeCall(tool: string, json: string, result: string | null, fileVersion: (path: string, version: number) => string | null): { target: string | null; fileVersionId: string | null } {
-  let args: { path?: unknown; version?: unknown; query?: unknown; url?: unknown; direction?: unknown; question?: unknown }
+  let args: { path?: unknown; version?: unknown; query?: unknown; url?: unknown; direction?: unknown; question?: unknown; name?: unknown }
   try { args = Object(JSON.parse(json)) as typeof args } catch { return { target: null, fileVersionId: null } }
   const web = tool === 'web_search' ? args.query : tool === 'web_read' ? args.url : undefined
+  if (tool === OPEN_SKILL) return { target: typeof args.name === 'string' ? oneLine(args.name) : null, fileVersionId: null }
   if (typeof web === 'string') return { target: oneLine(web), fileVersionId: null }
   if (tool === 'show_directions' && typeof args.question === 'string') return { target: oneLine(args.question), fileVersionId: null }
   if (tool === 'save_direction' && (args.direction === 'A' || args.direction === 'B')) args.path = `design/direction-${args.direction.toLowerCase()}.html`
@@ -172,4 +193,4 @@ function describeCall(tool: string, json: string, result: string | null, fileVer
   }
 }
 
-export const lineOf = ({ detail: _detail, fileVersionId: _fileVersionId, pictures: _pictures, ...line }: Step): StepLine => line
+export const lineOf = ({ detail: _detail, fileVersionId: _fileVersionId, pictures: _pictures, skill: _skill, ...line }: Step): StepLine => line

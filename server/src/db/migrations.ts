@@ -383,4 +383,33 @@ export const MIGRATIONS: readonly string[] = [
   update task set agent_version_id='first-' || agent_id
     where state not in ('done','stopped') and exists(select 1 from message where task_id=task.id);
   `,
+  `
+  -- version: the number of the newest row in skill_version. A removed skill stays, because tasks refer to its versions.
+  create table skill(
+    id text primary key, name text not null, version integer not null, created_at integer not null, removed_at integer
+  ) strict;
+  create unique index skill_name on skill(name) where removed_at is null;
+  create table skill_version(
+    id text primary key, skill_id text not null references skill(id), nr integer not null, name text not null, description text not null,
+    person_id text references person(id), created_at integer not null, unique(skill_id, nr)
+  ) strict;
+  -- The texts are in here and not in the file store, so that its clean-up cannot touch them.
+  create table skill_file(
+    skill_version_id text not null references skill_version(id), path text not null, text text not null, primary key(skill_version_id, path)
+  ) strict;
+
+  -- How an agent uses a skill. own: its values for the settings, by their id.
+  create table agent_skill(
+    agent_id text not null references agent(id), skill_id text not null references skill(id), "on" integer not null check("on" in (0,1)),
+    use text not null check(use in ('fits','always')), own text not null, primary key(agent_id, skill_id)
+  ) strict;
+
+  -- What a task got with its first message, and keeps to its end. final: the values of the settings, by their id.
+  -- opened_at: when the agent opened it for the first time.
+  create table task_skill(
+    task_id text not null references task(id), skill_version_id text not null references skill_version(id),
+    use text not null check(use in ('fits','always')), final text not null, opened_at integer, primary key(task_id, skill_version_id)
+  ) strict;
+  create index task_skill_version on task_skill(skill_version_id);
+  `,
 ]

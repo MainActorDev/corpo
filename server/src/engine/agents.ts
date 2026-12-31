@@ -150,6 +150,7 @@ export function removeAgent(store: Store, id: string): void {
   if (a.builtin) throw new OwnerError('in_use', `Corpo made this agent, so it cannot be removed.${a.builtin === 'coordinator' ? '' : ' Pause it instead.'}`)
   if (hasWorked(store, id)) throw new OwnerError('in_use', `${a.name} has worked, and its work would lose its author. Pause it instead.`)
   store.run('delete from plugin_access where agent_id=?', id)
+  store.run('delete from agent_skill where agent_id=?', id)
   store.run('delete from agent_version where agent_id=?', id)
   store.run('delete from agent where id=?', id)
   store.event('agent.removed', {}, { agent: id })
