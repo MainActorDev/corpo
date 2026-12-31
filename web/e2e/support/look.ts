@@ -46,6 +46,7 @@ export async function look(page: Page, what: string): Promise<void> {
     await page.evaluate(d => document.documentElement.classList.toggle('dark', d), theme === 'dark')
     // Colours move for a moment after the change, and a part can start when the part around it is done.
     await page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity))
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${what.replace(/\W+/g, '-')}-${page.viewportSize()!.width}-${theme}.png` })
     const m = await measure(page)
     expect(m.texts, what).toBeGreaterThan(2)
     expect.soft(m.wrong, `${what}, ${theme}, lowest contrast ${m.lowest.toFixed(2)}`).toEqual(NONE)

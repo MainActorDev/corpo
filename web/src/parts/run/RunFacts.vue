@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Step, TaskInfo } from '../../../../server/src/api-types.ts'
 import { computed } from 'vue'
-import { doing, elapsed, ended, span, wordOf } from '../../state/format'
+import { doing, elapsed, ended, modelOf, span, wordOf } from '../../state/format'
 import { isCall } from '../../state/steps'
 import Amounts from './Amounts.vue'
 import StepNow from './StepNow.vue'
@@ -14,6 +14,12 @@ const said = computed(() => ({
   working: props.task.runningSince === null ? 'Starts again soon' : doing(running.value), needs_you: 'Waits for your answer', stopped: 'Stopped by you', done: 'Finished', waiting: wordOf(props.task) ?? 'Not started', queued: 'Starts next',
 })[props.task.state])
 const calls = computed(() => props.steps.filter(isCall))
+/** Why the backup works, in the words of its notice: "No credit at z.ai, so GLM goes on." without the end. */
+const why = computed(() => {
+  const said = props.steps.findLast(s => s.backup && !s.backup.back)?.target ?? ''
+  const end = said.lastIndexOf(`, so ${props.task.backup?.model} `)
+  return end < 0 ? said : `${said.slice(0, end)}.`
+})
 const failed = computed(() => calls.value.filter(s => s.state === 'failed').length)
 </script>
 
@@ -25,9 +31,10 @@ const failed = computed(() => calls.value.filter(s => s.state === 'failed').leng
       <StopTask v-if="!ended(task.state)" :task="task" />
     </div>
     <div class="data flex flex-wrap items-center gap-x-4 px-4 pb-2 text-muted-foreground max-md:px-3">
-      <span class="md:hidden">{{ task.agent.model }}</span>
+      <span class="[overflow-wrap:anywhere] md:hidden" data-model-now>{{ modelOf(task) }}</span>
       <Amounts :task="task" :step="running" />
       <span data-field="calls">{{ calls.length }} tool {{ calls.length === 1 ? 'call' : 'calls' }}<span v-if="failed" class="text-bad">, {{ failed }} failed</span></span>
     </div>
+    <p v-if="task.backup" class="px-4 pb-2 text-muted-foreground text-xs [overflow-wrap:anywhere] max-md:px-3" data-on-backup><span class="text-foreground">On its backup model {{ task.backup.model }}.</span> {{ why }}</p>
   </div>
 </template>

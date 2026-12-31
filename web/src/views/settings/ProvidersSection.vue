@@ -4,9 +4,10 @@ import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@repo/shadcn-vue/components/ui/dialog'
 import { computed, nextTick, ref } from 'vue'
 import { announce } from '../../state/announce'
-import { count, dollars, when } from '../../state/format'
+import { now } from '../../state/clock'
+import { count, dollars, timeOf, when } from '../../state/format'
 import { changed } from '../../state/live'
-import { formats, noModel, pictureSays, testResults } from '../../state/models'
+import { formats, noModel, pictureSays, restWords, savedModels, testResults } from '../../state/models'
 import { useSending } from '../../state/sending'
 import Failed from '../../parts/Failed.vue'
 import Head from '../../parts/Head.vue'
@@ -73,7 +74,7 @@ function ask(what: Removal['what'], x: { id: string, name: string }) {
   remover.problem.value = null
   asking.value = true
 }
-const loses = computed(() => removing.value?.what === 'key' ? 'Every agent that uses one of its models stops before its next step and asks you for a key.'
+const loses = computed(() => removing.value?.what === 'key' ? 'Every agent that uses one of its models goes on with its backup, or stops before its next step and asks you for a key.'
   : removing.value?.what === 'provider' ? 'Its key and its models go too. What they cost stays in the numbers.' : 'What it cost stays in the numbers.')
 async function remove() {
   const { what, id, name } = removing.value!
@@ -85,23 +86,39 @@ async function remove() {
   announce(what === 'key' ? `The key of ${name} is removed` : `${name} is removed`)
 }
 
-const options = computed(() => props.answer.models.map(m => [m.id, props.answer.providers.length > 1 ? `${m.name}, ${providerOf(m).name}` : m.name] as const))
+const options = computed(() => savedModels(props.answer))
 const defaultName = computed(() => props.answer.models.find(m => m.id === props.answer.defaultModel)?.name ?? '')
 const choosing = ref('')
 const chooser = useSending(() => `choose-model:${choosing.value}`)
-let last: [string | null, string | null] = [null, null]
+let last: [url: string, content: { agentId: string | null, modelId?: string | null, backup?: string }] = ['', { agentId: null }]
 /** Goes up when a choice did not work, so that the list shows again what is true. */
 const again = ref(0)
-async function choose(agentId: string | null, modelId: string | null) {
-  last = [agentId, modelId]
-  choosing.value = agentId ?? ''
-  const done = await chooser.send<SavedAnswer>('/api/models/choose', { agentId, modelId })
+const choose = (agentId: string | null, modelId: string | null) => save('/api/models/choose', { agentId, modelId })
+/** For everyone. An agent gets another one on its own page. */
+const chooseBackup = (backup: string) => save('/api/models/choose-backup', { agentId: null, backup })
+async function save(...what: typeof last) {
+  last = what
+  choosing.value = what[1].agentId ?? ''
+  const done = await chooser.send<SavedAnswer>(...what)
   if (!done)
     return void again.value++
   changed(TOUCHED, done.asOf)
   announce('Saved. It counts from the next model call.')
 }
-const price = (m: ModelInfo) => m.price ? `$${dollars(m.price.input)} in, $${dollars(m.price.output)} out` : 'not measured'
+const price = (m: ModelInfo) => m.price ? `$${dollars(m.price.input)} in, $${dollars(m.price.output)} out` : 'no price for each call'
+/** The two models for everyone, when they are two. */
+const both = computed(() => {
+  const { models, defaultModel, defaultBackup } = props.answer
+  return defaultModel === defaultBackup ? [] : [defaultModel, defaultBackup].flatMap(id => models.find(m => m.id === id) ?? [])
+})
+const backupIsDefault = computed(() => !!props.answer.defaultBackup && props.answer.defaultBackup === props.answer.defaultModel)
+/** With one model only there is nothing to choose, but a choice from before can be taken back. */
+const mayBackUp = computed(() => props.answer.models.length > 1 || !!props.answer.defaultBackup)
+/** No event comes at the end of a rest, so the clock of the page ends it. */
+const atRest = (m: ModelInfo) => !!m.rest && m.rest.until > now.value
+/** A backup that rests too is not passed on to, so nothing is said about it then. */
+const passes = (m: ModelInfo) => props.answer.uses.some(u => (u.choice ?? props.answer.defaultModel) === m.id && props.answer.models.some(b => b.id === u.backupNow && !atRest(b)))
+const rests = (m: ModelInfo) => atRest(m) ? `Rests until ${timeOf(m.rest!.until)}: ${restWords[m.rest!.reason]}.${passes(m) ? ' New tasks start with their backup.' : ''}` : ''
 const found = (m: ModelInfo) => m.found && !m.found.reportsUsage ? ' It does not report how many tokens it used, so every call counts at its highest possible number.' : ''
 </script>
 
@@ -128,6 +145,7 @@ const found = (m: ModelInfo) => m.found && !m.found.reportsUsage ? ' It does not
           <div class="min-w-56 flex-1 text-[13px]">
             <p class="flex flex-wrap items-center gap-x-3"><span class="font-medium">{{ m.name }}</span><CopyText :text="m.model" what="the model ID" /></p>
             <p class="text-muted-foreground" data-price>Reads {{ count(m.contextTokens) }} tokens at once. <template v-if="m.price">For a million tokens: {{ price(m) }}.</template><template v-else>No price for each call, so its cost is not measured.</template></p>
+            <p v-if="rests(m)" data-rests>{{ rests(m) }}</p>
             <p class="text-muted-foreground" data-reads-pictures>Reads pictures: {{ { yes: 'yes', no: 'no', unknown: 'not known yet' }[m.readsPictures] }}</p>
             <p v-if="pictureSays(m, p.name)" class="text-muted-foreground [overflow-wrap:anywhere]" data-picture-says>{{ pictureSays(m, p.name) }}</p>
           </div>
@@ -150,10 +168,13 @@ const found = (m: ModelInfo) => m.found && !m.found.reportsUsage ? ' It does not
   <section v-if="answer.models.length" data-name="By agent">
     <Head title="By agent" as="h3" note="A change counts from the next model call" />
     <div class="divide-y divide-border/60 border-y">
-      <SettingRow name="Default for all" note="Agents without a choice of their own use it"><Pick :key="`default ${again} ${answer.defaultModel}`" class="w-64 max-md:w-56" label="Default model for all" :model-value="answer.defaultModel ?? ''" :options="options" :disabled="chooser.busy.value" @update:model-value="v => choose(null, v)" /></SettingRow>
-      <SettingRow v-for="u in answer.uses" :key="u.agent.id" :name="u.agent.name" :data-use="u.agent.name"><Pick :key="`${again} ${u.choice}`" class="w-64 max-md:w-56" :label="`Model of ${u.agent.name}`" :model-value="u.choice ?? ''" :options="[['', `Default, ${defaultName}`], ...options]" :disabled="chooser.busy.value" @update:model-value="v => choose(u.agent.id, v || null)" /></SettingRow>
+      <SettingRow name="Default for all" note="Agents without a choice of their own use it"><span class="w-64 max-md:w-56"><Pick :key="`default ${again} ${answer.defaultModel}`" label="Default model for all" :model-value="answer.defaultModel ?? ''" :options="options" :disabled="chooser.busy.value" @update:model-value="v => choose(null, v)" /></span></SettingRow>
+      <SettingRow v-if="mayBackUp" name="Backup model" :note="`It goes on when the first model has no credit, does not accept the key, is too busy or cannot be reached. An agent can have another one, on its own page.${backupIsDefault ? ' This one is also the default, so it helps only agents with another model.' : ''}`"><span class="w-64 max-md:w-56"><Pick :key="`backup ${again} ${answer.defaultBackup}`" label="Backup model for all" :model-value="answer.defaultBackup ?? 'none'" :options="[['none', 'None'], ...options]" :disabled="chooser.busy.value" @update:model-value="chooseBackup" /></span></SettingRow>
+      <SettingRow v-else name="Backup model" note="It goes on when the first model cannot. For that you need a second model."><Button size="sm" variant="outline" :disabled="open === 'new'" @click="show({ kind: 'new' })">Add a second model</Button></SettingRow>
+      <SettingRow v-if="both.length === 2" name="For a million tokens" data-both-prices><template #value><span v-for="m in both" :key="m.id" class="[overflow-wrap:anywhere]">{{ m.name }}: <span class="whitespace-nowrap text-muted-foreground">{{ price(m) }}</span></span></template></SettingRow>
+      <SettingRow v-for="u in answer.uses" :key="u.agent.id" :name="u.agent.name" :data-use="u.agent.name"><span class="w-64 max-md:w-56"><Pick :key="`${again} ${u.choice}`" :label="`Model of ${u.agent.name}`" :model-value="u.choice ?? ''" :options="[['', `Default, ${defaultName}`], ...options]" :disabled="chooser.busy.value" @update:model-value="v => choose(u.agent.id, v || null)" /></span></SettingRow>
     </div>
-    <Failed class="px-4 py-2" :problem="chooser.problem.value" :busy="chooser.busy.value" what="Not saved." @again="choose(...last)" />
+    <Failed class="px-4 py-2" :problem="chooser.problem.value" :busy="chooser.busy.value" what="Not saved." @again="save(...last)" />
   </section>
 
   <Dialog v-model:open="asking">

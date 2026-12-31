@@ -32,6 +32,9 @@ export const dayOf = (at: number): string => day.format(at)
 /** The time worked so far. It goes on only while the server says that it works on the task. */
 export const elapsed = (t: TaskInfo): number => t.used.ms + (t.runningSince === null ? 0 : Math.max(0, now.value - t.runningSince))
 
+/** The model that really works on it: its backup, while that goes on. */
+export const modelOf = (t: Pick<TaskInfo, 'agent' | 'backup'>): string => t.backup?.model ?? t.agent.model
+
 export const statusOf: Record<TaskState, Status> = { waiting: 'waiting', queued: 'queued', working: 'working', needs_you: 'needs', stopped: 'halted', done: 'done' }
 export const ended = (s: TaskState): boolean => s === 'done' || s === 'stopped'
 

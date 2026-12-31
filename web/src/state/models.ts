@@ -1,5 +1,5 @@
 // AI providers and models in words: the ready-made choices, what a test says, and the form between text and numbers.
-import type { Effort, KeyHeader, Measured, ModelFields, ModelInfo, ModelsAnswer, ModelTestResult, ProviderFormat } from '../../../server/src/api-types.ts'
+import type { Effort, KeyHeader, Measured, ModelFields, ModelInfo, ModelsAnswer, ModelTestResult, ProviderFormat, SwitchReason } from '../../../server/src/api-types.ts'
 import type { State } from '../parts/states.ts'
 import { dollars, grouped, microsOf } from './format.ts'
 
@@ -17,10 +17,13 @@ export function pictureSays(m: ModelInfo, who: string): string {
   return t.said || code ? `The last test with a picture failed${code}${said}` : 'The last test with a picture got no whole answer.'
 }
 
-/** Nobody can think: no model is chosen, or the key of the chosen one was removed. */
+/** Nobody can think: no model is chosen, or the key of the chosen one was removed and no backup goes on. */
 export function noModel(d: ModelsAnswer): boolean {
-  const m = d.models.find(x => x.id === d.defaultModel)
-  return !m || d.providers.find(p => p.id === m.providerId)?.key === 'removed'
+  const works = (id: string | null) => {
+    const m = d.models.find(x => x.id === id)
+    return !!m && d.providers.find(p => p.id === m.providerId)?.key !== 'removed'
+  }
+  return !works(d.defaultModel) && !(d.defaultModel && works(d.defaultBackup))
 }
 
 /** The fields of a model as text. `priced` is empty until the owner says whether there is a price. */
@@ -108,9 +111,23 @@ export const testResults: Record<ModelTestResult, { status: State, word: string,
 export const amount = (micros: number, measured: Measured, write: (n: number) => string): string =>
   measured === 'none' || measured === 'some' && micros === 0 ? 'not measured' : measured === 'some' ? `${write(micros)} and more` : write(micros)
 
-/** The saved models to choose from for one agent. The first one is no choice of its own. */
-export function modelOptions(a: ModelsAnswer): [id: string, name: string][] {
+const nameOf = (a: ModelsAnswer, id: string | null): string => a.models.find(m => m.id === id)?.name ?? 'none'
+/** Every saved model by its name, with the provider while there is more than one. */
+export function savedModels(a: ModelsAnswer): [id: string, name: string][] {
   const many = a.providers.length > 1
-  const name = (m: ModelInfo) => many ? `${m.name}, ${a.providers.find(p => p.id === m.providerId)?.name}` : m.name
-  return [['', `The same as everyone (${a.models.find(m => m.id === a.defaultModel)?.name ?? 'none'})`], ...a.models.map((m): [string, string] => [m.id, name(m)])]
+  return a.models.map(m => [m.id, many ? `${m.name}, ${a.providers.find(p => p.id === m.providerId)?.name}` : m.name])
+}
+/** The saved models to choose from for one agent. The first one is no choice of its own. */
+export const modelOptions = (a: ModelsAnswer): [id: string, name: string][] => [['', `The same as everyone (${nameOf(a, a.defaultModel)})`], ...savedModels(a)]
+/** The same for its backup. The model that it thinks with is refused, so it is offered only while it is the choice already. */
+export const backupOptions = (a: ModelsAnswer, choice: string | null, backup: string): [id: string, name: string][] => {
+  const first = choice || a.defaultModel
+  return [['same', `The same as everyone (${a.defaultBackup === first ? 'none' : nameOf(a, a.defaultBackup)})`], ['none', 'None'], ...savedModels(a).filter(([id]) => id !== first || id === backup)]
+}
+export const BACKUP_IS_FIRST = 'Its backup would be its own model, so it has none.'
+
+/** Why a model rests, in words. */
+export const restWords: Record<SwitchReason, string> = {
+  credit: 'no credit', key: 'the key was not accepted', no_key: 'the key was removed', missing: 'the address or the model is not known',
+  busy: 'too many requests', failing: 'it failed several times', unreachable: 'it cannot be reached',
 }

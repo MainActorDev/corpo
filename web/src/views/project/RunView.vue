@@ -35,6 +35,7 @@ type Kind = keyof typeof labels
 const amount = (k: string) => all.value.filter(p => has[k]!(p.step)).length
 const kinds = computed(() => (Object.keys(labels) as Kind[]).filter(k => k === 'all' || amount(k)).map(k => [k, labels[k]] as const))
 const kind = ref<Kind>('all')
+const models = computed(() => new Set(all.value.flatMap(p => p.step.model ?? [])).size > 1)
 const steps = computed(() => all.value.filter(p => has[kind.value]!(p.step)))
 const used = computed(() => elapsed(task.value))
 const tools = computed(() => Math.min(used.value, all.value.filter(p => isCall(p.step)).reduce((n, p) => n + (p.ms ?? 0), 0)))
@@ -88,7 +89,7 @@ async function show(id: string) {
         </p>
         <p v-for="w in waits" :key="w.taskId" class="mt-1 text-muted-foreground text-xs">Files of "{{ w.title }}" {{ w.state === 'stopped' ? 'will not come, because that task was stopped' : 'have not come yet' }}</p>
       </div>
-      <div class="divide-y divide-border/60 pb-2" data-steps><SkillLine v-if="kind === 'all' && always" :text="always" :at="0" /><StepRow v-for="p in steps" :key="p.step.id" :placed="p" :thread="path" :open="opened[p.step.id] ?? false" @update:open="v => toggle(p.step.id, v)" /><SkillLine v-if="kind === 'all' && unopened" :text="unopened" :at="used" /></div>
+      <div class="divide-y divide-border/60 pb-2" data-steps><SkillLine v-if="kind === 'all' && always" :text="always" :at="0" /><StepRow v-for="p in steps" :key="p.step.id" :placed="p" :thread="path" :models="models" :open="opened[p.step.id] ?? false" @update:open="v => toggle(p.step.id, v)" /><SkillLine v-if="kind === 'all' && unopened" :text="unopened" :at="used" /></div>
       <div v-if="answer.files.length || answer.posts.length || answer.question || late" class="space-y-4 border-t bg-inset px-4 py-4 max-md:px-3" data-name="Outcome">
         <div v-if="answer.files.length" class="divide-y overflow-hidden rounded-md border bg-card" data-files><FileRow v-for="f in answer.files" :key="f.versionId" :file="f" :thread="path" :by="task.agent" :given="given" /></div>
         <YouMessage v-for="p in answer.posts" :key="p.id" :post="p" in-thread />
