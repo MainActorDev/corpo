@@ -176,7 +176,7 @@ test('a real folder is shown whole and saved to the byte, and with one change it
   await expect(page.locator('[data-problem], [data-blocked]')).toHaveCount(0)
   await expect(page.locator('[data-import-file]')).toHaveCount(5)
   await expect(page.locator('[data-import-file="notes/codes.md"]')).toContainText('- 404: gone')
-  await expect(page.locator('[data-becomes]')).toHaveText('A skill gives no rights, and no agent uses it until you switch it on.')
+  await expect(page.locator('[data-becomes]')).toHaveText('A skill gives no rights, and no agent uses it until you give it to one.')
   // Hidden files are named and not read. node_modules is not even named.
   expect(sent.join()).toContain('.git/config')
   expect(sent.join()).not.toMatch(/hidden text|node_modules/)
