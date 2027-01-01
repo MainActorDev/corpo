@@ -42,7 +42,7 @@ export const test = base.extend<Options & { outside: Outside | undefined; site: 
   strict: [false, { option: true }],
   /** The stand-ins for z.ai and Tavily. They run here, so that a test can say what they answer. */
   outside: async ({ program }, use) => {
-    const outside = program === 'real' ? await startOutside() : undefined
+    const outside = program === 'real' || program === 'shelf' ? await startOutside() : undefined
     await use(outside)
     await outside?.close()
   },

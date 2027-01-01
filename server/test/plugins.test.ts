@@ -551,7 +551,7 @@ describe('the locked page', () => {
     const { url, until, ...rest } = await c.link()
     expect([rest, until]).toEqual([{ title: 'Sample', version: '1.0.0', asOf: expect.any(String) }, NOW + 12 * 60 * 60_000])
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4181\/plugin\/sample\/[a-z0-9]{77}\/$/)
-    for (const [name, type, more] of [['', 'text/html; charset=utf-8', {}], ['main.js', 'text/javascript; charset=utf-8', { 'content-disposition': 'attachment' }], ['main.css', 'text/css; charset=utf-8', { 'content-disposition': 'attachment' }], ['-/guide.css', 'text/css; charset=utf-8', { 'content-disposition': 'attachment' }], ['-/Geist.woff2', 'font/woff2', { 'content-disposition': 'attachment' }]] as const) {
+    for (const [name, type, more] of [['', 'text/html; charset=utf-8', {}], ['main.js', 'text/javascript; charset=utf-8', { 'content-disposition': 'attachment' }], ['main.css', 'text/css; charset=utf-8', { 'content-disposition': 'attachment' }], ['-/guide.css', 'text/css; charset=utf-8', { 'content-disposition': 'attachment' }], ['-/Geist.woff2', 'font/woff2', { 'content-disposition': 'attachment' }], ['-/corpo.js', 'text/javascript; charset=utf-8', { 'content-disposition': 'attachment' }]] as const) {
       const res = await c.load(url + name, { cookie: c.b.cookie, origin: 'null' })
       const { 'content-length': _length, date: _date, connection: _connection, ...headers } = res.headers
       expect([name, res.statusCode, headers]).toEqual([name, 200, {
@@ -633,7 +633,9 @@ describe('the locked page', () => {
     const body = async (name: string) => (await c.load(url + name)).body
     expect(LOCK).not.toContain('\n')
     expect([await body('main.js'), await body('part.js'), await body(long), await body('a.svg')]).toEqual([`${LOCK}document.title\n`, `${LOCK}export const a = 1\n`, `${LOCK}2`, '<svg/>'])
-    expect(await body('-/lock.js')).toBe(`${LOCK}parent.postMessage({corpo:'shown'},"${ORIGIN}");`)
+    const first = await body('-/lock.js')
+    expect([first.startsWith(LOCK), first.endsWith(`parent.postMessage({corpo:'shown'},"${ORIGIN}");`), first.includes('\n')]).toEqual([true, true, false])
+    expect(await body('-/corpo.js')).toBe(LOCK + readFileSync(new URL('../src/pages/corpo.js', import.meta.url), 'utf8'))
   })
 
   it('has a lock that a script cannot open again', () => {
@@ -689,7 +691,7 @@ it('the morning brief is a plugin like every other one', async () => {
     schedule: { time: '06:00', days: [1, 2, 3, 4, 5, 6, 7], limits: { ms: 600_000, micros: 500_000 }, instructions: `Make today's morning brief with your skill morning-brief. Use the topics, sources and length from its settings. Open the page of each story before you write about it. The work is finished when you have handed in the brief.` },
   })
   await c.install('morning-brief')
-  expect((await c.load(`${(await c.link('morning-brief')).url}main.js`)).body).toContain('The page is being built.')
+  expect((await c.load(`${(await c.link('morning-brief')).url}main.js`)).body).toContain(`from './-/corpo.js'`)
 })
 
 it('a folder of layout 13 gets the tables, and nothing else changes', async () => {

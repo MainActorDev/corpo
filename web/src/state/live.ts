@@ -92,12 +92,30 @@ function loadSoon(e: Entry, atOnce: boolean): void {
   }, JOIN_MS)
 }
 
+/** Who wants to know that something changed, without an answer that is kept here. The page of a plugin asks for its data itself. */
+const bells = new Map<string, Set<() => void>>()
+const ringing = new Set<() => void>()
+function ring(url: string): void {
+  for (const then of bells.get(url) ?? []) {
+    if (ringing.has(then)) continue
+    ringing.add(then)
+    setTimeout(() => { ringing.delete(then); if (bells.get(url)?.has(then)) then() }, JOIN_MS)
+  }
+}
+/** Calls this when the answer at this address is different now, as long as the component lives. */
+export function useSignal(url: string, then: () => void): void {
+  const mine = bells.get(url) ?? new Set()
+  bells.set(url, mine.add(then))
+  onScopeDispose(() => { mine.delete(then) })
+}
+
 /** The owner himself changed these answers, at this event. He sees it at once. */
 export const changed = (urls: readonly string[], at: string): void => heard(urls, at, true)
 
 /** These answers changed at this event. Those that already include it are left alone. */
 function heard(urls: readonly string[], at: string, atOnce: boolean): void {
   for (const url of urls) {
+    ring(url)
     const e = entries.get(url)
     if (!e || e.asOf >= Number(at)) continue
     e.wanted = Math.max(e.wanted, Number(at))
@@ -179,6 +197,7 @@ function open(): void {
     seen(e)
     era++
     for (const x of entries.values()) { x.asOf = -1; x.wanted = 0 }
+    for (const url of bells.keys()) ring(url)
     reloadShown(true)
   })
   es.onerror = () => { if (es === source) void lost() }

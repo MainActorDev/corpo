@@ -207,7 +207,9 @@ Made with decoy files and keys on the owner's Mac (macOS 27.3). The stand-in for
 - a private channel for the first document only. The frame is removed when it loads a second time, sends too many messages, or takes the keyboard away again and again. No page of a plugin stands beside a text field of Corpo;
 - messages in the form of the open standard MCP Apps, a small part of it. Corpo does not claim the whole standard, because that asks for an origin of its own.
 
-Until Firefox is tried, pages from other people do not open there, and Corpo says why.
+Until Firefox is tried, no page of a plugin opens there, and Corpo says why. Who made a plugin is only what the plugin says itself, so it makes no difference here.
+
+While it was built, two more ways out were found in WebKit and closed: a script that hides the names which the lock uses, and a picture file opened as a page. The lock is now a file of its own that runs first, and every file except the page itself is sent as a download. 94 ways are a test of the real app now.
 
 **Tools.** The rules of Node.js alone are no lock: links, its database module, signals and the whole network went through. The lock of macOS together with a proxy held, but only after two holes were found by trying, and Apple calls it outdated. A strict container held. So:
 

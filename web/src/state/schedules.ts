@@ -1,5 +1,5 @@
 // Schedules in words, and the form between text and what the server gets.
-import type { LimitsAnswer, ScheduleFields, ScheduleInfo, ScheduleRunInfo } from '../../../server/src/api-types.ts'
+import type { LimitsAnswer, PluginSchedule, ScheduleFields, ScheduleInfo, ScheduleRunInfo } from '../../../server/src/api-types.ts'
 import type { State } from '../parts/states.ts'
 import { dayName, dollars, microsOf, when } from './format.ts'
 
@@ -47,8 +47,12 @@ export interface WrongField { field: ScheduleField, says: string }
 /** An agent that was removed is no choice any more. */
 export const draftOfSchedule = (s: ScheduleInfo): ScheduleDraft =>
   ({ agentId: s.agent ? s.agentId : '', title: s.title, instructions: s.instructions, time: s.time, days: [...s.days], timeZone: s.timeZone, minutes: s.limits.ms / MIN, money: dollars(s.limits.micros) })
-export const newSchedule = (): ScheduleDraft =>
-  ({ agentId: '', title: '', instructions: '', time: '08:00', days: [1, 2, 3, 4, 5, 6, 7], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, minutes: 10, money: '0.50' })
+/** `suggested`: what a plugin proposes. The agent and the time zone stay the choice of the owner. */
+export const newSchedule = (suggested?: PluginSchedule | null, agentId = ''): ScheduleDraft => ({
+  agentId, title: '', instructions: '', time: '08:00', days: [1, 2, 3, 4, 5, 6, 7], minutes: 10, money: '0.50',
+  ...suggested ? { title: suggested.title, instructions: suggested.instructions, time: suggested.time, days: [...suggested.days], minutes: suggested.limits.ms / MIN, money: dollars(suggested.limits.micros) } : {},
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+})
 
 /** The first field that is not right, or the fields as the server takes them. */
 export function fieldsOfSchedule(d: ScheduleDraft, bounds: LimitsAnswer['bounds']): ScheduleFields | WrongField {

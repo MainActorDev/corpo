@@ -9,7 +9,10 @@
       "publisher": "Corpo",
       "page": {
         "title": "Morning brief",
-        "script": "main.js"
+        "script": "main.js",
+        "styles": [
+          "main.css"
+        ]
       },
       "data": [
         "briefs.read",

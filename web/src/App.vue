@@ -9,6 +9,7 @@ import { connection, tryNow, useAnswer } from './state/live'
 import { session } from './state/session'
 import BottomBar from './shell/BottomBar.vue'
 import IconRail from './shell/IconRail.vue'
+import UnsavedChange from './shell/UnsavedChange.vue'
 import { atLeast } from './size'
 
 const route = useRoute()
@@ -40,6 +41,7 @@ watch(() => route.path, () => failed.value = false)
         <p class="flex-1">You are still signed in, because the server cannot be reached.</p>
         <Button size="sm" variant="outline" @click="failed = false">Close</Button>
       </div>
+      <UnsavedChange />
       <RouterView v-slot="{ Component }">
         <component :is="Component" class="min-h-0 flex-1" />
       </RouterView>

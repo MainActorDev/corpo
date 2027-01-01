@@ -44,7 +44,8 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       await page.getByRole('menuitem', { name: 'Plugins' }).click()
     }
     else { await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Plugins' }).click() }
-    await expect(page.locator('[data-plugin-row]')).toHaveCount(2)
+    await expect(page.locator('[data-name=Installed] [data-plugin-row]')).toHaveCount(2)
+    await expect(page.locator('[data-name="Ready to install"] [data-plugin-row]')).toHaveCount(1)
     await expect(page.locator('[data-plugin-row=news-feeds]')).toContainText('Researcher')
     await expect(page.locator('[data-plugin-row=news-feeds]')).not.toContainText('No agent yet')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

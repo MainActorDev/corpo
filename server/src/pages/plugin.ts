@@ -20,13 +20,17 @@ const GUIDE: Readonly<Record<string, { type: string; body: Buffer }>> = {
   [`${OWN}guide.css`]: { type: 'text/css; charset=utf-8', body: own('guide.css') },
   [`${OWN}Geist.woff2`]: { type: 'font/woff2', body: own('Geist.woff2') },
   [`${OWN}GeistMono.ttf`]: { type: 'font/ttf', body: own('GeistMono.ttf') },
+  // The messages between a page and the app. It has the lock before it like every script.
+  [`${OWN}corpo.js`]: { type: PAGE_TYPES['.js']!, body: Buffer.concat([Buffer.from(LOCK), own('corpo.js')]) },
 }
 /**
  * Runs before the plugin and is a file of its own, because a script can hide the names that a text before it uses. At its end it
  * tells the app that the page came, before any line of the plugin runs. The sign of the other pages, an empty frame, is no good
  * here, because a script could take it out before the app looks. A refusal, an error and a server that is away send no message.
+ * The app answers at once with a private line. That can be before the module of the plugin runs, so the line is kept here for it.
  */
-const lockFile = (appOrigin: string): string => `${LOCK}parent.postMessage({corpo:'shown'},${JSON.stringify(appOrigin)});`
+const KEEP_LINE = `(()=>{let give;Object.defineProperty(globalThis,'corpoPort',{value:new Promise(done=>{give=done})});addEventListener('message',function take(e){if(e.source!==parent||e.data?.corpo!=='port'||!e.ports[0])return;removeEventListener('message',take);give(e.ports[0])})})();`
+const lockFile = (appOrigin: string): string => `${LOCK}${KEEP_LINE}parent.postMessage({corpo:'shown'},${JSON.stringify(appOrigin)});`
 
 /** `base` is the address of this page with a / at its end. Nothing outside of it can be loaded, and nothing at all can be sent. */
 export const pluginHeaders = (base: string, appOrigin: string): Record<string, string> => ({

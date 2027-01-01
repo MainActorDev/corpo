@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { LimitsAnswer, NewScheduleAnswer, PluginsAnswer, ScheduleInfo, ScheduleSavedAnswer } from '../../../../server/src/api-types.ts'
+import type { LimitsAnswer, NewScheduleAnswer, PluginInfo, PluginsAnswer, ScheduleInfo, ScheduleSavedAnswer } from '../../../../server/src/api-types.ts'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { Input } from '@repo/shadcn-vue/components/ui/input'
 import { Label } from '@repo/shadcn-vue/components/ui/label'
@@ -19,7 +19,7 @@ import { useCopy } from '../../parts/run/copy'
 import Stepper from '../../parts/Stepper.vue'
 
 /** Everything a schedule holds, as fields. The same for a new one and for a change. */
-const props = defineProps<{ project: string, schedule?: ScheduleInfo }>()
+const props = defineProps<{ project: string, schedule?: ScheduleInfo, from?: PluginInfo, agent?: string }>()
 const emit = defineEmits<{ saved: [id: string, version: number], cancel: [], reload: [] }>()
 const id = useId()
 const box = ref<HTMLElement | null>(null)
@@ -34,9 +34,9 @@ function reload() {
 }
 
 /** What is typed, what it started from, and the version that this was. It survives a reload and a new sign-in. */
-const name = `schedule:${props.schedule?.id ?? `new:${props.project}`}`
+const name = `schedule:${props.schedule?.id ?? `new:${props.project}${props.from ? `:${props.from.id}` : ''}`}`
 const kept = useKept<{ basedOn: number, from: ScheduleDraft, now: ScheduleDraft }>(name)
-const draft = () => props.schedule ? draftOfSchedule(props.schedule) : newSchedule()
+const draft = () => props.schedule ? draftOfSchedule(props.schedule) : newSchedule(props.from?.schedule, props.agent)
 const begin = () => { kept.value = { basedOn: props.schedule?.version ?? 0, from: draft(), now: draft() } }
 if (!kept.value)
   begin()
@@ -91,6 +91,7 @@ const says = 'w-full text-[13px] text-bad'
 <template>
   <div ref="box" class="flex flex-col" data-schedule-form>
     <form :id="`${id}-form`" v-if="kept" novalidate :inert="saving" class="flex-1 overflow-y-auto" aria-label="Schedule" @submit.prevent="save">
+      <p v-if="from" class="border-b bg-inset px-4 py-2.5 text-[13px]" data-from-plugin>This is what the plugin {{ from.name }} suggests. Change what you like. Nothing is saved before you press Save.</p>
       <div class="max-w-3xl">
         <div class="px-4 pt-3 pb-3" data-field="title"><Label :for="`${id}-title`" class="text-[13px]">Title</Label><Input :id="`${id}-title`" v-model="d.title" class="mt-1.5" maxlength="120" autocomplete="off" v-bind="marks('title')" /><p v-if="bad('title')" :id="`${id}-wrong`" role="alert" :class="says">{{ wrong!.says }}</p></div>
         <div class="px-4 pb-3" data-field="agentId"><Label :for="`${id}-agent`" class="text-[13px]">Agent</Label><div class="mt-1.5"><Pick :id="`${id}-agent`" v-model="d.agentId" :options="[...d.agentId ? [] : [['', 'Choose an agent'] as const], ...agents.map(a => [a.id, a.name] as const)]" /></div><p v-if="bad('agentId')" :id="`${id}-wrong`" role="alert" :class="says">{{ wrong!.says }}</p></div>

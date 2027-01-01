@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "example",
+  "displayName": "Example",
+  "version": "1.0.0",
+  "description": "Shows the newest brief and how many briefs were useful. A start for your own plugin.",
+  "extensions": {
+    "io.github.mainactordev.corpo": {
+      "publisher": "You",
+      "page": { "title": "Example", "script": "main.js", "styles": ["main.css"] },
+      "data": ["briefs.read", "briefs.mark"],
+      "needs": [{ "id": "news-feeds", "reason": "Saves the briefs that the page shows" }]
+    }
+  }
+}
