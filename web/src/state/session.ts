@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import type { Me, SignInAnswer, SignInRequest } from '../../../server/src/api-types.ts'
 import { get, post, whenSignedOut } from './api.ts'
 import { startLive, stopLive } from './live.ts'
+import { forgetUnsaved } from './plugin-changes.ts'
 import { forgetTyped } from './sending.ts'
 
 export const session = reactive({ known: false, signedIn: false, hasAccount: true, name: '' })
@@ -23,6 +24,7 @@ export async function askWho(): Promise<void> {
   session.known = true
   session.signedIn = me.signedIn
   if (me.signedIn) {
+    if (session.name !== me.name) forgetUnsaved()
     session.name = me.name
     startLive(me.asOf, over)
   } else session.hasAccount = me.hasAccount
@@ -37,6 +39,7 @@ export async function signOut(): Promise<void> {
   await post('/api/sign-out')
   session.signedIn = false
   forgetTyped()
+  forgetUnsaved()
   stopLive()
 }
 

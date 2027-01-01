@@ -11,6 +11,7 @@ import NeedsYouView from './views/NeedsYouView.vue'
 import NewProjectView from './views/NewProjectView.vue'
 import NewSkillView from './views/NewSkillView.vue'
 import NotFoundView from './views/NotFoundView.vue'
+import PluginPageView from './views/PluginPageView.vue'
 import PluginsView from './views/PluginsView.vue'
 import PluginView from './views/PluginView.vue'
 import ProjectView from './views/ProjectView.vue'
@@ -54,6 +55,7 @@ export const router = createRouter({
     { path: '/company/:agent', component: AgentView, props: true, meta: focus },
     { path: '/plugins', component: PluginsView },
     { path: '/plugins/:id', component: PluginView, props: true },
+    { path: '/plugins/:id/page', component: PluginPageView, props: true },
     { path: '/settings', component: SettingsView },
     { path: '/settings/:section', component: SettingsView, props: true, meta: focus },
     { path: '/:rest(.*)*', component: NotFoundView },

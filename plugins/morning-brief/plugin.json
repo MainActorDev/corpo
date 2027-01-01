@@ -1,0 +1,50 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "morning-brief",
+  "displayName": "Morning brief",
+  "version": "1.0.0",
+  "description": "A short brief of the news from your feeds, with a page to read it and to say what you want more or less of.",
+  "extensions": {
+    "io.github.mainactordev.corpo": {
+      "publisher": "Corpo",
+      "page": {
+        "title": "Morning brief",
+        "script": "main.js",
+        "styles": [
+          "main.css"
+        ]
+      },
+      "data": [
+        "briefs.read",
+        "briefs.mark",
+        "schedules.read"
+      ],
+      "needs": [
+        {
+          "id": "news-feeds",
+          "reason": "Reads your feeds and saves the brief"
+        },
+        {
+          "id": "web-search",
+          "reason": "Opens the page of each story before the agent writes about it"
+        }
+      ],
+      "schedule": {
+        "title": "Morning brief",
+        "instructions": "Make today's morning brief with your skill morning-brief. Use the topics, sources and length from its settings. Open the page of each story before you write about it. The work is finished when you have handed in the brief.",
+        "time": "06:00",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "minutes": 10,
+        "dollars": 0.5
+      }
+    }
+  }
+}

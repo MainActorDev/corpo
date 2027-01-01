@@ -27,6 +27,8 @@ COPY server/package.json server/
 COPY server/src server/src
 # The rules that the app shares with the page camera.
 COPY camera/pages.ts camera/
+# The plugins that can be installed.
+COPY plugins plugins
 COPY --from=web /app/web/dist web/dist
 USER node
 EXPOSE 4180 4181

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PluginsAnswer, SpendAnswer } from '../../../server/src/api-types.ts'
+import type { CatalogueAnswer, PluginsAnswer, SpendAnswer } from '../../../server/src/api-types.ts'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { useTitle } from '@vueuse/core'
 import { computed } from 'vue'
@@ -13,23 +13,30 @@ import SettingRow from '../parts/SettingRow.vue'
 import StatusLabel from '../parts/StatusLabel.vue'
 import BackBar from '../shell/BackBar.vue'
 import AccessRow from './plugin/AccessRow.vue'
+import FolderPlugin from './plugin/FolderPlugin.vue'
 import ServicePart from './plugin/ServicePart.vue'
 
 const props = defineProps<{ id: string }>()
 const answer = useAnswer<PluginsAnswer>('/api/plugins')
 const spend = useAnswer<SpendAnswer>('/api/spend')
-const p = computed(() => answer.data?.plugins.find(x => x.id === props.id))
+const catalogue = useAnswer<CatalogueAnswer>('/api/catalogue')
+const installed = computed(() => answer.data?.plugins.find(x => x.id === props.id))
+/** One in the code of Corpo. All others are folders, and have another page. */
+const p = computed(() => installed.value?.kind === 'corpo' ? installed.value : undefined)
+const found = computed(() => catalogue.data?.plugins.find(x => x.id === props.id))
+const name = computed(() => installed.value?.name ?? found.value?.name ?? 'Plugin')
 const used = computed(() => spend.data?.webSearch)
 const noKey = computed(() => p.value?.secret && !p.value.secret.saved)
 const facts = computed(() => p.value ? [['Version', p.value.version], ...p.value.service ? [['Searches this month', String(used.value?.searches ?? 0)]] : [], ...p.value.service?.needsKey ? [['Credits', String(used.value?.credits ?? 0)]] : []] : [])
 const fact = 'flex min-h-9 items-center gap-3 px-4 text-[13px] max-md:min-h-11'
-useTitle(() => `${p.value?.name ?? 'Plugin'} - Corpo`)
+useTitle(() => `${name.value} - Corpo`)
 </script>
 
 <template>
   <main class="flex flex-col">
-    <BackBar :title="p?.name ?? 'Plugin'" back="/plugins" back-name="Back to the plugins" />
-    <Loading v-if="!answer.data" class="flex-1" :problem="answer.problem" @retry="answer.reload" />
+    <BackBar :title="name" back="/plugins" back-name="Back to the plugins" />
+    <Loading v-if="!answer.data || !p && !catalogue.data" class="flex-1" :problem="answer.problem ?? catalogue.problem" @retry="() => { answer.reload(); catalogue.reload() }" />
+    <FolderPlugin v-else-if="!p && catalogue.data && (installed || found)" :id="id" :key="id" :installed="installed" :found="found" :plugins="answer.data" :catalogue="catalogue.data" @reload="catalogue.reload" />
     <NotFound v-else-if="!p" class="flex-1" what="There is no such plugin." to="/plugins" back="Open the plugins" />
     <div v-else class="@container flex-1 overflow-y-auto" data-plugin-page>
       <header class="flex flex-wrap items-center gap-x-4 gap-y-3 border-b px-4 py-3" data-name="About">

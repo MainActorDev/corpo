@@ -1,0 +1,9 @@
+{
+  "plugins": [
+    {
+      "id": "morning-brief",
+      "version": "1.0.0",
+      "checksum": "c942841fd32eb3974aa80c0294836fa6365525a0a6a7f8b3fbf287f35def34a1"
+    }
+  ]
+}

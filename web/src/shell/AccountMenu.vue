@@ -4,12 +4,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { useRouter } from 'vue-router'
 import { session, signOut } from '../state/session'
 import { dark, setDark } from '../state/theme'
+import PluginMark from '../parts/PluginMark.vue'
 import { more } from './nav'
+import { usePluginPages } from './plugin-pages'
 
 /** `tab` is the form in the bar at the bottom of a phone. */
 defineProps<{ tab?: boolean }>()
 const emit = defineEmits<{ failed: [] }>()
 const router = useRouter()
+const pages = usePluginPages()
 const server = location.host
 
 async function leave() {
@@ -37,7 +40,18 @@ async function leave() {
       <DropdownMenuLabel class="truncate pb-0">{{ session.name }}</DropdownMenuLabel>
       <p class="flex items-center gap-2 px-2 pt-1 pb-2 text-muted-foreground text-xs"><ServerIcon class="size-3.5" />{{ server }}</p>
       <DropdownMenuSeparator />
-      <template v-if="tab"><DropdownMenuItem v-for="m in more" :key="m.to" @select="router.push(m.to)"><component :is="m.icon" />{{ m.name }}</DropdownMenuItem><DropdownMenuSeparator /></template>
+      <template v-if="tab">
+        <template v-for="m in more" :key="m.to">
+          <!-- The pages of plugins stand where Plugins is, one step further in. -->
+          <div v-if="m.to === '/plugins' && pages.length" role="group" aria-label="Plugins" data-submenu>
+            <p class="flex min-h-11 items-center gap-2 px-2 text-sm" aria-hidden="true"><component :is="m.icon" class="size-4 text-muted-foreground" />{{ m.name }}</p>
+            <DropdownMenuItem class="pl-8" @select="router.push(m.to)">All plugins</DropdownMenuItem>
+            <DropdownMenuItem v-for="p in pages" :key="p.id" class="pl-8" @select="router.push(p.to)"><PluginMark :id="p.id" /><span class="truncate">{{ p.name }}</span></DropdownMenuItem>
+          </div>
+          <DropdownMenuItem v-else @select="router.push(m.to)"><component :is="m.icon" />{{ m.name }}</DropdownMenuItem>
+        </template>
+        <DropdownMenuSeparator />
+      </template>
       <DropdownMenuItem @select="setDark(!dark)"><SunIcon v-if="dark" /><MoonIcon v-else />{{ dark ? 'Use light theme' : 'Use dark theme' }}</DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem @select="leave"><LogOutIcon />Sign out</DropdownMenuItem>

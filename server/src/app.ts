@@ -13,14 +13,17 @@ import { agentRoutes } from './http/agents.ts'
 import { briefRoutes } from './http/briefs.ts'
 import { designRoutes } from './http/design.ts'
 import { modelRoutes } from './http/models.ts'
+import { pluginRoutes } from './http/plugins.ts'
 import { scheduleRoutes } from './http/schedules.ts'
 import { settingsRoutes } from './http/settings.ts'
 import { skillRoutes } from './http/skills.ts'
 import { openKeys, type Keys } from './keys.ts'
 import { openModels, type Models } from './models/store.ts'
 import { pageLinks, type PageLinks } from './pages/address.ts'
+import { CATALOGUE_DIR, openCatalogue } from './plugins/catalogue.ts'
 import { openSearchChoice, type SearchChoice } from './plugins/web/service.ts'
 import type { Vault } from './secrets.ts'
+import { pluginsOfCorpo } from './views/settings.ts'
 
 export interface AppOptions {
   config: Config
@@ -30,7 +33,9 @@ export interface AppOptions {
   keys?: Keys
   models?: Models
   search?: SearchChoice
-  /** Makes the links to the pages of the Designer. The second address must know the same ones. */
+  /** The folder with the plugins that can be installed. Left out, the one of Corpo. */
+  catalogue?: string
+  /** Makes the links to the pages of the Designer and of plugins. The second address must know the same ones. */
   links?: PageLinks
   /** The built web app. Without it only the API answers. */
   webDir?: string
@@ -47,9 +52,9 @@ declare module 'fastify' {
   }
 }
 
-/** The app shows one thing in a frame: the pages of the Designer, from their own address. */
+/** The app shows two things in a frame, both from the second address: the pages of the Designer and those of plugins. */
 const headersFor = (pagesOrigin: string) => ({
-  'content-security-policy': `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src ${pagesOrigin}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+  'content-security-policy': `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src ${pagesOrigin}/page/ ${pagesOrigin}/plugin/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 })
@@ -59,7 +64,7 @@ const whereFrom = (e: unknown) => e instanceof Error
   ? { name: e.name, code: (e as { code?: unknown }).code, at: (e.stack ?? '').split('\n').filter(l => /^\s+at /.test(l)).slice(0, 5).map(l => l.trim()) }
   : { name: typeof e }
 
-export async function buildApp({ config, engine, vault, keys = openKeys(engine.store, vault), models = openModels(engine.store, vault), search = openSearchChoice(engine.store, config.searxng), links = pageLinks(config.pages.origin, engine.store.now), webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ config, engine, vault, keys = openKeys(engine.store, vault), models = openModels(engine.store, vault), search = openSearchChoice(engine.store, config.searxng), links = pageLinks(config.pages.origin, engine.store.now), catalogue = CATALOGUE_DIR, webDir, logger = false, live: liveOptions }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger,
     // Fastify's own lines hold the whole address and error text. Ours, below, hold the pattern of the route.
@@ -105,6 +110,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   skillRoutes(app, engine)
   briefRoutes(app, engine)
   scheduleRoutes(app, engine)
+  pluginRoutes(app, engine, openCatalogue(catalogue, engine.plugins.map(p => p.id)), links, pluginsOfCorpo(engine, keys, search))
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })

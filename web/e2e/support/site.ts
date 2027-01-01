@@ -8,8 +8,8 @@ import { codeAt, timeStep } from '../../../server/src/accounts/codes.ts'
 
 const SERVER = fileURLToPath(new URL('../../../server/', import.meta.url))
 const HERE = fileURLToPath(new URL('./', import.meta.url))
-/** "demo" is the scripted demo. "odd" has the cases that the demo does not show. "real" is the program the owner starts, with stand-ins for z.ai, OpenAI, Anthropic, Tavily and SearXNG. */
-const PROGRAMS = { demo: 'demo/main.ts', odd: join(HERE, 'odd.ts'), real: 'src/main.ts' }
+/** "shelf" is "real" with plugins that the test puts on its shelf. "demo" is the scripted demo. "odd" has the cases that the demo does not show. "real" is the program the owner starts, with stand-ins for z.ai, OpenAI, Anthropic, Tavily and SearXNG. */
+const PROGRAMS = { demo: 'demo/main.ts', odd: join(HERE, 'odd.ts'), real: 'src/main.ts', shelf: join(HERE, 'shelf.ts') }
 export type Program = keyof typeof PROGRAMS
 
 export interface Account { name: string; password: string; key: string; backup: string[] }

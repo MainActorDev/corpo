@@ -26,6 +26,8 @@ export interface ServerParts {
   connect?: typeof connect
   /** Left out, web search with the real service, and news feeds. */
   plugins?: Plugin[]
+  /** The folder with the plugins that can be installed. Left out, the one of Corpo. */
+  catalogue?: string
   /** Left out, the page camera that uses a folder in the data folder. */
   camera?: PageCamera
   /** Runs once the database is open and before any work starts. */
@@ -55,7 +57,7 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
     search = openSearchChoice(engine.store, config.searxng)
     const links = pageLinks(config.pages.origin)
     const pages = buildPages({ config, engine, links, logger: true })
-    const app = await buildApp({ config, engine, vault, links, keys, models, search, webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
+    const app = await buildApp({ config, engine, vault, links, keys, models, search, ...(parts.catalogue === undefined ? {} : { catalogue: parts.catalogue }), webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)), logger: true })
     prepare?.(engine, models)
 
     let stopping = false
@@ -79,10 +81,10 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
     engine.start()
     await app.listen({ host: config.host, port: config.port })
     await pages.listen({ host: config.host, port: config.pages.port }).catch(e => {
-      throw codeOf(e) === 'EADDRINUSE' ? new Refusal(`The port ${config.pages.port}, where the pages of the Designer are shown, is already in use. Stop the other program or set CORPO_PAGES_PORT.`) : e
+      throw codeOf(e) === 'EADDRINUSE' ? new Refusal(`The port ${config.pages.port}, where the pages of the Designer and of plugins are shown, is already in use. Stop the other program or set CORPO_PAGES_PORT.`) : e
     })
     console.log(`Open ${config.origin}`)
-    if (config.cookie.secure && config.pages.origin.startsWith('http://')) console.log('The pages of the Designer cannot be shown yet. Set CORPO_PAGES_ORIGIN to a second https address of this server.')
+    if (config.cookie.secure && config.pages.origin.startsWith('http://')) console.log('The pages of the Designer and of plugins cannot be shown yet. Set CORPO_PAGES_ORIGIN to a second https address of this server.')
     if (!getAccount(engine.store)) console.log('There is no account yet. Stop the server and run: pnpm account:create')
   } catch (e) {
     await engine.close()

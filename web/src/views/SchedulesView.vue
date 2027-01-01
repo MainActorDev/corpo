@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ProjectAnswer, SchedulesAnswer } from '../../../server/src/api-types.ts'
+import type { PluginsAnswer, ProjectAnswer, SchedulesAnswer } from '../../../server/src/api-types.ts'
 import { ArrowLeftIcon } from '@lucide/vue'
 import { until, useTitle } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -23,6 +23,11 @@ const answer = useAnswer<SchedulesAnswer>(() => `${base.value}/schedules`)
 const missing = computed(() => ['not_found', 'bad_input'].includes(answer.problem?.code ?? ''))
 const s = computed(() => answer.data?.schedules.find(x => x.id === props.which))
 const edit = computed(() => route.query.edit === '1')
+/** A plugin sent the owner here, and the form starts with what it suggests. */
+const from = computed(() => props.which === 'new' && typeof route.query.from === 'string' ? route.query.from : '')
+const plugins = useAnswer<PluginsAnswer>(() => from.value ? '/api/plugins' : null)
+const plugin = computed(() => plugins.data?.plugins.find(p => p.id === from.value && p.schedule))
+const agent = computed(() => typeof route.query.agent === 'string' ? route.query.agent : '')
 const mode = computed(() => !props.which ? answer.data?.schedules.length === 0 ? 'empty' : 'list' : props.which === 'new' ? 'new' : !s.value ? 'missing' : edit.value ? 'edit' : 'one')
 useTitle(() => `${mode.value === 'new' ? 'New schedule' : s.value?.title ?? 'Schedules'} - Corpo`)
 
@@ -54,8 +59,8 @@ watch([mode, () => !!answer.data], async ([now, there]) => {
     <NotFound v-if="missing" what="There is no such project." to="/projects" back="Open the projects" />
     <template v-else>
       <p v-if="which" class="flex min-h-9 shrink-0 items-center border-b px-4 text-[13px]"><RouterLink :to="mode === 'edit' ? scheduleAt(project, which) : schedulesAt(project)" class="tap flex items-center gap-1.5 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" data-back><ArrowLeftIcon class="size-3.5" />{{ mode === 'edit' ? 'Back to the schedule' : 'All schedules' }}</RouterLink></p>
-      <Loading v-if="!answer.data" :problem="answer.problem" @retry="answer.reload" />
-      <ScheduleForm v-else-if="mode === 'new' || mode === 'edit'" :key="`${mode} ${which}`" class="min-h-0 flex-1" :project="project" :schedule="mode === 'edit' ? s : undefined" @saved="saved" @reload="answer.reload" @cancel="router.push(mode === 'new' ? schedulesAt(project) : scheduleAt(project, which!))" />
+      <Loading v-if="!answer.data || from && !plugins.data" :problem="answer.problem ?? plugins.problem" @retry="() => { answer.reload(); plugins.reload() }" />
+      <ScheduleForm v-else-if="mode === 'new' || mode === 'edit'" :key="`${mode} ${which}`" class="min-h-0 flex-1" :project="project" :schedule="mode === 'edit' ? s : undefined" :from="plugin" :agent="plugin ? agent : undefined" @saved="saved" @reload="answer.reload" @cancel="router.push(mode === 'new' ? schedulesAt(project) : scheduleAt(project, which!))" />
       <div v-else class="min-h-0 flex-1 overflow-y-auto">
         <ScheduleList v-if="isList(mode)" :project="project" :answer="answer.data" />
         <ScheduleBody v-else-if="s" :key="s.id" :project="project" :schedule="s" :answer="answer.data" @removed="router.push(schedulesAt(project))" />

@@ -3,16 +3,18 @@ import { request, type IncomingMessage } from 'node:http'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { ProviderError } from '@mainactordev/steward'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { HomeAnswer, LiveChange, Read } from '../src/api-types.ts'
+import type { CatalogueAnswer, HomeAnswer, LiveChange, Read } from '../src/api-types.ts'
 import { fieldsOf, makeAgent, mustAgent, pauseAgent, removeAgent, saveAgent } from '../src/engine/agents.ts'
 import { endRest, startRest } from '../src/engine/backup.ts'
 import type { Engine } from '../src/engine/engine.ts'
 import { addSchedule, changeSchedule, fieldsOfSchedule, mustSchedule, removeSchedule, runNow, switchSchedule } from '../src/engine/schedules.ts'
+import { removeSkill, setUse } from '../src/engine/skills.ts'
 import { IDLE_MS } from '../src/accounts/sessions.ts'
 import { fixed, GLM, PLAIN, ZAI } from './support/models.ts'
 import { openCompany } from './support/company.ts'
 import { call, closeFakes, fakeTavily, fakeZai, finish, plays, step, turns, work } from './support/fakes.ts'
 import { standIn, taskTitle } from './support/model.ts'
+import { shelf, yesTo } from './support/plugins.ts'
 import { addAgent, seedChain, stateOf, until } from './support/setup.ts'
 import { openSite, signedIn, type Browser, type Site, type SiteOptions } from './support/web.ts'
 
@@ -213,6 +215,9 @@ describe('the live stream', () => {
   })
 })
 
+/** What the page of a plugin can read. */
+const PLUGIN_READS = [['list_briefs', {}], ['get_brief', { id: 'brief-1' }], ['my_schedules', {}]] as const
+
 /** Keeps answers the way the web app does: loads each once, then loads again only what an event says has changed. */
 class Page {
   readonly answers = new Map<string, Read>()
@@ -232,9 +237,21 @@ class Page {
 
   async load(url: string): Promise<void> {
     this.loads++
+    if (url.endsWith('/data')) return this.#loadData(url)
     const res = await fetch(`http://127.0.0.1:${this.#port}${url}`, { headers: { cookie: this.#browser.cookie } })
     if (res.status !== 200) throw new Error(`${url}: ${res.status}`)
     this.answers.set(url, await res.json() as Read)
+  }
+
+  /** There is nothing at this address. It is the sign that the page of a plugin has to ask again. */
+  async #loadData(url: string): Promise<void> {
+    const answers = await Promise.all(PLUGIN_READS.map(async ([tool, args]) => {
+      const res = await this.#browser.post(url.replace(/data$/, 'call'), { tool, args })
+      return res.json() as { asOf?: string }
+    }))
+    // A call that is refused has no number, and is then as old as the newest event that was asked for.
+    const numbers = answers.flatMap(a => a.asOf === undefined ? [] : [Number(a.asOf)])
+    this.answers.set(url, { answers: answers.map(({ asOf: _asOf, ...rest }) => rest), asOf: String(numbers.length ? Math.min(...numbers) : 0) } as Read)
   }
 
   /** Cuts the connection by itself after a few events, each time after another number of them. */
@@ -511,5 +528,90 @@ describe('a page that follows live updates', () => {
     await step('a stopped task', () => engine.stopTask(c.give(worker, 'Stop', 'SCRIPT hand_in', projects[0]).taskId))
     page.stop()
     expect(page.cuts).toBeGreaterThan(4)
+  })
+
+  it('does the same for plugins, the catalogue and what the page of a plugin has read', async () => {
+    const port = await freePort()
+    const time = { at: Date.parse('2027-01-10T12:00:00Z') }
+    const s = shelf()
+    const c = await openCompany({ origin: `http://127.0.0.1:${port}`, now: () => time.at, saveKeys: false, catalogue: s.dir, engine: { modelFor: () => fixed(standIn()) } })
+    open.add(c)
+    await c.app.listen({ host: '127.0.0.1', port })
+    const { store, engine } = c
+    const b = await c.owner()
+    const DATA = '/api/plugins/sample/data'
+    const urls = ['/api/plugins', '/api/catalogue', '/api/skills', '/api/agents', `/api/agents/${c.researcher}`, DATA]
+    s.put({ part: { data: ['briefs.read', 'schedules.read'] } })
+    const page = new Page(port, b)
+    const fresh = new Page(port, b)
+    for (const url of urls) await page.load(url)
+    page.connect()
+    const plain = (p: Page, url: string) => { const { asOf: _asOf, day: _day, ...rest } = p.answers.get(url) as Read & { day?: unknown }; return JSON.parse(JSON.stringify(rest)) as unknown }
+    /** `changes`: the addresses whose answers this must change, so that a step that changes nothing proves nothing. */
+    const step = async (what: string, changes: string[], change: () => unknown) => {
+      const before = new Map(urls.map(url => [url, plain(page, url)]))
+      // Long enough for the limit of calls to start anew.
+      time.at += 11_000
+      await change()
+      await until('nothing works', () => !store.get(`select 1 from run where state in ('queued','working')`))
+      await page.reaches(store.lastEventId())
+      for (const url of urls) {
+        await fresh.load(url)
+        expect(plain(page, url), `${what}: ${url}`).toEqual(plain(fresh, url))
+      }
+      for (const url of changes) expect(plain(page, url), `${what} changes ${url}`).not.toEqual(before.get(url))
+    }
+    const write = (fn: () => unknown) => () => { store.write(fn) }
+    const post = async (url: string, body: object) => { const res = await b.post(url, { requestId: `request-${store.lastEventId()}`, ...body }); expect(res.statusCode, res.body).toBe(200) }
+    const install = async () => post('/api/plugins/sample/install', yesTo(((await b.get('/api/catalogue')).json() as CatalogueAnswer).plugins[0]!))
+    const skill = () => store.get<{ id: string; version: number }>(`select id, version from skill where removed_at is null`)!
+
+    await step('an install', ['/api/plugins', '/api/catalogue', '/api/skills', `/api/agents/${c.researcher}`, DATA], install)
+    const projectId = engine.createProject('News')
+    let schedule = ''
+    const plan = { agentId: c.researcher, title: 'Daily', instructions: 'SCRIPT write:a.md hand_in', time: '12:30', days: [1, 2, 3, 4, 5, 6, 7], timeZone: 'UTC', limits: { ms: 600_000, micros: 500_000 } }
+    await step('a schedule of an agent without the skill', [], write(() => { schedule = addSchedule(store, projectId, plan) }))
+    await step('the skill is given', ['/api/skills', DATA], write(() => setUse(store, skill().id, c.researcher, { on: true, use: 'fits', values: {} })))
+    await step('switched on', [DATA], write(() => switchSchedule(store, schedule, true)))
+    await step('another title', [DATA], write(() => changeSchedule(store, schedule, 1, { ...plan, title: 'Other' })))
+    engine.start()
+    await step('it runs', [DATA], () => { time.at = Date.parse('2027-01-10T12:30:00Z'); engine.check() })
+    await step('the brief of its task', [DATA], write(() => {
+      const { task_id, version } = store.get<{ task_id: string; version: string }>('select r.task_id, v.id version from schedule_run r join file_version v on v.task_id=r.task_id')!
+      store.run(`insert into brief(id,task_id,file_version_id,day,title,intro,created_at) values('brief-1',?,?,'2027-01-10','T','',?)`, task_id, version, time.at)
+      store.event('brief.saved', { taskId: task_id }, { brief: 'brief-1', stories: 0 })
+    }))
+    await step('a mark', [DATA], () => post('/api/briefs/brief-1/mark', { mark: 'useful' }))
+    const draft = { name: 'my-name', description: 'Mine.', body: 'Mine.', files: [], settings: [], broken: null }
+    await step('the owner changes the skill', ['/api/plugins', '/api/catalogue', '/api/skills'], () => post(`/api/skills/${skill().id}`, { basedOn: 1, draft }))
+    s.put({ version: '2.0.0', part: { data: ['schedules.read'] }, skills: { 'sample-skill': 'New.' } })
+    await step('an update', ['/api/plugins', '/api/catalogue', '/api/skills', DATA], install)
+    await step('the skill is removed', ['/api/plugins', '/api/catalogue', '/api/skills', DATA], write(() => removeSkill(store, skill().id)))
+    await step('a remove', ['/api/plugins', '/api/catalogue', DATA], () => post('/api/plugins/sample/remove', { withSkills: true }))
+    page.stop()
+    expect(page.cuts).toBeGreaterThan(4)
+  })
+
+  it('names the data of a plugin only for what its page may read, and not for each step of an agent', async () => {
+    const s = shelf()
+    for (const [id, data] of [['briefs', ['briefs.read']], ['clock', ['schedules.read']], ['marks', ['briefs.mark']]] as const) s.put({ id, part: { data } })
+    const c = await openCompany({ saveKeys: false, catalogue: s.dir, engine: { modelFor: () => fixed(standIn()) } })
+    open.add(c)
+    const b = await c.owner()
+    for (const p of ((await b.get('/api/catalogue')).json() as CatalogueAnswer).plugins) expect((await b.post(`/api/plugins/${p.id}/install`, { requestId: `request-${p.id}`, ...yesTo(p) })).statusCode).toBe(200)
+    const told = new Map<string, Set<string>>()
+    const out = { writeHead() {}, on() {}, end() {}, destroy() {}, writableLength: 0, write: (text: string) => {
+      const data = /^event: change\ndata: (.*)$/m.exec(text)?.[1]
+      if (!data) return
+      const { type, changed } = JSON.parse(data) as LiveChange
+      for (const url of changed) if (url.endsWith('/data')) told.set(url, (told.get(url) ?? new Set()).add(type))
+    } }
+    c.app.live.open((await b.get('/api/me')).json().sessionId as string, out as never, {}, undefined)
+    const projectId = c.engine.createProject('p')
+    c.engine.start()
+    c.store.write(() => runNow(c.store, addSchedule(c.store, projectId, { agentId: c.researcher, title: 'x', instructions: 'SCRIPT write:a.md hand_in', time: '06:00', days: [1], timeZone: 'UTC', limits: { ms: 600_000, micros: 500_000 } })))
+    await until('it is done', () => c.store.get(`select 1 from task where state='done'`) !== undefined)
+    c.store.write(() => c.store.event('brief.saved', { projectId }, { brief: 'x', stories: 0 }))
+    expect([...told].map(([url, types]) => [url, [...types].sort()]).sort()).toEqual([['/api/plugins/briefs/data', ['brief.saved']], ['/api/plugins/clock/data', ['schedule.added', 'schedule.run', 'task.state']]])
   })
 })

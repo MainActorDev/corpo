@@ -270,7 +270,7 @@ describe('the server', () => {
     const running = await serve('src/main.ts', { CORPO_DATA_DIR: dir })
     await fails({}, 'Another Corpo server is already using this database.')
     await fails({ CORPO_DATA_DIR: tempDir(), PORT: String(running.port) }, 'The port is already in use')
-    await fails({ CORPO_DATA_DIR: tempDir(), PORT: String(await freePort()), CORPO_PAGES_PORT: String(running.port) }, 'where the pages of the Designer are shown, is already in use')
+    await fails({ CORPO_DATA_DIR: tempDir(), PORT: String(await freePort()), CORPO_PAGES_PORT: String(running.port) }, 'where the pages of the Designer and of plugins are shown, is already in use')
     running.child.kill('SIGTERM')
     await running.exit
     writeFileSync(join(dir, 'master.key'), Buffer.alloc(32))

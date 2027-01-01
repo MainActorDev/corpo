@@ -470,4 +470,21 @@ export const MIGRATIONS: readonly string[] = [
   ) strict;
   create index schedule_run_task on schedule_run(task_id);
   `,
+  `
+  -- A plugin that was installed from a folder. Everything of it is in here, so the folder is not read again. facts: what Corpo
+  -- understood of its plugin.json, as JSON. allowed: the ids of what the owner allowed, as JSON. installation: new with each
+  -- install and update, so that an older link to its page ends.
+  create table plugin(
+    id text primary key, version text not null, checksum text not null, installation text not null, facts text not null, allowed text not null,
+    installed_at integer not null, person_id text references person(id)
+  ) strict;
+  create table plugin_file(plugin_id text not null references plugin(id), path text not null, content blob not null, primary key(plugin_id, path)) strict;
+  -- The skills that it brought. name: in the plugin. version: of the skill, with the text of the plugin. was_there: the skill is
+  -- older than the plugin, so it stays when the plugin goes.
+  create table plugin_skill(
+    plugin_id text not null references plugin(id), name text not null, skill_id text not null references skill(id), version integer not null,
+    was_there integer not null check(was_there in (0,1)), primary key(plugin_id, name)
+  ) strict;
+  create index plugin_skill_skill on plugin_skill(skill_id);
+  `,
 ]

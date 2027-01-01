@@ -14,6 +14,7 @@ const emit = defineEmits<{ yes: [], closed: [event: Event] }>()
   <Dialog v-model:open="open">
     <DialogContent class="sm:max-w-md" @close-auto-focus="e => emit('closed', e)">
       <DialogHeader><DialogTitle class="[overflow-wrap:anywhere] max-md:pr-8">{{ title }}</DialogTitle><DialogDescription>{{ says }}</DialogDescription></DialogHeader>
+      <slot />
       <Failed :problem="problem ?? null" :busy="busy" :what="failed" @again="emit('yes')" />
       <DialogFooter><DialogClose as-child><Button variant="outline">{{ no ?? 'Cancel' }}</Button></DialogClose><Button :variant="harm ? 'destructive' : 'default'" :disabled="busy" @click="emit('yes')">{{ yes }}</Button></DialogFooter>
     </DialogContent>

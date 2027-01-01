@@ -67,11 +67,23 @@ At first a task may cost at most $1, and all work of a day at most $5. At a limi
 
 The plugin News feeds reads RSS and Atom feeds, and no agent has it at first. To get a brief:
 
-1. Under Company, Skills, import the folder `plugins/morning-brief/skills/morning-brief` of this repository.
+1. Under Plugins, open Morning brief and install it. It brings the skill morning-brief and a page to read the briefs.
 2. On the page of an agent, switch on News feeds and Web search, and the skill morning-brief. Its settings hold the topics, the sources, the language and the length.
-3. Ask for a brief in the project chat. It is saved in the folder `briefs` of the project.
+3. Set up the schedule that the plugin suggests, or ask for a brief in the project chat. It is saved in the folder `briefs` of the project.
+4. Read it under Plugins, Morning brief, and mark what was useful.
 
-Corpo reads only feeds that you named or that stand in the settings of a skill, and refuses a brief with a link that the task never saw. It remembers for each project what earlier briefs were offered, so a second brief on the same day has only what is newer. Nothing starts a brief by itself yet.
+Corpo reads only feeds that you named or that stand in the settings of a skill, and refuses a brief with a link that the task never saw. It remembers for each project what earlier briefs were offered, so a second brief on the same day has only what is newer. Only a schedule that you switched on starts a brief by itself.
+
+## Plugins from a folder
+
+A plugin is a folder with skills, a page of its own, or both. Corpo lists the folders in `plugins/` that stand in `plugins/catalogue.json` with their checksum, and refuses one whose files are different.
+
+- **Before the install** you read what its page may see and change. Corpo checks that on every request. An update that asks for more waits for your yes.
+- **After the install** Corpo works with its own copy, so a changed folder changes nothing until you update. No agent gets anything by itself.
+- **Its page is locked in.** It runs scripts, but it cannot use the network, read your session or open another page in its place. A link that Corpo did not give to it is shown to you first. The lock was tried in Chrome and in the engine of Safari. In Firefox these pages do not open yet.
+- **Programs, servers and hooks** in a plugin are never run.
+
+[How to make a plugin](docs/plugins/README.md) has the fields, the rules and an example.
 
 ## Web search
 

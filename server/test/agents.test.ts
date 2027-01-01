@@ -8,7 +8,7 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { saveAccount } from '../src/accounts/account.ts'
 import { makeFirstAgents, originalOf } from '../src/agents/first.ts'
-import type { AgentAnswer, AgentsAnswer, AgentVersionAnswer, PluginsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
+import type { AgentAnswer, AgentsAnswer, AgentVersionAnswer, CatalogueAnswer, PluginsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
 import { openDatabase } from '../src/db/open.ts'
 import { Store } from '../src/db/store.ts'
 import { askToPick } from '../src/engine/decision.ts'
@@ -23,6 +23,7 @@ import { call, closeFakes, fakeTavily, fakeZai, finish, plays, roleOf, step, tur
 import { checkHistory } from './support/model.ts'
 import { anthropicAt, CLAUDE, PLAIN, ZAI } from './support/models.ts'
 import { oldFolder } from './support/old.ts'
+import { yesTo } from './support/plugins.ts'
 import { stateOf, tempDir, until } from './support/setup.ts'
 
 const open = new Set<{ close(): unknown }>()
@@ -390,7 +391,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([13, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([14, [], 'ok'])
       db.close()
       return dump(path)
     }
@@ -446,6 +447,7 @@ describe('who did it', () => {
     const ended = await session(second)
     expect(await session(third)).not.toBe(ended)
 
+    const install = yesTo(((await c.b.get('/api/catalogue')).json() as CatalogueAnswer).plugins.find(p => p.id === 'morning-brief')!)
     const ROUTES: [route: string, address: string, body?: () => object][] = [
       ['/api/projects', '/api/projects', () => ({ name: 'p', goal: '' })],
       ['/api/projects/:id/posts', `/api/projects/${chat}/posts`, () => ({ text: 'Hello' })],
@@ -462,6 +464,9 @@ describe('who did it', () => {
       ['/api/plugins/:id/access', '/api/plugins/web-search/access', () => ({ agentId: c.manager, allowed: true })],
       ['/api/plugins/:id/service', '/api/plugins/web-search/service', () => ({ service: 'searxng' })],
       ['/api/plugins/:id/service/test', '/api/plugins/web-search/service/test'],
+      ['/api/plugins/:id/install', '/api/plugins/morning-brief/install', () => install],
+      ['/api/plugins/:id/call', '/api/plugins/morning-brief/call', () => ({ tool: 'mark_brief', args: { requestId: 'request-of-page', id: 'brief-1', mark: 'not useful' } })],
+      ['/api/plugins/:id/remove', '/api/plugins/morning-brief/remove', () => ({ withSkills: true })],
       ['/api/providers', '/api/providers', () => ({ provider: { ...ZAI, name: 'New' }, key: 'new-key-123' })],
       ['/api/providers/:id', `/api/providers/${spare.providerId}`, () => ({ provider: { ...ZAI, name: 'Renamed' } })],
       ['/api/models', '/api/models', () => ({ providerId: spare.providerId, model: PLAIN })],
