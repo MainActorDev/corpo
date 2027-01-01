@@ -1,6 +1,6 @@
 # Step 1: agents and skills
 
-- Status: **r1, approved by the owner on 2026-12-30** ("yes"), with the package `yaml` for stage 2. Stages 1 and 2 are merged. For the skill pages the owner picked design A on 2026-12-31 (`sketches/004-skills/`), with the additions in its README.
+- Status: **r1, approved by the owner on 2026-12-30** ("yes"), with the package `yaml` for stage 2. Stages 1 to 3 are merged, and the proof of stage 4 is met (section 8). For the skill pages the owner picked design A on 2026-12-31 (`sketches/004-skills/`), with the additions in its README.
 - Source: `plans/roadmap.md` step 1; brainstorm B2, B5, B11, B16, B17; approved screens in `sketches/003-technical/` (Company, agent profile, Hire)
 - Code read at `872afe3`; numbers from the owner's database, read only, on 2026-12-30
 
@@ -134,3 +134,19 @@ Checked against the code and the roadmap on 2026-12-30. Changed because of it:
 3. A copied Designer would look right and work wrong. Copying it is not offered.
 4. Sending pictures to another model was planned, but the saved model reads them now. Moved out.
 5. The approved screens show controls that nothing stands behind. They are listed in section 4 and not built as dead buttons.
+
+## 8. The proof, on 2026-12-31 and 2027-01-01
+
+Done in the owner's Corpo with GLM-5.4. Cost and time are those of the Copywriter alone.
+
+| Task | Project | First model | Skill opened | Cost | Time | Questions |
+|---|---|---|---|---|---|---|
+| Text of the landing page | landing page | worked | none, none fits | $0.15 | 5.5 min | 0 |
+| Announcement of the backup model | landing page | worked | none, none fits | $0.23 | 6 min | 0 |
+| Release note | release notes | could not be reached, the backup did the work | `release-note`, by itself | $0.06 | 1.5 min | 0 |
+| The same note, sent back by the Coordinator | release notes | left out after the failure, the backup did the work | `release-note`, by itself | $0.03 | 0.7 min | 0 |
+
+- The Copywriter had two skills for the release note and left `short-post` closed, which is right.
+- **Found:** the Coordinator sent the note back because of the closing line that the skill asks for. It did not know about skills. It now gets the rules and settings of the skills that were used.
+- **Not tried with a real service:** a first model that fails in the middle of a task, or that has no credit. The first model was a made-up address.
+- The landing page text needs three corrections before it is used: who gets work, the account of the demo, and services without a key.

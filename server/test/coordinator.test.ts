@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { PostsAnswer, ProjectAnswer, ProjectsAnswer, QuestionsAnswer, ThreadAnswer } from '../src/api-types.ts'
+import { addSkill, changeSkill, MAX_RULES, setUse } from '../src/engine/skills.ts'
 import { openCompany, type Company } from './support/company.ts'
 import type { CompanyPlan } from './support/company-worker.ts'
 import { call, closeFakes, fakeTavily, fakeWeb, fakeZai, finish, page, plays, roleOf, step, turns, work, type ModelRequest, type Reply, type Script } from './support/fakes.ts'
@@ -42,6 +43,61 @@ async function company(answer: (r: ModelRequest, n: number) => Reply | Promise<R
     quiet: () => until('nothing works', () => !c.store.get(`select 1 from run where state in ('queued','working')`)),
   }
 }
+
+describe('the skills behind finished work', () => {
+  const SIGN = { id: 'sign', label: 'Last line', kind: 'text' as const, value: 'Bye.', choices: [] }
+  const draft = (name: string, body: string) => ({ name, description: 'Use it.', body, files: [], settings: [SIGN], broken: null })
+  const opens = (name: string, path: string) => [call('open_skill', { name }), call('write_file', { path, content: 'Text.' }), call('hand_in')]
+
+  it('are told to the coordinator as the task had them, and only those that were used', async () => {
+    let note = ''
+    const c = await company(plays({
+      coordinator: turns([step(work('researcher', 'Facts'), work('product manager', 'Brief'))], [finish()]),
+      // The owner changes the skill while the agent works by it.
+      researcher: [call('open_skill', { name: 'note' }), () => { c.store.write(() => changeSkill(c.store, note, 1, draft('note', 'A new rule.'))); return call('write_file', { path: 'docs/facts.md', content: 'Facts.' }) }, call('hand_in')], manager: [call('write_file', { path: 'docs/brief.md', content: 'Brief.' }), call('hand_in')],
+    }))
+    c.store.write(() => {
+      const { skillId } = addSkill(c.store, draft('note', 'End with the last line.'))
+      const other = addSkill(c.store, draft('other', 'Nobody opened this.')).skillId
+      const house = addSkill(c.store, draft('house', 'Write short.')).skillId
+      setUse(c.store, skillId, c.researcher, { on: true, use: 'fits', values: { sign: 'Ask \"us\".' } })
+      setUse(c.store, other, c.researcher, { on: true, use: 'fits', values: {} })
+      setUse(c.store, house, c.manager, { on: true, use: 'always', values: {} })
+      note = skillId
+    })
+    c.engine.start()
+    await c.say('Use only these facts: one, two')
+    await c.quiet()
+    expect(c.asked()).toHaveLength(2)
+    const [first, second] = c.asked().map(r => r.messages[1]!.content!)
+    expect(first).not.toContain('Skills behind this work')
+    expect(second).toContain('- "Facts" used note, version 1, with these settings: Last line: "Ask \\"us\\"."\n- "Brief" used house, version 1, with these settings: Last line: "Bye."')
+    expect(second).toContain('[skill note, version 1 begins]\nEnd with the last line.\n[skill note, version 1 ends]')
+    expect(second).toContain('Write short.')
+    expect(second).toContain('Do not send work back for it')
+    expect(second).not.toContain('Nobody opened this.')
+    expect(second).not.toContain('A new rule.')
+  })
+
+  it('are cut when they are long, and the cut is said', async () => {
+    const c = await company(plays({ coordinator: turns([step(work('researcher', 'Facts'))], [finish()]), researcher: opens('long', 'docs/facts.md') }))
+    c.store.write(() => setUse(c.store, addSkill(c.store, draft('long', `${'a'.repeat(MAX_RULES)}THE END`)).skillId, c.researcher, { on: true, use: 'fits', values: {} }))
+    c.engine.start()
+    await c.say('Go')
+    await c.quiet()
+    const text = c.asked().at(-1)!.messages[1]!.content!
+    expect(text).toContain('a\n[cut, the skill has more rules than you see here]')
+    expect(text).not.toContain('THE END')
+  })
+
+  it('leave the text as it was when there are none', async () => {
+    const c = await company(plays({ coordinator: turns([step(work('researcher', 'Facts'))], [finish()]), ...WORK }))
+    c.engine.start()
+    await c.say('Go')
+    await c.quiet()
+    expect(c.asked().at(-1)!.messages[1]!.content).toMatch(/docs\/facts\.md" version 1\n\nDecide what happens next in this request, with one tool call\.$/)
+  })
+})
 
 describe('a message in the project chat', () => {
   it('opens one thread, and the chat tells of it and of its end', async () => {
