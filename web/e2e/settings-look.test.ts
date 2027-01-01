@@ -24,7 +24,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['tablet', { width: 768, hei
         await expect(page.locator('[data-loading]')).toHaveCount(0)
       }
       await signIn(page, site)
-      await open('/', '[data-add-key]')
+      await open('/', '[data-step]')
       await look(page, 'first step')
       for (const s of SETTINGS) {
         await open(`/settings/${s}`)
@@ -223,9 +223,9 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       await context.route(/^https:/, r => r.fulfill({ contentType: 'text/html', body: '<title>outside</title>' }))
       await signIn(page, site)
       await useTavily(page)
-      await page.locator('[data-add-key]').waitFor()
+      await page.locator('[data-step]').first().waitFor()
       const { dead } = await pressAll(page, [
-        ['first step', '/', '[data-add-key]'], ['no projects', '/projects', '[data-no-projects]'], ['secrets', '/settings/secrets', '[data-secret]'], ['models', '/settings/models', '[data-form=new]'], ['plugin', '/plugins/web-search', '[data-no-key]'],
+        ['first step', '/', '[data-step]'], ['no projects', '/projects', '[data-no-projects]'], ['secrets', '/settings/secrets', '[data-secret]'], ['models', '/settings/models', '[data-form=new]'], ['plugin', '/plugins/web-search', '[data-no-key]'],
       ], true)
       expect(dead).toEqual([])
       expect(trouble.elsewhere).toEqual([])

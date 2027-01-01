@@ -1,4 +1,5 @@
 // How numbers, times and states read. One place, so that every page says the same.
+import { computed } from 'vue'
 import type { StepLine, TaskInfo, TaskState } from '../../../server/src/api-types.ts'
 import type { Status } from '../parts/states.ts'
 import { now, serverNow } from './clock.ts'
@@ -76,6 +77,22 @@ export function when(at: number): string {
   const [then, today] = [new Date(at), new Date(serverNow())]
   if (then.toDateString() === today.toDateString()) return `today ${clock.format(at)}`
   return then.getFullYear() === today.getFullYear() ? `${date.format(at)} ${clock.format(at)}` : dateOfYear.format(at)
+}
+const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0)
+/** It changes only at midnight, so what shows it is drawn again only then. */
+const today = computed(() => midnight(now.value))
+const daysAway = (at: number): number => Math.round((midnight(at) - today.value) / 86_400_000)
+/** "today 09:38", "yesterday 16:40", "28 Dec 09:00", or "28 Dec 2025" for what is nearly a year old. */
+export function past(at: number): string {
+  const days = daysAway(at)
+  if (days < -300) return dateOfYear.format(at)
+  return `${days === 0 ? 'today' : days === -1 ? 'yesterday' : date.format(at)} ${clock.format(at)}`
+}
+/** "today 13:00", "tomorrow 06:00" or "Mon 4 Jan 09:00". */
+export function ahead(at: number): string {
+  const days = daysAway(at)
+  return `${days === 0 ? 'today' : days === 1 ? 'tomorrow' : weekday.format(at).replace(',', '')} ${clock.format(at)}`
 }
 /** A day of the API, such as 2026-12-29. It has no time zone of its own. */
 export const dayName = (iso: string): string => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(Date.parse(`${iso}T12:00:00Z`))
