@@ -821,6 +821,78 @@ export interface BriefAnswer extends Read { brief: BriefInfo }
 export interface MarkBriefRequest { requestId: string; mark: BriefMark | null }
 export interface MarkStoryRequest { requestId: string; mark: StoryMark | null }
 
+// Schedules. At its time a schedule starts one task for its agent, without the Coordinator.
+
+export interface ScheduleFields {
+  /** Not the Coordinator and not the Designer. */
+  agentId: string
+  /** One line, 1 to 120 characters. The task gets the same title. */
+  title: string
+  /** 1 to 4,000 characters. They count as the owner's own words, so an address in them may be opened. */
+  instructions: string
+  /** "HH:MM", from 00:00 to 23:59. */
+  time: string
+  /** 1 to 7, Monday is 1. At least one. */
+  days: number[]
+  /** Such as Asia/Jakarta. */
+  timeZone: string
+  /** For each of its tasks, in place of those of the agent. Tokens are as for the agent. The bounds are those of /api/limits for a task. */
+  limits: { ms: number; micros: number }
+}
+export interface ScheduleRunInfo {
+  /** The day that it used up, such as 2026-12-31, in the time zone it had then. Null for "run now". */
+  day: string | null
+  /** Null for "run now". */
+  plannedAt: number | null
+  /** When the task was made. Null when there is none. It can wait in the queue after that. */
+  startedAt: number | null
+  /** open: its task is neither done nor stopped. left out: an earlier task was still open. not started: its agent was paused or gone. */
+  result: 'open' | 'done' | 'stopped' | 'left out' | 'not started'
+  /** One sentence, for "left out" and "not started". */
+  reason: string | null
+  /** Cost and time are in `used`, as in TaskInfo. */
+  task: { taskId: string; threadId: string; state: TaskState; used: TaskInfo['used']; runningSince: number | null } | null
+}
+export interface ScheduleInfo extends ScheduleFields {
+  id: string
+  version: number
+  /** Null when it was removed. */
+  agent: AgentInfo | null
+  on: boolean
+  /** Corpo switched it off after three days in a row that did not end well. `why` names them. Switching on clears it. */
+  paused: { at: number; why: string } | null
+  createdAt: number
+  /** Who made it. */
+  by: string | null
+  /** Null while it is off or paused. In the past for at most a minute, until the next check starts it. */
+  nextAt: number | null
+  /**
+   * For a month of 30 days. `runs` is the most that its days can give. `highestMicros` is its money limit times the runs, so
+   * without "More time". `expectedMicros` is the average of its last 10 done tasks times the runs, and null before the first.
+   * Both are null when the model of its agent has no price: then nobody can know the cost. `dayLimitMicros` is the limit of a
+   * day for everything in Corpo, from the settings.
+   */
+  forecast: { runs: number; highestMicros: number | null; expectedMicros: number | null; dayLimitMicros: number }
+  /** The last 14, newest first. */
+  runs: ScheduleRunInfo[]
+}
+/** Oldest first. */
+export interface SchedulesAnswer extends Read { schedules: ScheduleInfo[] }
+/** It is off until it is switched on. */
+export interface NewScheduleRequest extends ScheduleFields { requestId: string }
+export interface NewScheduleAnswer extends Read { scheduleId: string }
+/** All fields. `basedOn` is the version that the page showed. Error changed: there is a newer one. A task that runs keeps what it has. */
+export interface ChangeScheduleRequest extends ScheduleFields { requestId: string; basedOn: number }
+export interface ScheduleSavedAnswer extends Read { version: number }
+/** Switched on after the time of today, it starts on its next day. */
+export interface SwitchScheduleRequest { requestId: string; on: boolean }
+export interface SwitchScheduleAnswer extends Read { on: boolean }
+/** Also while it is off. It does not use up the day. Error in_use: the last run is still open. Error bad_input: the agent is paused or gone. */
+export interface RunScheduleRequest { requestId: string }
+export interface RunScheduleAnswer extends Read { taskId: string; threadId: string }
+/** Its tasks stay. The answer is a RemovedAnswer. */
+export interface RemoveScheduleRequest { requestId: string }
+
 // Live updates: the data of a "change" event. A "reset" event has no ids: load everything again.
 
 export interface LiveChange {

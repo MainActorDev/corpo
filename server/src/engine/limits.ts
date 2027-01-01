@@ -9,6 +9,10 @@ import { getTask } from './state.ts'
 /** Whole micro-dollars (a millionth of a dollar) for a million tokens. */
 export interface Price { input: number; cachedInput: number; /** For what goes into the cache. Without it that costs what the input costs. */ cacheWrite?: number | null; output: number }
 
+export const isTimeZone = (timeZone: string): boolean => {
+  try { return Boolean(new Intl.DateTimeFormat('en', { timeZone })) } catch { return false }
+}
+
 const amount = z.int().positive()
 const LimitsSchema = z.object({
   runMs: amount,
@@ -17,9 +21,7 @@ const LimitsSchema = z.object({
   dayMicros: amount,
   /** Runs that may work at the same time. */
   atOnce: z.int().min(1).max(5),
-  timeZone: z.string().refine(tz => {
-    try { return Boolean(new Intl.DateTimeFormat('en', { timeZone: tz })) } catch { return false }
-  }, 'unknown time zone'),
+  timeZone: z.string().refine(isTimeZone, 'unknown time zone'),
 })
 export type Limits = z.output<typeof LimitsSchema>
 export type LimitName = 'time' | 'tokens' | 'money' | 'day'
@@ -37,6 +39,10 @@ export function taskLimits(store: Store, agentId: string): Pick<Limits, 'runMs' 
   const own = store.get<{ ms: number | null; tokens: number | null; micros: number | null }>('select limit_ms ms, limit_tokens tokens, limit_micros micros from agent where id=?', agentId)
   return { runMs: own?.ms ?? all.runMs, runTokens: own?.tokens ?? all.runTokens, runMicros: own?.micros ?? all.runMicros }
 }
+
+/** Of the schedule that started this task, if one did. */
+const scheduleLimits = (store: Store, taskId: string): Pick<Limits, 'runMs' | 'runMicros'> | undefined =>
+  store.get('select s.limit_ms runMs, s.limit_micros runMicros from schedule_run r join schedule s on s.id=r.schedule_id where r.task_id=?', taskId)
 
 /** Only inside write(). The limits of a task apply to new tasks; the day, its time zone and the runs at the same time apply at once. */
 export function saveLimits(store: Store, change: Partial<Limits>): void {
@@ -66,6 +72,32 @@ export function startOfDay(day: string, timeZone: string): number {
     else before = middle
   }
   return noon + start * 60_000
+}
+
+const DAY_MS = 24 * 60 * 60_000
+/** The day `back` days before this one. Counted on the calendar, so a change of the clock does not matter. */
+export const dayBefore = (day: string, back: number): string => new Date(Date.parse(`${day}T00:00:00Z`) - back * DAY_MS).toISOString().slice(0, 10)
+
+/** What the clock on the wall shows there, as the moment at which it shows the same in UTC. */
+function wallClock(at: number, timeZone: string): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    .formatToParts(at).map(x => [x.type, x.value]))
+  return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`)
+}
+
+/** When it is this time (HH:MM) on this day there. A time that comes twice means the first one, and one that does not exist the first moment after the gap. */
+export function momentOf(day: string, time: string, timeZone: string): number {
+  const wanted = Date.parse(`${day}T${time}:00Z`)
+  // With the distance to UTC of the day before and of the day after. They differ only around a change of the clock.
+  const [early, late] = [-DAY_MS, DAY_MS].map(far => wanted + (wanted + far - wallClock(wanted + far, timeZone))).sort((a, b) => a - b) as [number, number]
+  for (const at of [early, late]) if (wallClock(at, timeZone) === wanted) return at
+  let [before, after] = [early / 60_000, late / 60_000]
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2)
+    if (wallClock(middle * 60_000, timeZone) >= wanted) after = middle
+    else before = middle
+  }
+  return after * 60_000
 }
 
 const extraKey = (day: string) => `day_extra:${day}`
@@ -215,10 +247,10 @@ export function keepOpenCalls(store: Store, runId: string): void {
   store.event('spend.kept', { taskId: store.get<{ task_id: string }>('select task_id from run where id=?', runId)!.task_id, runId })
 }
 
-/** "More time": as much again as a new task of this agent gets; for the day limit, for that day. */
+/** "More time": as much again as a new task of this agent, or of its schedule, gets; for the day limit, for that day. */
 export function addAllowance(store: Store, taskId: string, reached: { limit?: string; day?: string; dayLimit?: number }): void {
   if (reached.limit !== 'day' || !reached.day) {
-    const l = taskLimits(store, getTask(store, taskId).agent_id)
+    const l = { ...taskLimits(store, getTask(store, taskId).agent_id), ...scheduleLimits(store, taskId) }
     store.run('update task set limit_ms=limit_ms+?, limit_tokens=limit_tokens+?, limit_micros=limit_micros+? where id=?', l.runMs, l.runTokens, l.runMicros, taskId)
     return
   }

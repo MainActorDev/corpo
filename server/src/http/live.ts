@@ -116,6 +116,10 @@ export class LiveStreams {
     const agent = e.taskId ? ['/api/agents', ...this.#store.all<{ id: string }>('select agent_id id from task where id=?', e.taskId).map(a => `/api/agents/${a.id}`)] : []
     const allAgents = () => ['/api/agents', ...ids('select id from agent').map(id => `/api/agents/${id}`)]
     const skills = () => ['/api/skills', ...ids('select id from skill where removed_at is null').map(id => `/api/skills/${id}`)]
+    // The schedules show the state, the time and the cost of their tasks.
+    const schedules = e.taskId && this.#store.get('select 1 from schedule_run where task_id=?', e.taskId) ? project.map(p => `${p}/schedules`) : []
+    const allSchedules = () => ids('select distinct project_id id from schedule where removed_at is null').map(id => `/api/projects/${id}/schedules`)
+    if (kind === 'schedule') return project.map(p => `${p}/schedules`)
     if (kind === 'skill') {
       const mine = ['/api/skills', `/api/skills/${String(e.data.skill)}`]
       if (e.type === 'skill.opened') return [...mine, ...thread]
@@ -130,13 +134,13 @@ export class LiveStreams {
     if (kind === 'provider' || kind === 'model' || kind === 'agent') {
       return [...new Set([...allAgents(), ...(kind === 'agent' ? [`/api/agents/${String(e.data.agent)}`, '/api/plugins', ...skills()] : [])]), '/api/models', '/api/spend', '/api/limits', '/api/questions', ...ids('select id from project').map(id => `/api/projects/${id}`),
         ...ids('select id from project').flatMap(id => [`/api/projects/${id}/requests`, `/api/projects/${id}/files`]),
-        ...ids('select question_id id from decision').map(id => `/api/decisions/${id}`),
+        ...ids('select question_id id from decision').map(id => `/api/decisions/${id}`), ...allSchedules(),
         ...ids('select id from project').map(id => `/api/projects/${id}/posts`), ...ids('select id from thread where hidden=0').map(id => `/api/threads/${id}`)]
     }
     if (e.type === 'plugin.service') return ['/api/plugins', '/api/spend']
     if (e.type === 'plugin.access') return ['/api/plugins', '/api/agents', `/api/agents/${String(e.data.agent)}`]
     if (kind === 'plugin') return ['/api/plugins']
-    if (kind === 'limits') return ['/api/limits', '/api/spend', ...allAgents(), ...skills()]
+    if (kind === 'limits') return ['/api/limits', '/api/spend', ...allAgents(), ...skills(), ...allSchedules()]
     if (kind === 'web') return ['/api/spend']
     if (kind === 'brief') return [...project.map(p => `${p}/briefs`), `/api/briefs/${String(e.data.brief)}`]
     if (kind === 'post') {
@@ -145,8 +149,8 @@ export class LiveStreams {
     }
     if (kind === 'file') return [...project, ...project.map(p => `${p}/files`), ...thread]
     if (kind === 'effect') return [...project, ...thread]
-    if (kind === 'message' || kind === 'run') return [...project, ...thread, ...agent]
-    if (kind === 'spend') return [...project, ...thread, ...agent, '/api/spend', '/api/limits']
+    if (kind === 'message' || kind === 'run') return [...project, ...thread, ...agent, ...schedules]
+    if (kind === 'spend') return [...project, ...thread, ...agent, '/api/spend', '/api/limits', ...schedules]
     if (kind === 'request') {
       // Whether a pick can still be undone depends on what the coordinator decided after it.
       const picks = this.#store.all<{ id: string }>('select d.question_id id from decision d join task t on t.id=d.task_id where t.request_id=?', String(e.data.request)).map(d => `/api/decisions/${d.id}`)
@@ -162,9 +166,9 @@ export class LiveStreams {
       // A routing task that is stopped leaves its posts unread.
       const chat = this.#store.all<{ project: string; chat: string }>('select p.id project, p.chat_thread_id chat from task t join project p on p.id=t.project_id where t.id=? and t.routing=1', e.taskId)
         .flatMap(p => [`/api/projects/${p.project}/posts`, `/api/threads/${p.chat}`])
-      return ['/api/projects', '/api/questions', ...project, ...requests, ...project.map(p => `${p}/files`), ...thread, ...waiting, ...chat, ...decisions, ...agent]
+      return ['/api/projects', '/api/questions', ...project, ...requests, ...project.map(p => `${p}/files`), ...thread, ...waiting, ...chat, ...decisions, ...agent, ...schedules]
     }
     if (kind === 'decision') return ['/api/projects', '/api/questions', ...project, ...requests, ...project.map(p => `${p}/files`), ...thread, ...decisions]
-    return ['/api/projects', '/api/questions', ...project, ...requests, ...thread, ...decisions, ...agent]
+    return ['/api/projects', '/api/questions', ...project, ...requests, ...thread, ...decisions, ...agent, ...schedules]
   }
 }

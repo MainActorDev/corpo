@@ -13,6 +13,7 @@ import { agentRoutes } from './http/agents.ts'
 import { briefRoutes } from './http/briefs.ts'
 import { designRoutes } from './http/design.ts'
 import { modelRoutes } from './http/models.ts'
+import { scheduleRoutes } from './http/schedules.ts'
 import { settingsRoutes } from './http/settings.ts'
 import { skillRoutes } from './http/skills.ts'
 import { openKeys, type Keys } from './keys.ts'
@@ -103,6 +104,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   agentRoutes(app, engine, models)
   skillRoutes(app, engine)
   briefRoutes(app, engine)
+  scheduleRoutes(app, engine)
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })

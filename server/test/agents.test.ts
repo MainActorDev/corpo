@@ -390,7 +390,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([12, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([13, [], 'ok'])
       db.close()
       return dump(path)
     }
@@ -431,6 +431,8 @@ describe('who did it', () => {
       store.run(`insert into brief(id,task_id,file_version_id,day,title,intro,created_at) select 'brief-1', task_id, id, '2027-01-01', 't', '', 1 from file_version limit 1`)
       store.run(`insert into brief_story(brief_id,nr,title,url,source,text,why,topic) values('brief-1',1,'t','https://a.example/','s','t','w','t')`)
     })
+    const plan = { agentId: c.manager, title: 'Daily', instructions: 'x', time: '06:00', days: [1], timeZone: 'UTC', limits: { ms: 600_000, micros: 500_000 } }
+    const schedule = (await c.post(`/api/projects/${engine.createProject('clock')}/schedules`, plan)).json().scheduleId as string
     const [question, decision] = engine.openQuestions().map(q => q.id)
     const chat = engine.createProject('chat')
     const spare = store.write(() => c.models.addProvider({ ...ZAI, name: 'Spare' }, 'spare-key-1', PLAIN))
@@ -484,6 +486,11 @@ describe('who did it', () => {
       ['/api/skills/:id/remove', `/api/skills/${forgotten}/remove`],
       ['/api/briefs/:id/mark', '/api/briefs/brief-1/mark', () => ({ mark: 'useful' })],
       ['/api/briefs/:id/stories/:nr/mark', '/api/briefs/brief-1/stories/1/mark', () => ({ mark: 'less' })],
+      ['/api/projects/:id/schedules', `/api/projects/${chat}/schedules`, () => plan],
+      ['/api/schedules/:id', `/api/schedules/${schedule}`, () => ({ ...plan, title: 'Other', basedOn: 1 })],
+      ['/api/schedules/:id/switch', `/api/schedules/${schedule}/switch`, () => ({ on: true })],
+      ['/api/schedules/:id/run', `/api/schedules/${schedule}/run`],
+      ['/api/schedules/:id/remove', `/api/schedules/${schedule}/remove`],
       ['/api/sessions/:id/end', `/api/sessions/${ended}/end`],
       ['/api/sessions/end-others', '/api/sessions/end-others'],
     ]

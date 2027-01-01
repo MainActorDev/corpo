@@ -6,7 +6,7 @@ import type {
 } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
-import { getLimits, saveLimits, type Limits } from '../engine/limits.ts'
+import { getLimits, isTimeZone, saveLimits, type Limits } from '../engine/limits.ts'
 import { makeProject } from '../engine/make.ts'
 import { once, seenRequest } from '../engine/owner.ts'
 import { KEY_NAMES, type Keys } from '../keys.ts'
@@ -30,9 +30,7 @@ const ChangeLimits = z.object({
   requestId,
   limits: z.strictObject({
     taskMs: between(BOUNDS.taskMs), taskTokens: between(BOUNDS.taskTokens), taskMicros: between(BOUNDS.taskMicros), dayMicros: between(BOUNDS.dayMicros), atOnce: between(BOUNDS.atOnce),
-    timeZone: z.string().max(100).refine(tz => {
-      try { return Boolean(new Intl.DateTimeFormat('en', { timeZone: tz })) } catch { return false }
-    }, 'is not a known time zone, such as Asia/Jakarta').optional(),
+    timeZone: z.string().max(100).refine(isTimeZone, 'is not a known time zone, such as Asia/Jakarta').optional(),
   }).refine(l => Object.values(l).some(v => v !== undefined), 'must hold at least one value to change'),
 })
 

@@ -615,7 +615,7 @@ it('a folder of layout 11 gets the tables, and its open tasks go on', async () =
   // Opened and closed without any work, so that only the upgrade can have changed something.
   await (await openCompany({ dir: dataDir, saveKeys: false, account: false })).close()
   const after = peek(dataDir)
-  expect([after.one('pragma user_version'), after.one('pragma integrity_check'), after.all('pragma foreign_key_check')]).toEqual([12, 'ok', []])
+  expect([after.one('pragma user_version'), after.one('pragma integrity_check'), after.all('pragma foreign_key_check')]).toEqual([13, 'ok', []])
   for (const [table, rows] of dump(after)) for (const row of old.find(([t]) => t === table)![1] as object[]) if (!['agent', 'search_service'].includes(table as string)) expect(rows, String(table)).toContainEqual(row)
   after.close()
   const { options } = await brain('openai', r => r.messages.some(m => m.role === 'tool' && m.content?.startsWith('Saved')) ? call('hand_in') : call('write_file', { path: 'a.md', content: 'x' }))

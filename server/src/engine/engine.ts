@@ -13,6 +13,7 @@ import { ownerActions, savePost } from './owner.ts'
 import { closeQuestion, openQuestions, stopTask, type Question } from './questions.ts'
 import { recoverRuns } from './queue.ts'
 import { MAX_OUTPUT_TOKENS, Runner } from './runner.ts'
+import { runSchedules } from './schedules.ts'
 import { sweep } from './sweep.ts'
 import { openThreads, type MadeTasks, type NewTask } from './threads.ts'
 
@@ -67,6 +68,7 @@ export function openEngine(options: EngineOptions) {
     if (!runner.running) return
     try {
       sweep(store, runner, bootId)
+      runSchedules(store)
       if (now() - cleanedAt < CLEAN_UP_MS) return
       cleanedAt = now()
       files.cleanUp(sha => store.get('select 1 from file_version where sha256=? union all select 1 from picture where sha256=?', sha, sha) !== undefined)
@@ -82,6 +84,7 @@ export function openEngine(options: EngineOptions) {
       recoverRuns(store, bootId)
       runner.start()
       desk.start()
+      try { runSchedules(store) } catch (e) { runner.halt(e) }
       timer = setInterval(check, SWEEP_MS)
     },
 
