@@ -164,11 +164,11 @@ Schedules stay a part of Corpo, as a tab of the project (design A). There are no
 
 ### The page of a plugin
 
-- A plugin may bring a folder `page/` with HTML, CSS and JavaScript. Corpo shows it in its own shell, so menu, title and sign-in are always Corpo's.
+- A plugin may bring a folder `page/` with JavaScript, CSS, fonts and pictures. **Corpo writes the HTML**, because a fixed `<link>` in it is a way out that WebKit does not close. Corpo shows the page in its own shell, so menu, title and sign-in are always Corpo's.
 - **It runs locked in.** WordPress gives a plugin full access to everything; Corpo does not. The page runs in a sandboxed frame from the separate address that pages of the Designer use today. It has no access to the session, the keys, the rest of Corpo or the internet.
 - **It asks Corpo for data** by messages. Corpo answers only what the plugin declared and the owner saw at the install, such as "read the briefs" and "mark a brief". Everything else is refused on the server too.
 - **Links** open through Corpo, only http and https, after a click.
-- **A broken page** shows an error in its own place. The rest of Corpo goes on.
+- **A broken page** shows an error in its own place. In Chrome the rest of Corpo goes on, also when the page never ends a loop. In WebKit, the engine of Safari, such a page freezes the tab. Corpo remembers that and does not open the plugin by itself the next time.
 - **No code of a plugin runs inside the server of Corpo.** The feed reader stays a tool of Corpo.
 
 ### The tools of a plugin
@@ -188,18 +188,45 @@ Approved by the owner on 2027-01-01. A plugin never installs anything on the com
 | Code libraries | The author packs them into the plugin, at fixed versions. The install downloads nothing and runs no scripts |
 | Another plugin | Corpo checks for it and shows what is missing, with a link |
 | An outside service or account | The plugin names the address and the key. The owner allows the address and enters the key in Corpo |
-| A program, such as a video converter or Python | The plugin names it with a version. It runs in a container, apart from the computer and from other plugins |
+| A program, such as a video converter or Python, or any tool made by other people | The plugin names it with a version. It runs in a container, apart from the computer and from other plugins |
 
 - A container app is required only for plugins of the last row. Without one, Corpo says so and everything else works.
-- Tools written for Node.js use the Node.js that Corpo runs on, locked in.
+- **Tools from other people always run in a container** (owner, 2027-01-01, after the trial). Only tools that the owner or Corpo made may use the Node.js that Corpo runs on, locked in.
 - An update that asks for new access shows it, and waits for the owner's yes.
 - Known price: plugins are bigger, and a fix in a library comes only with an update from the author.
-- The trial of the lock in stage 6 covers both ways, with and without a container. These rules change if it shows that they do not hold.
+- The lock was tried on 2027-01-01, with and without a container. The results stand below.
+
+### What the two trials showed (2027-01-01)
+
+Made with decoy files and keys on the owner's Mac (macOS 27.3). The stand-in for Corpo had its real rules for the browser, but it was not Corpo itself, so the same hostile page becomes a test of Corpo.
+
+**Pages.** 84 ways out were tried. With the full lock none arrived in Chrome 159 and in WebKit; without it 71 and 72 did. Firefox is not tried yet. The lock needs all of these together:
+
+- a sandboxed frame with scripts only, never with an origin of its own; a path for each plugin on the separate address; the app lets its frames go nowhere else;
+- a strict policy with trusted types, a list of allowed connections, and a short text before each script that takes WebRTC and `<link>` away. What Corpo uses for pages of the Designer is not enough for pages with scripts;
+- a private channel for the first document only. The frame is removed when it loads a second time, sends too many messages, or takes the keyboard away again and again. No page of a plugin stands beside a text field of Corpo;
+- messages in the form of the open standard MCP Apps, a small part of it. Corpo does not claim the whole standard, because that asks for an origin of its own.
+
+Until Firefox is tried, pages from other people do not open there, and Corpo says why.
+
+**Tools.** The rules of Node.js alone are no lock: links, its database module, signals and the whole network went through. The lock of macOS together with a proxy held, but only after two holes were found by trying, and Apple calls it outdated. A strict container held. So:
+
+| Part | Rule |
+|---|---|
+| Tools from other people | Only in a strict container: no network, read only, no rights, other user, limits, and the filter for system calls switched on by name, because Docker Desktop leaves it off |
+| Tools of the owner or Corpo | The lock of macOS and the rules of Node.js together. A self-test at each start; when it fails, no tool starts |
+| Internet | Only through a proxy of Corpo that knows the exact allowed addresses and refuses private ones |
+| Guard | A small process between Corpo and the tool. It ends the tool when Corpo is gone, and with too much time, memory or output |
+| Start | A clean environment without keys. Corpo removes what was left over from the last time |
+| Package | No links. Compiled add-ons only for tools in a container |
+| Words at the install | An address that is allowed can receive everything that the tool is given |
+
+A container starts in about 3 to 4 seconds. Linux is tried only in part, so it gets its own trial before the server in step 4 of the roadmap.
 
 ### Check before building
 
-1. Whether the open standard MCP Apps fits for the messages between page and Corpo, instead of an own format.
-2. That a hostile page cannot send data out: requests, its own navigation, forms, popups, WebRTC. Tried in Chrome, Safari and Firefox.
+1. Done: a small part of MCP Apps fits.
+2. Done for Chrome and WebKit. Open for Firefox and for the Safari app.
 3. That keyboard, screen reader and phone work through the frame.
 
 ### Stages from here
@@ -210,6 +237,6 @@ Approved by the owner on 2027-01-01. A plugin never installs anything on the com
 | 3b | Plugin standard: folder, permissions, locked page, submenu, guide. "Morning brief" uses it without any special path | A new Corpo gets the brief only by clicks. A hostile test page gets nothing out |
 | 4 | Proof: seven days. Stages 5 and 6 are built at the same time | As before |
 | 5 | Installer: from a folder or .zip, update, remove, with a clear warning that nobody has checked it | A plugin made only from the guide works. A bad package changes nothing |
-| 6 | Tools of plugins: first the trial of the lock, then the building | A hostile test program reaches no file, key or address that was not allowed |
+| 6 | Tools of plugins. The trial of the lock is done | A hostile test program reaches no file, key or address that was not allowed |
 
 Plugins from others are opened only after the proof, so that the format has been in real use before others build on it. The building does not wait for it. A public shop stays in step 7.
