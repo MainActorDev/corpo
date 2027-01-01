@@ -173,6 +173,23 @@ Schedules stay a part of Corpo, as a tab of the project (design A). There are no
 - **Tried before it is built:** how well a strange program can be locked in on a Mac and on Linux. When it is not safe enough, plugins from strangers get no tools, and the owner is told.
 - **The guide:** a stylesheet with Corpo's colours, type and controls in light and dark, one example plugin, and a short document with the rules. Corpo can enforce the lock and the permissions, but not good taste.
 
+### What a plugin needs from outside
+
+Approved by the owner on 2027-01-01. A plugin never installs anything on the computer by itself.
+
+| It needs | What happens |
+|---|---|
+| Code libraries | The author packs them into the plugin, at fixed versions. The install downloads nothing and runs no scripts |
+| Another plugin | Corpo checks for it and shows what is missing, with a link |
+| An outside service or account | The plugin names the address and the key. The owner allows the address and enters the key in Corpo |
+| A program, such as a video converter or Python | The plugin names it with a version. It runs in a container, apart from the computer and from other plugins |
+
+- A container app is required only for plugins of the last row. Without one, Corpo says so and everything else works.
+- Tools written for Node.js use the Node.js that Corpo runs on, locked in.
+- An update that asks for new access shows it, and waits for the owner's yes.
+- Known price: plugins are bigger, and a fix in a library comes only with an update from the author.
+- The trial of the lock in stage 6 covers both ways, with and without a container. These rules change if it shows that they do not hold.
+
 ### Check before building
 
 1. Whether the open standard MCP Apps fits for the messages between page and Corpo, instead of an own format.
