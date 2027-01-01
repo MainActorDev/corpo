@@ -64,8 +64,8 @@ All answered with a readable feed on 2027-01-01.
 
 ### Collecting
 
-- Code reads all feeds at the same time and gives the agent one list: title, date, source, address, and a short text. Only what is newer than the last brief, at most 60 entries.
-- Entries whose address was in a brief of the last 30 days are taken out by code. The titles of the last 14 days go to the agent too, so that the same story from another site does not come back.
+- Code reads all feeds at the same time and gives the agent one list: title, date, source, address, and a short text. Entries of the last 7 days that no earlier brief was offered, at most 60. (Changed on 2027-01-01 from "newer than the last brief": some feeds give only a day, so late entries would be lost.)
+- Code remembers what was offered, also what the agent did not choose. The titles of the last 14 days go to the agent too, so that the same story from another site does not come back.
 - A source that fails is named at the end of the brief. When all fail, the run counts as failed and no brief is written.
 - The agent opens at most 8 pages that it wants to use.
 - Everything from a feed is untrusted text, as a page of the web is today.
