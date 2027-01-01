@@ -1,6 +1,6 @@
 import { newId, type Store } from '../db/store.ts'
 import { arrive, giveFiles, queueIfReady } from './handoff.ts'
-import { taskLimits } from './limits.ts'
+import { taskLimits, type Limits } from './limits.ts'
 import { getTask } from './state.ts'
 
 export interface NewTask {
@@ -13,6 +13,8 @@ export interface NewTask {
   needs?: string[]
   /** Ids of file versions. The task gets exactly these. */
   files?: readonly string[]
+  /** Of a schedule, in place of those of the agent. */
+  limits?: Pick<Limits, 'runMs' | 'runMicros'>
 }
 
 export type MadeTasks = Record<string, { taskId: string; threadId: string }>
@@ -35,7 +37,7 @@ export function openThreads(store: Store, projectId: string, tasks: readonly New
       if (from.state === 'stopped') throw new Error('A task cannot wait for a stopped task.')
       return from
     })
-    const limits = taskLimits(store, t.agentId)
+    const limits = { ...taskLimits(store, t.agentId), ...t.limits }
     store.run('insert into thread(id,project_id,title,created_at) values(?,?,?,?)', threadId, projectId, t.title, now)
     store.run(
       `insert into task(id,project_id,thread_id,agent_id,title,instructions,state,limit_ms,limit_tokens,limit_micros,created_at,updated_at,opened_by,untrusted,request_id,step_id)

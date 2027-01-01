@@ -451,4 +451,23 @@ export const MIGRATIONS: readonly string[] = [
     text text not null, why text not null, topic text not null, mark text check(mark in ('more','less')), marked_at integer, primary key(brief_id, nr)
   ) strict;
   `,
+  `
+  -- Starts a task for one agent at its time. agent_id has no reference, because an agent that never worked can be removed.
+  -- days: such as 12345, Monday is 1. on_since: empty while it is off. changed_at: of the time, the days or the zone.
+  -- person_id: who made it. A removed one stays, because its tasks refer to it.
+  create table schedule(
+    id text primary key, project_id text not null references project(id), agent_id text not null, title text not null, instructions text not null,
+    time text not null, days text not null, time_zone text not null, limit_ms integer not null, limit_micros integer not null,
+    version integer not null default 1, on_since integer, changed_at integer not null, paused_at integer, paused_why text,
+    person_id text references person(id), created_at integer not null, removed_at integer
+  ) strict;
+  create index schedule_project on schedule(project_id);
+
+  -- One row for each day that is used up, and one for each "run now", which has no day. at: when it really happened.
+  create table schedule_run(
+    id text primary key, schedule_id text not null references schedule(id), day text, planned_at integer, at integer not null,
+    skipped text check(skipped in ('left out','not started')), reason text, task_id text references task(id), unique(schedule_id, day)
+  ) strict;
+  create index schedule_run_task on schedule_run(task_id);
+  `,
 ]

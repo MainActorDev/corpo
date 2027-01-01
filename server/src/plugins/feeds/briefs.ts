@@ -45,8 +45,8 @@ const isTestVersion = (title: string): boolean => !/\s/.test(title) && /\d\.\d+-
 
 export interface Offer extends Entry { source: string }
 
-/** The entries of the last 7 days that no handed-in brief of this project was offered yet, the newest of each source in turns. `left`: how many the limits left out. */
-export function chooseEntries(store: Store, projectId: string, feeds: readonly ReadFeed[]): { offers: Offer[]; left: number } {
+/** The entries of the last 7 days that no handed-in brief of this project was offered yet, the newest of each source in turns. `fresh`: how many each feed had, before the limits. `left`: how many the limits left out. */
+export function chooseEntries(store: Store, projectId: string, feeds: readonly ReadFeed[]): { offers: Offer[]; fresh: number[]; left: number } {
   const since = store.now() - 7 * DAY_MS
   const seen = new Set(store.all<{ url: string }>('select o.url from feed_offer o join brief b on b.task_id=o.task_id join task t on t.id=o.task_id where t.project_id=?', projectId).map(o => o.url))
   const fresh = feeds.map(f => f.entries.flatMap((e): Offer[] => {
@@ -55,7 +55,7 @@ export function chooseEntries(store: Store, projectId: string, feeds: readonly R
     return [{ ...e, source: f.name }]
   }))
   const offers = Array.from({ length: MAX_OF_SOURCE }, (_, turn) => fresh.flatMap(list => list[turn] ?? [])).flat().slice(0, MAX_ENTRIES)
-  return { offers, left: fresh.reduce((n, list) => n + list.length, 0) - offers.length }
+  return { offers, fresh: fresh.map(list => list.length), left: fresh.reduce((n, list) => n + list.length, 0) - offers.length }
 }
 /** Only inside write(). */
 export function keepOffers(store: Store, taskId: string, offers: readonly Offer[]): void {

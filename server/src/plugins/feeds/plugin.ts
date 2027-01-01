@@ -69,7 +69,7 @@ export function feedsPlugin({ fetchFeed: open = fetchFeed }: FeedParts = {}): Pl
             if (signal?.aborted) throw new ToolRefusal('the work was stopped')
             const failed = sources.flatMap(s => 'problem' in s ? [`${s.url}: ${s.problem}`] : [])
             const feeds = sources.flatMap(s => 'feed' in s ? [s.feed] : [])
-            const { offers, left } = store.write(() => {
+            const { offers, fresh, left } = store.write(() => {
               if (feeds.length) markUntrusted(store, claim)
               keepSources(store, claim.taskId, sources)
               const chosen = chooseEntries(store, projectId, feeds)
@@ -79,11 +79,14 @@ export function feedsPlugin({ fetchFeed: open = fetchFeed }: FeedParts = {}): Pl
             })
             if (!feeds.length) throw new ToolRefusal(`no feed could be read:\n${list(failed)}`)
 
+            // A source that is not in the list looks as if it was forgotten, and then the agent reads it again and again.
+            const good = sources.flatMap(s => 'feed' in s ? [s.url] : []).map((url, i) => `${url}: ${fresh[i] || 'nothing new'}`)
             const titles = earlierTitles(store, projectId)
             const marks = marksOf(store, projectId)
             return [
               offers.length ? wrapUntrusted(offers.map((o, i) => [`${i + 1}. ${o.title}`, `Source: ${o.source}`, `Date: ${new Date(o.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`, `Address: ${o.url}`, o.text].filter(Boolean).join('\n')).join('\n\n'), 'entries of news feeds')
                 : 'There is nothing new in these feeds. You may hand in a brief without stories.',
+              `These sources were read, and this is how many new entries each had. Old entries, test versions and what an earlier brief was offered do not count:\n${list(good)}\nThe answer is complete. To read a feed again in this task gives the same.`,
               failed.length ? `These sources could not be read. Corpo names them in the brief by itself:\n${list(failed)}` : '',
               left ? `${left} more new ${left === 1 ? 'entry was' : 'entries were'} left out, because the list has a limit.` : '',
               titles.length ? `The briefs of the last 14 days already told these stories:\n${wrapUntrusted(list(titles), 'titles of earlier stories')}` : '',
