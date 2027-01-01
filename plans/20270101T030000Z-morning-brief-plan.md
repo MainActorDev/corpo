@@ -117,7 +117,7 @@ Stage 1 comes first because it shows after one day whether the briefs are any go
 
 | What | When |
 |---|---|
-| Approve this plan, the sources, and one new package that reads XML | now |
+| Approve this plan, the sources, and one new package that reads XML: `@xmldom/xmldom` 0.9.12 (MIT licence, no dependencies of its own) | now |
 | Check the limit of $500 for a day | before stage 2 |
 | Pick one of two sketches | stage 3 |
 | Read the brief and mark it, each day | stage 4 |
