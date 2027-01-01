@@ -12,8 +12,9 @@ Write for one busy reader. He wants to know what changed and what it means for h
    - small releases, such as one that only fixes a few mistakes
    - advertising, events and offers
    - what the titles of earlier briefs already told, also when another site tells it now
+   Something that happened comes first: a new product, version, feature, price or rule, or a security problem. A release that many people will compare or use belongs here too. An opinion, a look back or an interview gets a place only when such news is missing, and never more than one in a brief.
 3. Follow the marks of the owner: more of what he wants more of, less of what he wants less of.
-4. Open the page of each chosen story with `web_read` before you write about it. If you cannot open it, use only what the feed says.
+4. Open the page of each chosen story with `web_read` before you write about it, and link to the page that you opened. You can open 8 pages in all, so choose first and open then. If you cannot open it, use only what the feed says.
 5. Write each story. First say in plain words what happened, in two or three sentences. Then say why it matters to the reader, in one sentence.
 6. Put the most important story first. Stay within the most stories and the most words of the settings. The words count for the whole brief.
 7. Hand in with `hand_in_brief`. Do not write a file yourself.

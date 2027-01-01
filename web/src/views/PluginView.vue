@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { PluginInfo, PluginsAnswer, SpendAnswer } from '../../../server/src/api-types.ts'
-import { FileTextIcon, GlobeIcon, KeyRoundIcon } from '@lucide/vue'
+import type { PluginsAnswer, SpendAnswer } from '../../../server/src/api-types.ts'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { useTitle } from '@vueuse/core'
 import { computed } from 'vue'
 import { useAnswer } from '../state/live'
+import { accessIcons } from '../parts/access'
 import Head from '../parts/Head.vue'
 import Loading from '../parts/Loading.vue'
 import NotFound from '../parts/NotFound.vue'
@@ -22,16 +22,15 @@ const p = computed(() => answer.data?.plugins.find(x => x.id === props.id))
 const used = computed(() => spend.data?.webSearch)
 const noKey = computed(() => p.value?.secret && !p.value.secret.saved)
 const facts = computed(() => p.value ? [['Version', p.value.version], ...p.value.service ? [['Searches this month', String(used.value?.searches ?? 0)]] : [], ...p.value.service?.needsKey ? [['Credits', String(used.value?.credits ?? 0)]] : []] : [])
-const icons: Record<PluginInfo['access'][number]['kind'], object> = { web: GlobeIcon, files: FileTextIcon, key: KeyRoundIcon }
 const fact = 'flex min-h-9 items-center gap-3 px-4 text-[13px] max-md:min-h-11'
 useTitle(() => `${p.value?.name ?? 'Plugin'} - Corpo`)
 </script>
 
 <template>
   <main class="flex flex-col">
-    <BackBar :title="p?.name ?? 'Plugin'" />
+    <BackBar :title="p?.name ?? 'Plugin'" back="/plugins" back-name="Back to the plugins" />
     <Loading v-if="!answer.data" class="flex-1" :problem="answer.problem" @retry="answer.reload" />
-    <NotFound v-else-if="!p" class="flex-1" what="There is no such plugin." to="/plugins/web-search" back="Open Web search" />
+    <NotFound v-else-if="!p" class="flex-1" what="There is no such plugin." to="/plugins" back="Open the plugins" />
     <div v-else class="@container flex-1 overflow-y-auto" data-plugin-page>
       <header class="flex flex-wrap items-center gap-x-4 gap-y-3 border-b px-4 py-3" data-name="About">
         <PluginMark :id="p.id" class="size-10" />
@@ -44,7 +43,7 @@ useTitle(() => `${p.value?.name ?? 'Plugin'} - Corpo`)
           <ServicePart v-if="p.service" :plugin="p.id" :service="p.service" />
           <section data-name="Access">
             <Head as="h3" title="It can" :count="p.access.length" note="Nothing else" />
-            <ul class="divide-y divide-border/60 border-t"><li v-for="x in p.access" :key="x.text" :class="fact"><component :is="icons[x.kind]" class="size-3.5 shrink-0 text-muted-foreground" /><span class="data w-12 shrink-0 text-muted-foreground">{{ x.kind }}</span><span>{{ x.text }}</span></li></ul>
+            <ul class="divide-y divide-border/60 border-t"><li v-for="x in p.access" :key="x.text" :class="fact"><component :is="accessIcons[x.kind]" class="size-3.5 shrink-0 text-muted-foreground" /><span class="data w-12 shrink-0 text-muted-foreground">{{ x.kind }}</span><span>{{ x.text }}</span></li></ul>
           </section>
           <section class="border-t" data-name="Tools">
             <Head as="h3" title="Tools it adds" :count="p.tools.length" />

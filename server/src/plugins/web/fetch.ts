@@ -3,6 +3,8 @@
 import { request } from 'node:https'
 import type { IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
+import { pipeline } from 'node:stream'
+import { createGunzip } from 'node:zlib'
 import { addressAllowed, checkWebhookUrl, GuardError, resolveChecked, systemResolver, type Resolver } from '@mainactordev/steward/net/address-guard'
 
 const MAX_REDIRECTS = 5
@@ -65,11 +67,19 @@ function kindOf(type: string): Page['kind'] {
   throw new PageError('this is not a text page, so it cannot be read')
 }
 
+/** Some sites send gzip although nobody asked for it. It is unpacked piece by piece, so the limit counts what comes out of it. */
+function unpacked(res: IncomingMessage): AsyncIterable<Buffer> {
+  const how = (res.headers['content-encoding'] ?? 'identity').trim().toLowerCase()
+  if (how === 'identity' || how === '') return res
+  if (how !== 'gzip' && how !== 'x-gzip') throw new PageError('the site sends this page packed in a way that cannot be read')
+  // An error of either side ends the other, and the reader below gets it.
+  return pipeline(res, createGunzip(), () => {})
+}
+
 async function bodyOf(res: IncomingMessage): Promise<{ bytes: Buffer; cut: boolean }> {
-  if ((res.headers['content-encoding'] ?? 'identity') !== 'identity') throw new PageError('the site sends this page packed, which was not asked for')
   const chunks: Buffer[] = []
   let size = 0
-  for await (const chunk of res as AsyncIterable<Buffer>) {
+  for await (const chunk of unpacked(res)) {
     chunks.push(chunk)
     if ((size += chunk.length) > MAX_PAGE_BYTES) return { bytes: Buffer.concat(chunks).subarray(0, MAX_PAGE_BYTES), cut: true }
   }
@@ -116,6 +126,7 @@ async function get<T>(input: string, { signal: outer, resolver = systemResolver,
     // The text of the error can hold what the site sent, so only its kind is told.
     if (timer.aborted) throw new PageError(`the site did not send the page within ${Math.ceil(timeoutMs / 1000)} seconds`)
     const code = String((e as { code?: unknown }).code ?? '')
+    if (/^Z_/.test(code)) throw new PageError('the site sent a packed page that is broken')
     throw new PageError(/CERT|TLS|SSL|SIGNED/.test(code) ? 'the site has no valid certificate for this name' : 'the site cannot be reached')
   }
   throw new PageError(`the site sent the reader on more than ${MAX_REDIRECTS} times`)
