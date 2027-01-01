@@ -13,6 +13,8 @@ Open `index.html`. The striped bar on top is not part of the app: it switches de
 
 Needs you, live runs, finished work, the plugin pages, and all that a schedule shows and asks are the same in both.
 
+**Picked: A, by the owner on 2027-01-01, with one change:** the brief does not stand on Home. Home is for Corpo only, and the brief is the page of its plugin, in a submenu of Plugins. See section 10 of the plan.
+
 **Recommendation: A.** The brief is for reading every morning, and in A nothing stands between you and it. The number in the menu still says at once that something needs you. A schedule is a thing with runs, costs and settings, and a page has room for that: in B the same content is one long column. Nearly all parts are shared, so the two can also be mixed: the brief of A with the panel of B, or the other way round.
 
 Both designs work as they were described. Nothing in them had to change.

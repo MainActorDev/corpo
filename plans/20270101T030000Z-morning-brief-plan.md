@@ -1,6 +1,6 @@
 # Step 2: morning brief
 
-- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is merged, and so is stage 2, without pages. Stage 3 is in work, and starts with two sketches. A second real brief, after the fixes: 3 stories, all news, every source read, $0.21, 4 and a half minutes. The first real brief came on 2027-01-01 with GLM-5.4: 4 stories, 344 words, $0.21, 4 and a half minutes, no invented claim found. Three things were fixed after it: a feed that came packed was refused, test versions of Codex filled a third of the list, and opinions came before news. All 12 feeds were read with the code of Corpo on 2027-01-01. Found there: the feed of Codex holds only its newest 10 releases, and these are all test versions, so a real release can be missing. For stage 3: a long list of sources stands in a field of one line, which is hard to read.
+- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is merged, and so is stage 2, without pages. Stage 3 changed after the two sketches: **section 10 is r2, waiting for the owner's yes**, and it counts where it differs from the sections before it. A second real brief, after the fixes: 3 stories, all news, every source read, $0.21, 4 and a half minutes. The first real brief came on 2027-01-01 with GLM-5.4: 4 stories, 344 words, $0.21, 4 and a half minutes, no invented claim found. Three things were fixed after it: a feed that came packed was refused, test versions of Codex filled a third of the list, and opinions came before news. All 12 feeds were read with the code of Corpo on 2027-01-01. Found there: the feed of Codex holds only its newest 10 releases, and these are all test versions, so a real release can be missing. For stage 3: a long list of sources stands in a field of one line, which is hard to read.
 - Source: `plans/roadmap.md` step 2; brainstorm B3, B4, B7, B17 and its section 3 "The morning brief, played through"
 - Code read at `8558b65`; numbers from the owner's database, read only, on 2027-01-01
 - Topics, language, time and length: accepted by the owner on 2027-01-01 ("yes")
@@ -140,3 +140,45 @@ Stage 1 comes first because it shows after one day whether the briefs are any go
 ## 9. Left out
 
 Messages to the phone (step 4), MCP servers and plugins with code (when one needs them), a public shop (step 7), more than one brief, sound, pictures, and Activity.
+
+## 10. Change r2: plugins have pages of their own (waiting for approval)
+
+The owner on 2027-01-01: design A is fine, but Home would become a mess. "Home is for corpo. But the plugin can create a submenu under the plugin menu". "The UI comes with the plugin and with the Corpo rules/guides. The plugin can be added by anyone", like WordPress.
+
+### What changes
+
+| Before | Now |
+|---|---|
+| The brief stands on top of Home | Home holds only Corpo's own: Needs you, live runs, finished work. A brief is there one ordinary line of finished work |
+| Corpo draws the brief | The plugin "Morning brief" brings its page. It looks as in design A: the whole brief, its marks, a bar to older ones |
+| Plugins is one list | Plugins has a submenu: "All plugins", then each installed plugin that has a page |
+| Only plugins from our folder | Anyone can make one. The owner installs it from a folder or a .zip file |
+
+Schedules stay a part of Corpo, as a tab of the project (design A). There are no widgets on Home.
+
+### The page of a plugin
+
+- A plugin may bring a folder `page/` with HTML, CSS and JavaScript. Corpo shows it in its own shell, so menu, title and sign-in are always Corpo's.
+- **It runs locked in.** WordPress gives a plugin full access to everything; Corpo does not. The page runs in a sandboxed frame from the separate address that pages of the Designer use today. It has no access to the session, the keys, the rest of Corpo or the internet.
+- **It asks Corpo for data** by messages. Corpo answers only what the plugin declared and the owner saw at the install, such as "read the briefs" and "mark a brief". Everything else is refused on the server too.
+- **Links** open through Corpo, only http and https, after a click.
+- **A broken page** shows an error in its own place. The rest of Corpo goes on.
+- **No code of a plugin runs on the server.** Tools such as the feed reader stay in Corpo. A plugin that needs its own tools waits for MCP servers.
+- **The guide:** a stylesheet with Corpo's colours, type and controls in light and dark, one example plugin, and a short document with the rules. Corpo can enforce the lock and the permissions, but not good taste.
+
+### Check before building
+
+1. Whether the open standard MCP Apps fits for the messages between page and Corpo, instead of an own format.
+2. That a hostile page cannot send data out: requests, its own navigation, forms, popups, WebRTC. Tried in Chrome, Safari and Firefox.
+3. That keyboard, screen reader and phone work through the frame.
+
+### Stages from here
+
+| # | Stage | Done when |
+|---|---|---|
+| 3a | Corpo's own pages: Home, and the tab Schedules | The owner switches a schedule on by clicks, and the brief comes at 06:00. Until 3b he reads it in its thread |
+| 3b | Plugin standard: folder, permissions, locked page, submenu, guide. "Morning brief" uses it without any special path | A new Corpo gets the brief only by clicks. A hostile test page gets nothing out |
+| 4 | Proof: seven days | As before |
+| 5 | Open to everyone: install from a folder or .zip, update, remove, with a clear warning that nobody has checked it | A plugin made only from the guide works. A bad package changes nothing |
+
+Stage 5 comes after the proof, so that the format has been in real use before others build on it. A public shop stays in step 7.
