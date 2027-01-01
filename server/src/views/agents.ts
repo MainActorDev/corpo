@@ -20,7 +20,7 @@ interface RunRow {
   used_ms: number; marked_at: number | null; version: number | null; tokens: number; tokensIn: number; tokensOut: number; calls: number
 }
 /** A turn of the coordinator has a thread that no list shows. It belongs to the project chat. */
-const THREAD = 'case when h.hidden=1 then p.chat_thread_id else h.id end'
+export const THREAD = 'case when h.hidden=1 then p.chat_thread_id else h.id end'
 const RUNS = `select r.id runId, t.agent_id agentId, t.id taskId, ${THREAD} threadId, t.project_id projectId, t.title, r.state, r.started_at startedAt, r.ended_at endedAt,
     r.used_ms, r.marked_at, v.nr version, coalesce(sum(s.tokens),0) tokens, coalesce(sum(s.tokens_in),0) tokensIn, coalesce(sum(s.tokens_out),0) tokensOut, count(s.id) calls
   from run r join task t on t.id=r.task_id join thread h on h.id=t.thread_id join project p on p.id=t.project_id
