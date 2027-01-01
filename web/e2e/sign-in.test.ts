@@ -20,8 +20,8 @@ test('a wrong sign-in goes back to the first step, and says what the server says
   expect(sent).toBe(0)
   await page.getByRole('button', { name: 'Back to password' }).click()
   await typeSignIn(page, site, { code: site.backupCode() })
-  // Which page comes first depends on how far the demo is.
-  await expect(page).toHaveURL(/\/(projects|needs)/)
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('[data-home]')).toBeVisible()
 })
 
 test('five wrong tries: the page says how long to wait', async ({ page, site }) => {
@@ -66,7 +66,7 @@ test('a return address outside the app is refused', async ({ page, site }) => {
     await expect(page, to).not.toHaveURL(/sign-in/)
     expect(new URL(page.url()).origin, to).toBe(site.origin)
     // Not only the same site: a page of the app, never an address made from the outside one.
-    if (!to.includes('%5C')) await expect(page, to).toHaveURL(/^http:\/\/[^/]+\/(needs|projects)(\/[\w-]+)?$/)
+    if (!to.includes('%5C')) await expect(page, to).toHaveURL(/^http:\/\/[^/]+\/$/)
   }
 })
 
@@ -131,7 +131,7 @@ test('unknown addresses say so and lead back', async ({ page, site }) => {
   const id = path.split('/').at(-1)!
   await untilState(page, FIRST, 'done')
   for (const [address, back, leads] of [
-    ['/nothing/here', 'Go to the start', /needs|projects/],
+    ['/nothing/here', 'Go to the start', /^http:\/\/[^/]+\/$/],
     ['/projects/none', 'Open the projects', /\/projects/],
     [`/projects/none/${id}`, 'Open the projects', /\/projects/],
     [`/projects/${project.id}/none`, 'Open the project chat', new RegExp(`${project.id}$`)],

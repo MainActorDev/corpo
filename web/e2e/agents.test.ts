@@ -46,7 +46,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       await page.getByRole('menuitem', { name: 'Company' }).click()
     }
     else {
-      await expect(page.getByRole('navigation', { name: 'Main' }).locator('li')).toHaveText(['Needs you', 'Projects', 'Company', 'Plugins', 'Settings'])
+      await expect(page.getByRole('navigation', { name: 'Main' }).locator('li')).toHaveText(['Home', 'Needs you', 'Projects', 'Company', 'Plugins', 'Settings'])
       await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Company' }).click()
     }
     await expect(page.locator('main h2').first()).toHaveText('0 of 4 agents are working')

@@ -300,7 +300,7 @@ describe('a page that follows live updates', () => {
     ])
     const page = new Page(s.port, b)
     const threads = Object.values(t).map(x => `/api/threads/${x.threadId}`)
-    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/agents', `/api/agents/${agentId}`, ...threads]
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/home', '/api/agents', `/api/agents/${agentId}`, ...threads]
     // Work already goes on while the page loads, one answer after the other.
     s.engine.start()
     for (const url of urls) await page.load(url)
@@ -355,7 +355,7 @@ describe('a page that follows live updates', () => {
     const b = await c.owner()
     const { projectId } = (await b.post('/api/projects', { requestId: 'request-1', name: 'p', goal: 'g' })).json()
     const page = new Page(port, b)
-    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins', '/api/agents', ...[c.coordinator, c.researcher, c.manager].map(id => `/api/agents/${id}`)]
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/home', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins', '/api/agents', ...[c.coordinator, c.researcher, c.manager].map(id => `/api/agents/${id}`)]
     c.engine.start()
     for (const url of urls) await page.load(url)
     page.connect()
@@ -414,7 +414,7 @@ describe('a page that follows live updates', () => {
     c.store.write(() => c.models.chooseBackup(null, modelId!))
     const t = c.give(c.manager, 'Write', 'x')
     const page = new Page(port, b)
-    const urls = [`/api/projects/${t.projectId}`, `/api/threads/${t.threadId}`, '/api/questions', '/api/models', '/api/agents', `/api/agents/${c.manager}`, '/api/spend']
+    const urls = [`/api/projects/${t.projectId}`, `/api/threads/${t.threadId}`, '/api/questions', '/api/home', '/api/models', '/api/agents', `/api/agents/${c.manager}`, '/api/spend']
     for (const url of urls) await page.load(url)
     page.connect()
     const compare = async (when: string) => {

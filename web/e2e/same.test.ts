@@ -181,7 +181,7 @@ test('after a reset everything is loaded again, also when the numbers start lowe
   await page.goto('/needs')
   await expect(page.locator('[data-need]')).toBeVisible()
   // The database was put back to an earlier day: its events count from a lower number.
-  answer = { questions: [], asOf: '3' }
+  answer = { questions: [], paused: [], asOf: '3' }
   await page.evaluate(() => (window as unknown as { tell(name: string, id: number): void }).tell('reset', 3))
   await expect(page.locator('[data-nothing]')).toBeVisible()
 })

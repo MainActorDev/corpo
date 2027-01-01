@@ -45,7 +45,7 @@ async function answer(value: string) {
   if (done) {
     given.value = label(text)
     own.value = ''
-    changed(['/api/questions', '/api/projects', `/api/projects/${projectId}`, `/api/threads/${threadId}`], done.asOf)
+    changed(['/api/questions', '/api/home', '/api/projects', `/api/projects/${projectId}`, `/api/threads/${threadId}`], done.asOf)
     emit('answered')
   }
   else if (problem.value?.code === 'already_answered') {

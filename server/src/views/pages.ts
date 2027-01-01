@@ -1,6 +1,6 @@
 // What each page of the web app shows, read from the database at one moment.
 import type {
-  AgentInfo, DecisionKind, FileInfo, InputInfo, PostInfo, PostsAnswer, ProjectAnswer, ProjectLine, ProjectsAnswer, QuestionInfo, QuestionsAnswer, TaskInfo, TaskState, ThreadAnswer, ThreadLine,
+  AgentInfo, DecisionKind, FileInfo, HomeAnswer, HomeTask, InputInfo, PostInfo, PostsAnswer, ProjectAnswer, ProjectLine, ProjectsAnswer, QuestionInfo, QuestionsAnswer, TaskInfo, TaskState, ThreadAnswer, ThreadLine,
 } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
@@ -9,6 +9,7 @@ import { getTask } from '../engine/state.ts'
 import { mustAgent } from '../engine/agents.ts'
 import { skillsOfTask } from '../engine/skills.ts'
 import { decisionOf } from './design.ts'
+import { pausedSchedules } from './schedules.ts'
 import { lineOf, stepsOf } from './steps.ts'
 import { agentOf as agentById, taskInfo as infoOfTask, type TaskRow } from './tasks.ts'
 
@@ -18,6 +19,9 @@ const marked = <T extends { untrusted: number }>(f: T) => ({ ...f, untrusted: f.
 
 interface ProjectRow { id: string; name: string; goal: string; created_at: number; chat_thread_id: string }
 interface ThreadRow { id: string; project_id: string; title: string; created_at: number }
+
+/** So many finished tasks stand on Home. */
+const LAST_FINISHED = 5
 
 const missing = (what: string) => new OwnerError('not_found', `There is no such ${what}.`)
 
@@ -65,6 +69,16 @@ export function pages(engine: Engine) {
          from task t join thread h on h.id=t.thread_id join project p on p.id=t.project_id where t.id=?`, q.taskId)!
       return { ...q, ...t, agent: agentOf(t.agent), decision: q.kind === 'decision' ? decisionOf(store, q.id) : null }
     })
+  }
+
+  /** Threads of all projects by their task, without the turns of the coordinator. */
+  const homeTasks = (which: string): HomeTask[] =>
+    store.all<ThreadRow & { project_name: string }>(
+      `select h.*, p.name project_name from task t join thread h on h.id=t.thread_id join project p on p.id=t.project_id where t.routing=0 and ${which}`)
+      .map(row => { const line = threadLine(row); return { ...line, task: line.task!, project: { id: row.project_id, name: row.project_name } } })
+  const firstFile = (taskId: string): HomeAnswer['finished'][number]['file'] => {
+    const [file] = resultFiles(store, taskId)
+    return file ? { versionId: file.id, path: file.path, lines: store.get<{ lines: number | null }>('select lines from file_version where id=?', file.id)!.lines } : null
   }
 
   function coordinatorIn(projectId: string): ProjectAnswer['coordinator'] {
@@ -120,7 +134,14 @@ export function pages(engine: Engine) {
       }
     }),
 
-    questions: (): QuestionsAnswer => store.read(() => ({ questions: questions() })),
+    questions: (): QuestionsAnswer => store.read(() => ({ questions: questions(), paused: pausedSchedules(store) })),
+
+    home: (): HomeAnswer => store.read(() => ({
+      hasProject: store.get('select 1 from project') !== undefined,
+      questions: questions(), paused: pausedSchedules(store),
+      live: homeTasks(`t.state in ('working','queued') order by t.rowid`),
+      finished: homeTasks(`t.state='done' order by t.updated_at desc, t.rowid desc limit ${LAST_FINISHED}`).map(t => ({ ...t, file: firstFile(t.task.id) })),
+    })),
   }
 }
 

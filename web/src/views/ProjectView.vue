@@ -70,7 +70,7 @@ watch(about, (now, before) => {
     <div v-if="!thread || roomForPanel || missing" class="flex flex-1 flex-col">
       <ProjectBar :project="missing ? undefined : project" tab="chat" :name="missing ? 'Project' : about?.project.name ?? ''">
         <Button v-if="!phone && !roomForSidebar" variant="ghost" size="icon-sm" class="-ml-2" aria-label="Show projects and threads" @click="menu = true"><PanelLeftIcon /></Button>
-        <template v-if="!thread && members.length" #team><span class="mr-1 hidden gap-1 md:flex" role="img" :aria-label="`Agents in this project: ${members.map(a => a.name).join(', ')}`"><RoleMark v-for="a in members" :key="a.id" :name="a.name" class="size-6" /></span></template>
+        <template v-if="!thread && members.length" #team><span class="mr-1 hidden shrink-0 gap-1 md:flex" role="img" :aria-label="`Agents in this project: ${members.map(a => a.name).join(', ')}`"><RoleMark v-for="a in members" :key="a.id" :name="a.name" class="size-6" /></span></template>
       </ProjectBar>
       <NotFound v-if="missing" what="There is no such project." to="/projects" back="Open the projects" />
       <Loading v-else-if="!about" :problem="answer.problem" @retry="answer.reload" />

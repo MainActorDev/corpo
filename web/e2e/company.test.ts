@@ -79,9 +79,9 @@ for (const [name, viewport, service, brain, theme] of WAYS) {
       await expect(page.locator('[data-secret=tavily] [data-test-says]')).toHaveText('Not needed. Web search uses your SearXNG, and this key is only for Tavily.')
     }
 
-    // The start page goes on by itself now.
+    // Home leads to the first project now.
     await page.goto('/')
-    await expect(page).toHaveURL(/\/projects$/)
+    await expect(page.locator('[data-no-projects]')).toBeVisible()
     await expect(card).toHaveCount(0)
     await page.locator('[data-no-projects]').getByRole('link', { name: 'New project' }).click()
     await page.getByLabel('Goal').fill('A landing page that says what Corpo does.')

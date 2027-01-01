@@ -329,7 +329,23 @@ export interface ThreadAnswer extends Read {
  * opened. `versionNow` is null when the skill was removed.
  */
 export interface TaskSkill { id: string; name: string; version: number; use: SkillUse; opened: boolean; versionNow: number | null }
-export interface QuestionsAnswer extends Read { questions: QuestionInfo[] }
+/** A schedule that Corpo switched off after three days in a row that did not end well. `why` names the days. */
+export interface PausedSchedule { id: string; title: string; projectId: string; projectName: string; why: string; since: number }
+/** All that needs the owner. A schedule leaves `paused` when it is switched on again or removed. */
+export interface QuestionsAnswer extends Read { questions: QuestionInfo[]; /** Oldest first. */ paused: PausedSchedule[] }
+
+// Home
+
+export interface HomeTask extends ThreadLine { task: TaskInfo; project: { id: string; name: string } }
+/** `questions` and `paused` are those of /api/questions. */
+export interface HomeAnswer extends QuestionsAnswer {
+  /** False in a new company. */
+  hasProject: boolean
+  /** Of all projects: what works now, and what starts as soon as there is room. Oldest first, without turns of the Coordinator. */
+  live: HomeTask[]
+  /** Of all projects, also what a schedule started. The newest five, newest first. `file` is the first of its result files. */
+  finished: (HomeTask & { file: { versionId: string; path: string; lines: number | null } | null })[]
+}
 
 // Agents. Each change makes a new version. A task keeps the version it started with; the model, a pause and plugins count at once.
 
@@ -858,6 +874,8 @@ export interface ScheduleInfo extends ScheduleFields {
   version: number
   /** Null when it was removed. */
   agent: AgentInfo | null
+  /** Nothing starts while its agent is paused. */
+  agentPaused: boolean
   on: boolean
   /** Corpo switched it off after three days in a row that did not end well. `why` names them. Switching on clears it. */
   paused: { at: number; why: string } | null

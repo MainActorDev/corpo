@@ -15,7 +15,7 @@ const route = useRoute()
 const wide = atLeast(768)
 const shell = computed(() => route.matched.length > 0 && !route.meta.bare)
 const questions = useAnswer<QuestionsAnswer>(() => session.signedIn && shell.value ? '/api/questions' : null)
-const open = computed(() => questions.data?.questions.length ?? 0)
+const open = computed(() => questions.data ? questions.data.questions.length + questions.data.paused.length : 0)
 const failed = ref(false)
 watch(() => questions.data, (now, before) => {
   const fresh = before && now?.questions.find(q => !before.questions.some(b => b.id === q.id))

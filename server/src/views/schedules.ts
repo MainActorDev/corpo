@@ -1,5 +1,5 @@
 // The schedules of a project, with what they did and what they may cost.
-import type { ScheduleInfo, ScheduleRunInfo, SchedulesAnswer } from '../api-types.ts'
+import type { PausedSchedule, ScheduleInfo, ScheduleRunInfo, SchedulesAnswer } from '../api-types.ts'
 import type { Store } from '../db/store.ts'
 import { OwnerError } from '../engine/errors.ts'
 import type { Engine } from '../engine/engine.ts'
@@ -38,6 +38,11 @@ function runInfo(engine: Engine, r: RunRow): ScheduleRunInfo {
   }
 }
 
+/** Of all projects. */
+export const pausedSchedules = (store: Store): PausedSchedule[] => store.all<PausedSchedule>(
+  `select s.id, s.title, p.id projectId, p.name projectName, s.paused_why why, s.paused_at since from schedule s join project p on p.id=s.project_id
+   where s.paused_at is not null and s.removed_at is null order by s.paused_at, s.rowid`)
+
 export function schedulesOf(engine: Engine, projectId: string): SchedulesAnswer {
   const { store } = engine
   return store.read(() => {
@@ -47,6 +52,7 @@ export function schedulesOf(engine: Engine, projectId: string): SchedulesAnswer 
         const { agentId, ...fields } = fieldsOfSchedule(s)
         return {
           id: s.id, version: s.version, ...fields, agentId, agent: store.get('select 1 from agent where id=?', agentId) ? agentOf(store, agentId) : null,
+          agentPaused: store.get('select 1 from agent where id=? and paused_at is not null', agentId) !== undefined,
           on: s.on_since !== null, paused: s.paused_at === null ? null : { at: s.paused_at, why: s.paused_why! },
           createdAt: s.created_at, by: store.get<{ name: string }>('select name from person where id=?', s.person_id)?.name ?? null,
           // One with a broken zone must not hide the others.

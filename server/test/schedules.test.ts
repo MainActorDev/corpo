@@ -305,12 +305,13 @@ describe('a day without a task', () => {
     const id = c.plan({ agentId })
     c.store.write(() => pauseAgent(c.store, agentId, true))
     await c.check('2027-01-11 06:00')
+    expect(c.show(id).agentPaused).toBe(true)
     c.store.write(() => pauseAgent(c.store, agentId, false))
     await c.check('2027-01-11 07:00')
     c.store.write(() => removeAgent(c.store, agentId))
     await c.check('2027-01-12 06:00')
     expect(c.show(id).runs.map(r => [r.day, r.result, r.reason, r.task])).toEqual([['2027-01-12', 'not started', 'Its agent was removed.', null], ['2027-01-11', 'not started', 'Editor is paused.', null]])
-    expect(c.show(id)).toMatchObject({ agentId, agent: null })
+    expect(c.show(id)).toMatchObject({ agentId, agent: null, agentPaused: false })
     expect(c.tasks()).toBe(0)
     expect(() => c.now(id)).toThrow('Its agent was removed. So nothing was started.')
   })
@@ -542,7 +543,7 @@ describe('the routes', () => {
     expect((await c.post(c.url, { ...fields, requestId })).json().scheduleId).toBe(scheduleId)
     expect((await c.post(c.url, { ...fields, title: 'x', requestId })).json().error).toBe('request_id_used')
     expect(await c.list()).toEqual([{
-      id: scheduleId, version: 1, ...fields, days: [1, 5], agent: { id: c.researcher, name: 'Researcher', model: 'glm-5.4' }, on: false, paused: null, createdAt: NOW, by: 'Olive Owner', nextAt: null,
+      id: scheduleId, version: 1, ...fields, days: [1, 5], agent: { id: c.researcher, name: 'Researcher', model: 'glm-5.4' }, agentPaused: false, on: false, paused: null, createdAt: NOW, by: 'Olive Owner', nextAt: null,
       forecast: { runs: 9, highestMicros: 9 * LIMITS.micros, expectedMicros: null, dayLimitMicros: 5_000_000 }, runs: [],
     }])
     const one = `/api/schedules/${scheduleId}`
