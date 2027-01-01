@@ -6,7 +6,7 @@ import { OwnerError } from './errors.ts'
 
 export const MAIN = 'SKILL.md'
 export const FORM = 'corpo.json'
-export const MAX = { main: 64_000, head: 16_000, files: 100, total: 1_000_000, path: 200, name: 64, description: 1024, settings: 10, label: 60, line: 200, number: 1_000_000, choices: 10 } as const
+export const MAX = { main: 64_000, head: 16_000, files: 100, total: 1_000_000, path: 200, name: 64, description: 1024, settings: 10, label: 60, line: 200, /** Of a setting of kind text. A list of addresses must fit. */ value: 2000, number: 1_000_000, choices: 10 } as const
 
 export const sizeOf = (text: string): number => Buffer.byteLength(text, 'utf8')
 const isOwnFile = (path: string): boolean => path === MAIN || path === FORM
@@ -225,7 +225,7 @@ const KINDS: readonly SettingKind[] = ['text', 'number', 'choice', 'yes or no']
 const isLine = (text: string, max: number, min = 1): boolean => text.length >= min && text.length <= max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text)
 /** Whether an agent can have this value. Also asked for values that were saved for an older version of the skill. */
 export function fits(s: SkillSetting, value: string): boolean {
-  if (s.kind === 'text') return isLine(value, MAX.line, 0)
+  if (s.kind === 'text') return isLine(value, MAX.value, 0)
   if (s.kind === 'number') return /^(?:0|[1-9]\d{0,6})$/.test(value) && Number(value) <= MAX.number
   return s.kind === 'choice' ? s.choices.includes(value) : value === 'yes' || value === 'no'
 }
@@ -244,7 +244,7 @@ function readSettings(list: readonly unknown[]): { settings: SkillSetting[] } | 
     const choices = kind !== 'choice' ? [] : Array.isArray(x.choices) ? x.choices.map(c => typeof c === 'string' ? seen(c).trim() : '') : []
     if (kind === 'choice' && (choices.length < 2 || choices.length > MAX.choices || new Set(choices).size < choices.length || choices.some(c => !isLine(c, MAX.line)))) return no('needs 2 to 10 different choices.')
     const s: SkillSetting = { id: x.id, label: seen(x.label).trim(), kind, value: typeof x.value === 'string' ? seen(x.value).trim() : '', choices }
-    if (typeof x.value !== 'string' || !fits(s, s.value)) return no({ text: 'needs a value: one line of up to 200 characters.', number: 'needs a value: a whole number up to 1,000,000, in quotes.', choice: 'needs a value that is one of its choices.', 'yes or no': 'needs the value "yes" or "no".' }[kind])
+    if (typeof x.value !== 'string' || !fits(s, s.value)) return no({ text: 'needs a value: one line of up to 2,000 characters.', number: 'needs a value: a whole number up to 1,000,000, in quotes.', choice: 'needs a value that is one of its choices.', 'yes or no': 'needs the value "yes" or "no".' }[kind])
     settings.push(s)
   }
   return { settings }

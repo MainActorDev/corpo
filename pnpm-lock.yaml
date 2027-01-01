@@ -32,6 +32,9 @@ importers:
       '@mainactordev/steward':
         specifier: 0.17.0
         version: 0.17.0(@modelcontextprotocol/server@2.6.0)
+      '@xmldom/xmldom':
+        specifier: 0.9.12
+        version: 0.9.12
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
@@ -632,6 +635,10 @@ packages:
     engines: {node: '>=22'}
     peerDependencies:
       vue: ^3.5.0
+
+  '@xmldom/xmldom@0.9.12':
+    resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
+    engines: {node: '>=14.6'}
 
   abstract-logging@2.0.1:
     resolution: {integrity: sha512-2BjRTZxTPvheOvGbBslFSYOUkr+SjPtOnrLP33f+VIWLzezQpZcqVg7ja3L4dBXmzzgwT+a029jRx5PCi3JuiA==}
@@ -2299,6 +2306,8 @@ snapshots:
   '@vueuse/shared@15.1.0(vue@3.5.48(typescript@6.0.3))':
     dependencies:
       vue: 3.5.48(typescript@6.0.3)
+
+  '@xmldom/xmldom@0.9.12': {}
 
   abstract-logging@2.0.1: {}
 

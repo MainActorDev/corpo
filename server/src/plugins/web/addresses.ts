@@ -44,7 +44,7 @@ export function allowAddresses(store: Store, taskId: string, urls: Iterable<stri
  * What the owner wrote himself: the goal, his messages, and his answers. An answer that he picked from the choices of an
  * agent is the agent's text, not his. Instructions written by the coordinator are not his either.
  */
-function ownersWords(store: Store, taskId: string): string[] {
+export function ownersWords(store: Store, taskId: string): string[] {
   const { project_id: projectId, thread_id: threadId, instructions, opened_by: openedBy } = store.get<{ project_id: string; thread_id: string; instructions: string; opened_by: string | null }>(
     'select project_id, thread_id, instructions, opened_by from task where id=?', taskId)!
   const { goal, chat } = store.get<{ goal: string; chat: string }>('select goal, chat_thread_id chat from project where id=?', projectId)!

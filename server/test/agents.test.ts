@@ -93,7 +93,7 @@ describe.each(FORMATS)('a new agent (%s)', format => {
     expect(mine[0]!.tools!.map(t => t.function.name)).toEqual(detail.tools)
     expect(detail.tools).toContain('web_search')
     expect(service.requests.find(r => roleOf(r) === 'coordinator')!.tools!.map(t => t.function.name)).toEqual((await c.agent(c.coordinator)).tools)
-    expect(detail).toMatchObject({ version: 1, can: { pause: true, remove: false, copy: true, restoreOriginal: false, plugins: true }, isOriginal: false, now: null, runsWeek: 1, plugins: [{ id: 'web-search', allowed: true }] })
+    expect(detail).toMatchObject({ version: 1, can: { pause: true, remove: false, copy: true, restoreOriginal: false, plugins: true }, isOriginal: false, now: null, runsWeek: 1, plugins: [{ id: 'web-search', allowed: true }, { id: 'news-feeds', allowed: false }] })
     expect(detail.runs).toMatchObject([{ title: 'Write the text', state: 'done', version: 1, calls: 2, tokensIn: 2000, tokensOut: 200 }])
     expect(detail.versions).toEqual([{ nr: 1, createdAt: expect.any(Number), by: 'Olive Owner', changed: [] }])
   })
@@ -390,7 +390,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([11, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([12, [], 'ok'])
       db.close()
       return dump(path)
     }
@@ -426,6 +426,10 @@ describe('who did it', () => {
         return directionOf(store, id)!
       })
       askToPick(store, { runId: runOf(design.taskId), taskId: design.taskId, bootId: '', number: 1 }, 'Which one?', a!, b!, false)
+    })
+    store.write(() => {
+      store.run(`insert into brief(id,task_id,file_version_id,day,title,intro,created_at) select 'brief-1', task_id, id, '2027-01-01', 't', '', 1 from file_version limit 1`)
+      store.run(`insert into brief_story(brief_id,nr,title,url,source,text,why,topic) values('brief-1',1,'t','https://a.example/','s','t','w','t')`)
     })
     const [question, decision] = engine.openQuestions().map(q => q.id)
     const chat = engine.createProject('chat')
@@ -478,6 +482,8 @@ describe('who did it', () => {
       ['/api/skills/:id/restore', `/api/skills/${taught}/restore`, () => ({ basedOn: 2, version: 1 })],
       ['/api/skills/:id/agents/:agentId', `/api/skills/${taught}/agents/${c.manager}`, () => ({ on: true, use: 'fits', values: {} })],
       ['/api/skills/:id/remove', `/api/skills/${forgotten}/remove`],
+      ['/api/briefs/:id/mark', '/api/briefs/brief-1/mark', () => ({ mark: 'useful' })],
+      ['/api/briefs/:id/stories/:nr/mark', '/api/briefs/brief-1/stories/1/mark', () => ({ mark: 'less' })],
       ['/api/sessions/:id/end', `/api/sessions/${ended}/end`],
       ['/api/sessions/end-others', '/api/sessions/end-others'],
     ]

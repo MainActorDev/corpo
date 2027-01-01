@@ -1,0 +1,142 @@
+# Step 2: morning brief
+
+- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is built and waits for the merge and the first real brief. All 12 feeds were read with the code of Corpo on 2027-01-01. Found there: the feed of Codex holds only its newest 10 releases, and these are all test versions, so a real release can be missing. For stage 3: a long list of sources stands in a field of one line, which is hard to read.
+- Source: `plans/roadmap.md` step 2; brainstorm B3, B4, B7, B17 and its section 3 "The morning brief, played through"
+- Code read at `8558b65`; numbers from the owner's database, read only, on 2027-01-01
+- Topics, language, time and length: accepted by the owner on 2027-01-01 ("yes")
+
+## 1. Goal
+
+Every morning at 06:00 in Jakarta, without anybody asking, a short brief about the owner's topics is ready in Corpo.
+
+**Done when** seven briefs in a row arrived without help and the owner marked each one "useful". A day on which the Mac was off does not count and does not break the row. A failed or a not useful brief starts the count again.
+
+## 2. The first brief
+
+| Setting | Value |
+|---|---|
+| Topics | AI agents and coding tools; iOS and Swift development |
+| Language | English |
+| Time | 06:00, Asia/Jakarta, every day |
+| Length | At most 5 stories, 2 minutes to read (about 350 words) |
+| Quiet day | Fewer stories, or "Nothing important today". Never filled up |
+
+### Sources, for the owner to check
+
+All answered with a readable feed on 2027-01-01.
+
+| Topic | Sources |
+|---|---|
+| iOS and Swift | Swift.org; Apple Developer News; Apple Developer Releases; iOS Dev Weekly; SwiftLee; Swift by Sundell |
+| AI agents and coding tools | Simon Willison; OpenAI news; GitHub Changelog; Claude Code releases; Codex releases; Latent Space |
+
+- **No feed:** Anthropic's news page. Claude Code releases cover a part of it.
+- **Left out:** the Hacker News feed service, which failed in both tries; Hacking with Swift and Donny Wals, with nothing new since early summer. The owner can add any feed.
+- Web search stays possible for the background of a story, with a small allowance. It is not the source of the list, because it finds other things every day.
+
+## 3. What is there today
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing starts work by time. A check runs every minute | `engine/engine.ts` (`SWEEP_MS`), `engine/sweep.ts` | The clock fits into that check |
+| A task can be made without the Coordinator | `engine/threads.ts` (`openThreads`) | A schedule starts one agent directly: cheaper, and the same every day |
+| The page reader refuses the usual types of feeds (`application/rss+xml`, `atom+xml`, `xml`) | `plugins/web/fetch.ts` (`kindOf`) | Feeds need an own reader. The checks of the address stay the same |
+| Plugins are a list in the code. There is one, and no page lists them | `server.ts`, `plugins/plugin.ts` | Reading a plugin from a folder is new |
+| Skills with settings exist | step 1 | The brief is a skill with settings, and not a new kind of form |
+| The time zone is UTC | setting `limits` | The schedule gets a time zone of its own. The time zone of the spending day does not change by itself |
+| The limit of a day is $500 in the owner's Corpo, the normal one is $5 | setting `limits` | The brief has its own limit, and the page shows both. The owner decides about the day |
+| The Researcher's 3 tasks cost $1.80 together | `spend` | The brief must be far cheaper: code collects, the model only chooses and writes |
+| No Home page. The start page leads to questions or projects | `web/src/views/StartView.vue` | The brief needs a place |
+
+## 4. How it works
+
+### The clock
+
+- A schedule belongs to a project: agent, instructions, time, days, time zone, own limits, on or off. It is part of the core and not of a plugin.
+- It makes a normal task, so thread, limits, backup model, questions and history work as for all other work.
+- **Once for each day:** the day is saved together with the task in one step. A restart or two checks at once cannot start it twice.
+- **Late:** when Corpo was not running at the time, it starts once when it is back, and the brief says how late it is. Only for the same day; missed days are not made up.
+- **Never two at once:** when the last one still works or waits for an answer, the new one is left out, and the page says so.
+- **Pauses by itself** after three failures in a row, and says so under Needs you.
+- **Summer time:** a time that does not exist moves to the next one that does; a time that comes twice runs once.
+- **Run now** to try it. It does not use up the day.
+- **Limit:** $0.50 for each brief, and 10 minutes. Before switching on, the page shows the highest cost for a month ($15) and, after the first runs, the expected one from the real average.
+
+### Collecting
+
+- Code reads all feeds at the same time and gives the agent one list: title, date, source, address, and a short text. Entries of the last 7 days that no earlier brief was offered, at most 60. (Changed on 2027-01-01 from "newer than the last brief": some feeds give only a day, so late entries would be lost.)
+- Code remembers what was offered, also what the agent did not choose. The titles of the last 14 days go to the agent too, so that the same story from another site does not come back.
+- A source that fails is named at the end of the brief. When all fail, the run counts as failed and no brief is written.
+- The agent opens at most 8 pages that it wants to use.
+- Everything from a feed is untrusted text, as a page of the web is today.
+
+### Writing and showing
+
+- The agent hands in the brief as data, with a tool: for each story title, address, source, two or three sentences, and why it matters. Code refuses an address that was not in the list or on a page that the agent read, so a link cannot be invented.
+- Corpo draws it from that data. The agent and the plugin never bring HTML of their own. Own displays for plugins (MCP Apps) come when a second plugin needs one.
+- A Markdown file is saved as well, so that the brief can be used elsewhere.
+- **Feedback:** "useful" or "not useful" for the brief; "more like this" and "less of this" for a story. The last 30 answers go to the agent with the next brief.
+
+### The plugin standard, as small as this needs
+
+- A plugin is a folder in the open **Agent Plugins 1.1.0** format: `plugin.json`, and `skills/`. Our own parts stand under `extensions` with our own name: the tools it needs, and a suggested schedule, which is off until the owner switches it on.
+- The format allows a client to ignore parts that it does not support. Corpo reads skills and our part. MCP servers and hooks are **not** run; the page says so. They come with the step that needs them.
+- **The catalogue** is a folder in this repository, with a fixed version and a checksum for each plugin. No internet shop, no upload.
+- "Morning brief" is the first plugin in it. Installing gives no agent anything; the owner picks the agent, as today.
+- The feed reader is a tool of Corpo's own code, like web search. A plugin from a folder brings no code that runs.
+
+### Speed
+
+Measured, not changed: time from the planned minute to the start, time for each part, and waiting time in the queue while other work runs. One test with 20 tasks in 4 projects against stand-in services shows when a brief would be late. Fair turns between projects are built in this step only if that test shows more than 10 minutes.
+
+## 5. Screens
+
+| Screen | Source | This step |
+|---|---|---|
+| Home | approved | The brief of today on top, then Needs you, live runs and finished work. The strip with four numbers and the Activity page wait for step 4 |
+| Plugins | approved | The list, without search and departments, because there are only a few |
+| Plugin page | exists | Install, version, what it needs, and what Corpo does not run |
+| The brief, older briefs, and the schedule | **not approved yet** | Two sketches, the owner picks one |
+
+What an agent has is changed only on the page of the agent. The settings of the brief are the settings of its skill, so they stand there. The schedule is on the page of its project.
+
+## 6. Stages
+
+Each is one pull request, with all checks green and the owner's yes before the merge.
+
+| # | Stage | Contains | Done when |
+|---|---|---|---|
+| 1 | Feeds and brief by hand | Feed reader, the list without old stories, the tool for the brief, feedback in the database | A message in the chat makes a correct brief with a real model. Invented links are refused. A broken, huge or hostile feed stops nothing |
+| 2 | Clock | Schedules, late start, pause, limits, forecast, run now | Starts once for each day, also with a kill at any point, a sleeping Mac, and a change of summer time |
+| 3 | Plugin and pages | Two sketches first; then folder format, catalogue, install, Home, brief, feedback | A new Corpo gets the brief only by clicks. A wrong checksum is refused |
+| 4 | Proof | Seven days, no new features | Section 1. The report shows time, cost, sources that failed and the owner's marks for each day |
+
+Stage 1 comes first because it shows after one day whether the briefs are any good. If they are not, the clock has nothing to start.
+
+## 7. What the owner does
+
+| What | When |
+|---|---|
+| Approve this plan, the sources, and one new package that reads XML: `@xmldom/xmldom` 0.9.12 (MIT licence, no dependencies of its own) | now |
+| Check the limit of $500 for a day | before stage 2 |
+| Pick one of two sketches | stage 3 |
+| Read the brief and mark it, each day | stage 4 |
+| Keep the Mac on and Corpo running at 06:00 | stage 4 |
+| Add a second AI provider with credit. Without it a brief fails when z.ai does | best before stage 4 |
+
+**Real AI calls:** a few in stage 1 and 2 as tests in the owner's Corpo, and one brief a day in stage 4. Expected cost for a brief: $0.05 to $0.20. That is an estimate until the first real run.
+
+## 8. Risks
+
+| Risk | Answer |
+|---|---|
+| The briefs are correct but boring | Stage 1 is tried on real days before more is built. Feedback changes the next one |
+| A feed carries hostile instructions | Untrusted text; the agent of the brief has only the tools for feeds, pages and the brief |
+| The Mac sleeps or Corpo is not started | Late start, and the page says so. Solved for good in step 4 |
+| Apple or others change a feed | The source is named as failed, the rest goes on |
+| The rules of the z.ai Coding Plan do not allow this kind of use without an agreement | Known from the brainstorm. A schedule makes the use regular, so a normal paid account should at least be the backup |
+| The plugin format is wrong at first | Only our own plugin uses it, so it may still change |
+
+## 9. Left out
+
+Messages to the phone (step 4), MCP servers and plugins with code (when one needs them), a public shop (step 7), more than one brief, sound, pictures, and Activity.

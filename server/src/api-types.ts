@@ -438,7 +438,7 @@ export interface RemoveAgentRequest { requestId: string }
 export type SkillUse = 'fits' | 'always'
 export type SettingKind = 'text' | 'number' | 'choice' | 'yes or no'
 /**
- * One question of corpo.json. `value` is what an agent gets until it has its own: one line of up to 200 characters, a whole
+ * One question of corpo.json. `value` is what an agent gets until it has its own: one line of up to 2,000 characters, a whole
  * number up to 1,000,000, one of the choices, or "yes" or "no".
  */
 export interface SkillSetting {
@@ -778,6 +778,48 @@ export interface ChangeServiceAnswer extends Read { service: SearchServiceName; 
 /** One real search with a fixed word, at the saved address. Only for SearXNG. */
 export interface TestServiceRequest { requestId: string }
 export interface TestServiceAnswer extends Read { result: SearchTestResult; results: number | null }
+
+// Briefs
+
+export type BriefMark = 'useful' | 'not useful'
+export type StoryMark = 'more' | 'less'
+/** Every text is plain. Show it as text, never as HTML or Markdown. */
+export interface BriefStory {
+  /** From 1, in the order of the brief. */
+  nr: number
+  title: string
+  address: string
+  source: string
+  text: string
+  why: string
+  topic: string
+  mark: StoryMark | null
+}
+export interface BriefInfo {
+  id: string
+  projectId: string
+  taskId: string
+  threadId: string
+  /** The Markdown file of it, for /api/files. */
+  versionId: string
+  /** Such as 2026-12-31, in the time zone of the limits. */
+  day: string
+  createdAt: number
+  title: string
+  /** May be empty. */
+  intro: string
+  /** May be empty, on a quiet day. */
+  stories: BriefStory[]
+  /** The feeds that could not be read. */
+  failed: { address: string; why: string }[]
+  mark: BriefMark | null
+}
+/** The newest 30, newest first. */
+export interface BriefsAnswer extends Read { briefs: BriefInfo[] }
+export interface BriefAnswer extends Read { brief: BriefInfo }
+/** Null takes the mark back. The answer is a SavedAnswer. */
+export interface MarkBriefRequest { requestId: string; mark: BriefMark | null }
+export interface MarkStoryRequest { requestId: string; mark: StoryMark | null }
 
 // Live updates: the data of a "change" event. A "reset" event has no ids: load everything again.
 

@@ -9,6 +9,7 @@ import type { connect } from './models/connect.ts'
 import type { PageCamera } from './camera.ts'
 import { buildPages, pageLinks } from './pages/address.ts'
 import { openModels, type Models } from './models/store.ts'
+import { feedsPlugin } from './plugins/feeds/plugin.ts'
 import type { Plugin } from './plugins/plugin.ts'
 import { webPlugin } from './plugins/web/plugin.ts'
 import { searxngSearch } from './plugins/web/searxng.ts'
@@ -23,7 +24,7 @@ export interface ServerParts {
   config?: Config
   /** Left out, the owner's models are called where he said. */
   connect?: typeof connect
-  /** Left out, the web search plugin with the real service. */
+  /** Left out, web search with the real service, and news feeds. */
   plugins?: Plugin[]
   /** Left out, the page camera that uses a folder in the data folder. */
   camera?: PageCamera
@@ -41,7 +42,7 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
   const engine = openEngine({
     dataDir: config.dataDir, ...(parts.camera ? { camera: parts.camera } : {}),
     modelFor: (...asked) => models.forAgent(...asked),
-    plugins: parts.plugins ?? [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address(), engines: config.searxng.engines }), tavily: tavilySearch(() => keys.use('tavily')) } })],
+    plugins: parts.plugins ?? [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address(), engines: config.searxng.engines }), tavily: tavilySearch(() => keys.use('tavily')) } }), feedsPlugin()],
     onHalt: e => {
       console.error(`The database or the disk failed (${codeOf(e)}), so the server stops. Start it again to go on.`)
       process.exit(1)

@@ -138,6 +138,7 @@ export class LiveStreams {
     if (kind === 'plugin') return ['/api/plugins']
     if (kind === 'limits') return ['/api/limits', '/api/spend', ...allAgents(), ...skills()]
     if (kind === 'web') return ['/api/spend']
+    if (kind === 'brief') return [...project.map(p => `${p}/briefs`), `/api/briefs/${String(e.data.brief)}`]
     if (kind === 'post') {
       const isChat = e.projectId && this.#store.get('select 1 from project where id=? and chat_thread_id=?', e.projectId, threadId)
       return isChat ? [...project.map(p => `${p}/posts`), ...requests, ...thread] : thread

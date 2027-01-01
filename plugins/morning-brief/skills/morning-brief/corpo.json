@@ -1,0 +1,9 @@
+{
+  "settings": [
+    { "id": "topics", "label": "Topics", "kind": "text", "value": "AI agents and coding tools; iOS and Swift development" },
+    { "id": "sources", "label": "Sources", "kind": "text", "value": "https://www.swift.org/atom.xml https://developer.apple.com/news/rss/ https://developer.apple.com/news/releases/rss/ https://iosdevweekly.com/issues.rss https://www.avanderlee.com/feed/ https://www.swiftbysundell.com/feed.rss https://simonwillison.net/atom/everything/ https://openai.com/news/rss.xml https://github.blog/changelog/feed/ https://github.com/anthropics/claude-code/releases.atom https://github.com/openai/codex/releases.atom https://latent.space/feed" },
+    { "id": "language", "label": "Language", "kind": "text", "value": "English" },
+    { "id": "most-stories", "label": "Most stories", "kind": "number", "value": "5" },
+    { "id": "most-words", "label": "Most words", "kind": "number", "value": "350" }
+  ]
+}

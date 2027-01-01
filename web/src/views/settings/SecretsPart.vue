@@ -89,7 +89,7 @@ const list = (names: string[]) => names.length < 2 ? names.join() : `${names.sli
 const stops = computed(() => {
   if (unused('tavily'))
     return 'Web search uses your SearXNG, so nothing stops.'
-  const who = plugins.data?.plugins.flatMap(p => p.agents.filter(a => a.allowed).map(a => a.name)) ?? []
+  const who = plugins.data?.plugins.filter(p => p.service).flatMap(p => p.agents.filter(a => a.allowed).map(a => a.name)) ?? []
   return who.length ? `${list(who)} can no longer search the web. The work goes on without it.` : 'No agent may search the web now, so nothing stops.'
 })
 async function remove() {

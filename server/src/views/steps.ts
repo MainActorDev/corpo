@@ -195,19 +195,23 @@ function skillOf(json: string, skills: readonly KeptSkill[]): Step['skill'] {
 }
 
 function describeCall(tool: string, json: string, result: string | null, fileVersion: (path: string, version: number) => string | null): { target: string | null; fileVersionId: string | null } {
-  let args: { path?: unknown; version?: unknown; query?: unknown; url?: unknown; direction?: unknown; question?: unknown; name?: unknown }
+  let args: { path?: unknown; version?: unknown; query?: unknown; url?: unknown; direction?: unknown; question?: unknown; name?: unknown; addresses?: unknown }
   try { args = Object(JSON.parse(json)) as typeof args } catch { return { target: null, fileVersionId: null } }
   const web = tool === 'web_search' ? args.query : tool === 'web_read' ? args.url : undefined
   if (tool === OPEN_SKILL) return { target: typeof args.name === 'string' ? oneLine(args.name) : null, fileVersionId: null }
   if (typeof web === 'string') return { target: oneLine(web), fileVersionId: null }
   if (tool === 'show_directions' && typeof args.question === 'string') return { target: oneLine(args.question), fileVersionId: null }
+  if (tool === 'read_feeds') return { target: Array.isArray(args.addresses) ? `${args.addresses.length} ${args.addresses.length === 1 ? 'feed' : 'feeds'}` : null, fileVersionId: null }
+  // Only Corpo knows the file of a brief, so its name comes from the result.
+  const brief = tool === 'hand_in_brief' ? /^Handed in "([^"]+)" version (\d+)\.$/.exec(result ?? '') : null
+  if (brief) args.path = brief[1]
   if (tool === 'save_direction' && (args.direction === 'A' || args.direction === 'B')) args.path = `design/direction-${args.direction.toLowerCase()}.html`
   if (typeof args.path !== 'string') return { target: null, fileVersionId: null }
   const clean = projectPath(args.path)
   const path = 'path' in clean ? clean.path : args.path
   // read_file without a number does not say which version it got, so none is claimed.
   // After the version, the Designer is told what is missing.
-  const saved = tool === 'save_direction' ? /^Saved direction [AB] as "[^"]+" version (\d+)\./.exec(result ?? '')?.[1] : tool === 'write_file' ? / version (\d+)\.$/.exec(result ?? '')?.[1] : tool === 'read_file' ? args.version : undefined
+  const saved = tool === 'save_direction' ? /^Saved direction [AB] as "[^"]+" version (\d+)\./.exec(result ?? '')?.[1] : tool === 'write_file' ? / version (\d+)\.$/.exec(result ?? '')?.[1] : tool === 'read_file' ? args.version : brief?.[2]
   const version = saved === undefined ? undefined : Number(saved)
   return {
     target: oneLine(version ? `${path} version ${version}` : path),

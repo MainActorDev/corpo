@@ -19,6 +19,7 @@
     "@fastify/cookie": "11.1.6",
     "@fastify/static": "11.0.0",
     "@mainactordev/steward": "0.17.0",
+    "@xmldom/xmldom": "0.9.12",
     "better-sqlite3": "13.2.0",
     "fastify": "5.12.10",
     "yaml": "2.9.1",
