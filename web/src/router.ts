@@ -10,6 +10,7 @@ import NeedsYouView from './views/NeedsYouView.vue'
 import NewProjectView from './views/NewProjectView.vue'
 import NewSkillView from './views/NewSkillView.vue'
 import NotFoundView from './views/NotFoundView.vue'
+import PluginsView from './views/PluginsView.vue'
 import PluginView from './views/PluginView.vue'
 import ProjectView from './views/ProjectView.vue'
 import SettingsView from './views/SettingsView.vue'
@@ -47,6 +48,7 @@ export const router = createRouter({
     { path: '/company/skills/import', component: ImportSkillView, meta: focus },
     { path: '/company/skills/:skill', component: SkillView, props: true, meta: focus },
     { path: '/company/:agent', component: AgentView, props: true, meta: focus },
+    { path: '/plugins', component: PluginsView },
     { path: '/plugins/:id', component: PluginView, props: true },
     { path: '/settings', component: SettingsView },
     { path: '/settings/:section', component: SettingsView, props: true, meta: focus },

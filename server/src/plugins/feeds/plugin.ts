@@ -17,7 +17,7 @@ const MANIFEST: PluginManifest = {
   id: NEWS_FEEDS, name: 'News feeds', version: '1.0.0',
   about: 'Reads what is new in the feeds that you chose, and saves a brief that an agent made of it.',
   tools: [
-    { name: 'read_feeds', does: `Reads up to ${MAX_FEEDS} feeds at once. Only feeds that you named, or that stand in the settings of a skill. After it, a task may read 8 pages and do 5 searches.` },
+    { name: 'read_feeds', does: `Reads up to ${MAX_FEEDS} feeds at once. Only feeds that you named, or that stand in the settings of a skill. It leaves out test versions of a program, such as 1.2.0-alpha.3. After it, a task may read 8 pages and do 5 searches.` },
     { name: 'hand_in_brief', does: 'Saves a brief with up to 10 stories and ends the task. A link that the task never saw is refused.' },
   ],
   access: [

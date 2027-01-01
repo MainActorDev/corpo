@@ -1,6 +1,6 @@
 # Step 2: morning brief
 
-- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is built and waits for the merge and the first real brief. All 12 feeds were read with the code of Corpo on 2027-01-01. Found there: the feed of Codex holds only its newest 10 releases, and these are all test versions, so a real release can be missing. For stage 3: a long list of sources stands in a field of one line, which is hard to read.
+- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is merged. The first real brief came on 2027-01-01 with GLM-5.4: 4 stories, 344 words, $0.21, 4 and a half minutes, no invented claim found. Three things were fixed after it: a feed that came packed was refused, test versions of Codex filled a third of the list, and opinions came before news. All 12 feeds were read with the code of Corpo on 2027-01-01. Found there: the feed of Codex holds only its newest 10 releases, and these are all test versions, so a real release can be missing. For stage 3: a long list of sources stands in a field of one line, which is hard to read.
 - Source: `plans/roadmap.md` step 2; brainstorm B3, B4, B7, B17 and its section 3 "The morning brief, played through"
 - Code read at `8558b65`; numbers from the owner's database, read only, on 2027-01-01
 - Topics, language, time and length: accepted by the owner on 2027-01-01 ("yes")
@@ -94,7 +94,7 @@ Measured, not changed: time from the planned minute to the start, time for each 
 | Screen | Source | This step |
 |---|---|---|
 | Home | approved | The brief of today on top, then Needs you, live runs and finished work. The strip with four numbers and the Activity page wait for step 4 |
-| Plugins | approved | The list, without search and departments, because there are only a few |
+| Plugins | approved | Built early, on 2027-01-01, because News feeds could not be found. The list, without search and departments, because there are only a few |
 | Plugin page | exists | Install, version, what it needs, and what Corpo does not run |
 | The brief, older briefs, and the schedule | **not approved yet** | Two sketches, the owner picks one |
 

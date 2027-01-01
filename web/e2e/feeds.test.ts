@@ -37,7 +37,22 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await expect.poll(async () => (await agent()).skills.find(s => s.name === 'morning-brief')!.values).toEqual({ sources: more })
     await page.screenshot({ path: info.outputPath('profile.png'), fullPage: true })
 
-    await page.locator('[data-access="News feeds"]').getByRole('link', { name: 'News feeds' }).click()
+    // The way there from the menu: the list of all plugins.
+    await page.goto('/projects')
+    if (size === 'phone') {
+      await page.locator('[data-account]').click()
+      await page.getByRole('menuitem', { name: 'Plugins' }).click()
+    }
+    else { await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Plugins' }).click() }
+    await expect(page.locator('[data-plugin-row]')).toHaveCount(2)
+    await expect(page.locator('[data-plugin-row=news-feeds]')).toContainText('Researcher')
+    await expect(page.locator('[data-plugin-row=news-feeds]')).not.toContainText('No agent yet')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect(page.getByRole('menuitem')).toHaveCount(0)
+    if (size === 'laptop') await expect(page.locator('nav[aria-label=Main] [aria-current=page]')).toHaveText('Plugins')
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: info.outputPath('plugins.png') })
+    await page.getByRole('link', { name: 'News feeds' }).click()
     await expect(page.locator('[data-plugin-page] h2')).toContainText('News feeds')
     await expect(page.locator('[data-name=Tools]')).toContainText('hand_in_brief')
     await expect(page.locator('[data-access=Researcher]').getByRole('switch')).toHaveAttribute('aria-checked', 'true')
@@ -46,5 +61,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await expect(page.locator('[data-no-key]')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: info.outputPath('plugin.png') })
+    await page.getByRole('link', { name: 'Back to the plugins' }).click()
+    await expect(page).toHaveURL(/\/plugins$/)
   })
 }

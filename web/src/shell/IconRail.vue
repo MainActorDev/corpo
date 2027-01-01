@@ -7,8 +7,7 @@ import { isAt, more, nav } from './nav'
 defineProps<{ open: number }>()
 const emit = defineEmits<{ failed: [] }>()
 const route = useRoute()
-/** All plugins count as one place, and all settings. */
-const here = (n: { to: string }) => isAt(route.path, { to: n.to.startsWith('/plugins') ? '/plugins' : n.to })
+const here = (n: { to: string }) => isAt(route.path, n)
 </script>
 
 <template>

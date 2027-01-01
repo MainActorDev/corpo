@@ -8,7 +8,7 @@ export const nav = [
 /** The rail has room for these too. On a phone they are in the account menu. */
 export const more = [
   { to: '/company', label: 'Company', name: 'Company', icon: Building2Icon },
-  { to: '/plugins/web-search', label: 'Plugins', name: 'Web search', icon: BlocksIcon },
+  { to: '/plugins', label: 'Plugins', name: 'Plugins', icon: BlocksIcon },
   { to: '/settings', label: 'Settings', name: 'Settings', icon: SettingsIcon },
 ]
 export const isAt = (path: string, item: { to: string }) => path === item.to || path.startsWith(`${item.to}/`)

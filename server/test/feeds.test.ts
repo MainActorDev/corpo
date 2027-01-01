@@ -1,4 +1,6 @@
 // News feeds and the brief: what may be fetched, what is read from hostile XML, what the agent gets, and what it can hand in.
+import { randomBytes } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -51,6 +53,27 @@ describe('fetching a feed', () => {
     for (const i of types.keys()) expect(await web.openFeed(`https://t${i}.example/f`)).toEqual({ url: `https://t${i}.example/f`, body: '<rss/>' })
     for (const i of [4, 5, 6, 7]) expect(words(await web.openFeed(`https://t${i}.example/`).catch(e => e))).toBe('this is not a feed')
     for (const i of [0, 1, 2]) expect(words(await web.open(`https://t${i}.example/`).catch(e => e))).toContain('not a text page')
+  })
+
+  it('unpacks gzip that nobody asked for, and the limit counts what comes out', async () => {
+    const packed = (body: Buffer, how = 'gzip') => (_req: unknown, res: import('node:http').ServerResponse) => { res.writeHead(200, { 'content-type': 'text/xml', 'content-encoding': how }).end(body) }
+    const good = gzipSync('<rss>\u00e9</rss>')
+    const web = await fakeWeb({
+      'good.example': packed(good), 'old.example': packed(good, 'X-GZIP'), 'half.example': packed(gzipSync(randomBytes(50_000)).subarray(0, 20_000)),
+      'whole.example': packed(gzipSync(Buffer.alloc(2 * 1024 * 1024, ' '))), 'bomb.example': packed(gzipSync(Buffer.alloc(300 * 1024 * 1024))), 'other.example': packed(good, 'br'), 'twice.example': packed(good, 'gzip, gzip'),
+      'cut.example': (_req, res) => { res.writeHead(200, { 'content-type': 'text/xml', 'content-encoding': 'gzip', 'content-length': 9000 }); res.write(good.subarray(0, 12)); setTimeout(() => res.destroy(), 20) },
+      'stuck.example': (_req, res) => { res.writeHead(200, { 'content-type': 'text/xml', 'content-encoding': 'gzip' }); res.write(good.subarray(0, 12)) },
+    })
+    const why = async (name: string, timeoutMs = 15_000) => words(await web.openFeed(`https://${name}.example/`, { timeoutMs }).catch(e => e))
+    for (const name of ['good', 'old']) expect((await web.openFeed(`https://${name}.example/`)).body).toBe('<rss>\u00e9</rss>')
+    expect((await web.openFeed('https://whole.example/')).body).toHaveLength(2 * 1024 * 1024)
+    const memory = process.memoryUsage().arrayBuffers
+    expect(await why('bomb')).toContain('longer than 2 MB')
+    expect(process.memoryUsage().arrayBuffers - memory).toBeLessThan(50 * 1024 * 1024)
+    expect(await why('half')).toContain('broken')
+    for (const name of ['other', 'twice']) expect(await why(name)).toContain('packed in a way')
+    expect(await why('cut')).toMatch(/broken|cannot be reached/)
+    expect(await why('stuck', 200)).toContain('did not send the page within')
   })
 
   it('goes through the same guard, also at a redirect, and refuses half a feed', async () => {
@@ -283,6 +306,15 @@ describe('what the agent gets', () => {
     expect((await c.run([readAll(), STOP], { project: c.engine.createProject('other'), ...asked })).links[0]).toEqual([link('now'), link('late'), link('two-days'), link('week')])
     c.time.at = NOW + 15 * DAY
     expect((await c.run([readAll(), STOP], asked)).said[0]).not.toContain('already told')
+  })
+
+  it('leaves out the test versions of a program, and they take no place of others', async () => {
+    const titles = ['0.181.0-alpha.34', 'rust-v0.181.0-beta', 'v2.0.0-rc1', '3.1.0-nightly.20270101', '0.181.0', 'v2.1.358', 'iOS 27.4 beta 1 v2 (24D5036l)', 'Kit 2.0.0-beta.1 is out', '1.2.0-prefixed']
+    const items = [...Array.from({ length: 12 }, (_, i) => ({ link: link(`test-${i}`), title: `1.0.0-alpha.${i}` })), ...titles.map(title => ({ link: link(titles.indexOf(title)), title, at: NOW - 2 * HOUR }))]
+    const c = await newsroom({ 'feed.example': feed(rss(items)) })
+    const got = await c.run([readAll(), STOP], asked)
+    expect(got.links[0]).toEqual([4, 5, 6, 7, 8].map(link))
+    expect(got.said[0]).not.toContain('left out')
   })
 
   it('has each address once, in turns, with 10 of a source and 60 at most', async () => {

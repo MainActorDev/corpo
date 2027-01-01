@@ -40,6 +40,9 @@ export const failedSources = (store: Store, taskId: string): BriefInfo['failed']
 
 // The choice of entries.
 
+/** A title that is only the number of a test version, such as 0.181.0-alpha.34. "iOS 27.4 beta 1" is news and stays. */
+const isTestVersion = (title: string): boolean => !/\s/.test(title) && /\d\.\d+-(?:alpha|beta|rc|canary|nightly|dev|next|preview|pre)(?![a-z])/i.test(title)
+
 export interface Offer extends Entry { source: string }
 
 /** The entries of the last 7 days that no handed-in brief of this project was offered yet, the newest of each source in turns. `left`: how many the limits left out. */
@@ -47,7 +50,7 @@ export function chooseEntries(store: Store, projectId: string, feeds: readonly R
   const since = store.now() - 7 * DAY_MS
   const seen = new Set(store.all<{ url: string }>('select o.url from feed_offer o join brief b on b.task_id=o.task_id join task t on t.id=o.task_id where t.project_id=?', projectId).map(o => o.url))
   const fresh = feeds.map(f => f.entries.flatMap((e): Offer[] => {
-    if (e.at < since || seen.has(e.url)) return []
+    if (e.at < since || seen.has(e.url) || isTestVersion(e.title)) return []
     seen.add(e.url)
     return [{ ...e, source: f.name }]
   }))

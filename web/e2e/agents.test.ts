@@ -42,7 +42,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await page.goto('/needs')
     if (size === 'phone') {
       await page.locator('[data-account]').click()
-      await expect(page.getByRole('menuitem')).toHaveText([/Company/, /Web search/, /Settings/, /theme/, /Sign out/])
+      await expect(page.getByRole('menuitem')).toHaveText([/Company/, /Plugins/, /Settings/, /theme/, /Sign out/])
       await page.getByRole('menuitem', { name: 'Company' }).click()
     }
     else {
