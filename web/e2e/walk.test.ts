@@ -22,7 +22,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
       const stop = () => page.getByRole('button', { name: 'Stop', exact: true }).filter({ visible: true }).click()
       const screens: Screen[] = [
         ['project', first.project, '[data-entry] [data-file]'], ['projects', size === 'phone' ? '/projects' : first.project, '[data-row]'], ['finished thread', first.path, '[data-finished]'],
-        ['thread with a question', second.path, '[data-need]'], ['Needs you', '/needs', '[data-need]'], ['file', file, '[data-markdown]'], ['not found', '/none', '[data-not-found]'],
+        ['thread with a question', second.path, '[data-need]'], ['Needs you', '/needs', '[data-need]'], ['Home', '/', '[data-finished]'], ['no schedules', `${first.project}/schedules`, '[data-new]'], ['new schedule', `${first.project}/schedules/new`, '[data-schedule-form]'], ['file', file, '[data-markdown]'], ['not found', '/none', '[data-not-found]'],
         ['open step', first.path, '[data-finished]', () => page.locator('[data-kind=tool] > button').filter({ hasText: 'write_file' }).click()],
         ['written answer', '/needs', '[data-need]', () => page.getByLabel('Answer in your own words').fill('Teachers')],
         ['account menu', '/needs', '[data-need]', account],

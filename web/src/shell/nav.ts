@@ -1,7 +1,8 @@
-import { BlocksIcon, Building2Icon, FolderKanbanIcon, MessageCircleQuestionIcon, SettingsIcon } from '@lucide/vue'
+import { BlocksIcon, Building2Icon, FolderKanbanIcon, HouseIcon, MessageCircleQuestionIcon, SettingsIcon } from '@lucide/vue'
 
 /** The bar at the bottom of a phone. */
 export const nav = [
+  { to: '/', label: 'Home', icon: HouseIcon },
   { to: '/needs', label: 'Needs you', icon: MessageCircleQuestionIcon },
   { to: '/projects', label: 'Projects', icon: FolderKanbanIcon },
 ]

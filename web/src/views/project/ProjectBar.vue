@@ -4,9 +4,9 @@ import { Button } from '@repo/shadcn-vue/components/ui/button'
 import PageBar from '../../shell/PageBar.vue'
 import { phone } from '../../size'
 
-/** The project's name and its two sides: Chat and Files. */
-defineProps<{ name: string, project?: string, tab?: 'chat' | 'files' }>()
-const tabs = [['chat', 'Chat', ''], ['files', 'Files', '/files']] as const
+/** The project's name and its sides: Chat, Files and Schedules. */
+defineProps<{ name: string, project?: string, tab?: 'chat' | 'files' | 'schedules' }>()
+const tabs = [['chat', 'Chat', ''], ['files', 'Files', '/files'], ['schedules', 'Schedules', '/schedules']] as const
 </script>
 
 <template>

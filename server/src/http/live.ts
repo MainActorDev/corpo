@@ -16,6 +16,9 @@ interface Stream { sessionId: string; out: ServerResponse; last: number }
 const MAX_GAP = 1000
 export const STREAMS_PER_SESSION = 10
 
+/** Home shows the questions, and the threads, files and schedules of every project. */
+const withHome = (urls: string[]): string[] => urls.some(u => /^\/api\/(questions|projects(\/[^/]+(\/(files|schedules))?)?)$/.test(u)) ? [...urls, '/api/home'] : urls
+
 export class LiveStreams {
   readonly #store: Store
   readonly #isAlive: (sessionId: string) => boolean
@@ -99,7 +102,7 @@ export class LiveStreams {
       : e.taskId ? this.#store.get<{ id: string }>('select thread_id id from task where id=?', e.taskId)?.id ?? null : null
     const change: LiveChange = {
       id: String(e.id), at: e.at, type: e.type, projectId: e.projectId, threadId, taskId: e.taskId, runId: e.runId,
-      changed: this.#changed(e, threadId),
+      changed: withHome(this.#changed(e, threadId)),
     }
     return `id: ${e.id}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`
   }
@@ -119,7 +122,7 @@ export class LiveStreams {
     // The schedules show the state, the time and the cost of their tasks.
     const schedules = e.taskId && this.#store.get('select 1 from schedule_run where task_id=?', e.taskId) ? project.map(p => `${p}/schedules`) : []
     const allSchedules = () => ids('select distinct project_id id from schedule where removed_at is null').map(id => `/api/projects/${id}/schedules`)
-    if (kind === 'schedule') return project.map(p => `${p}/schedules`)
+    if (kind === 'schedule') return ['/api/questions', ...project.map(p => `${p}/schedules`)]
     if (kind === 'skill') {
       const mine = ['/api/skills', `/api/skills/${String(e.data.skill)}`]
       if (e.type === 'skill.opened') return [...mine, ...thread]

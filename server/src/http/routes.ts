@@ -95,6 +95,7 @@ export function workRoutes(app: FastifyInstance, { engine, live, headers }: Rout
   app.get('/api/projects/:id/requests', async req => requestsOf(engine.store, Id.parse(req.params).id))
   app.get('/api/threads/:id', async req => show.thread(Id.parse(req.params).id))
   app.get('/api/questions', async () => show.questions())
+  app.get('/api/home', async () => show.home())
 
   // A download, never a page: a file that an agent wrote must not run in the owner's browser.
   app.get('/api/files/:versionId', async (req, reply) => {

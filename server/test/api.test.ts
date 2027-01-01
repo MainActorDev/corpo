@@ -264,7 +264,7 @@ describe('reading', () => {
       second.write(() => second.event('question.asked', {}))
       return list
     }
-    expect((await b.get('/api/questions')).json()).toEqual({ questions: [], asOf: String(before) })
+    expect((await b.get('/api/questions')).json()).toEqual({ questions: [], paused: [], asOf: String(before) })
     s.engine.openQuestions = openQuestions
     expect(s.engine.store.lastEventId()).toBe(before + 1)
     second.db.close()
@@ -276,7 +276,7 @@ describe('reading', () => {
     const t = seedChain(s.engine)
     const projectId = s.engine.store.get<{ id: string }>('select id from project')!.id
     const agentId = s.engine.store.get<{ id: string }>('select id from agent')!.id
-    for (const url of ['/api/me', '/api/sessions', '/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/threads/${t.brief.threadId}`, '/api/questions', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins', '/api/agents', `/api/agents/${agentId}`, `/api/agents/${agentId}/versions/1`]) {
+    for (const url of ['/api/me', '/api/sessions', '/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/threads/${t.brief.threadId}`, '/api/questions', '/api/home', '/api/keys', '/api/models', '/api/limits', '/api/spend', '/api/plugins', '/api/agents', `/api/agents/${agentId}`, `/api/agents/${agentId}/versions/1`]) {
       expect([url, (await b.get(url)).json().asOf]).toEqual([url, String(s.engine.store.lastEventId())])
     }
     const me = (await b.get('/api/me')).json() as Me

@@ -1,6 +1,6 @@
 # Step 2: morning brief
 
-- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is merged, and stage 2 is in work, without pages: the page of the schedule comes in stage 3. The first real brief came on 2027-01-01 with GLM-5.4: 4 stories, 344 words, $0.21, 4 and a half minutes, no invented claim found. Three things were fixed after it: a feed that came packed was refused, test versions of Codex filled a third of the list, and opinions came before news. All 12 feeds were read with the code of Corpo on 2027-01-01. Found there: the feed of Codex holds only its newest 10 releases, and these are all test versions, so a real release can be missing. For stage 3: a long list of sources stands in a field of one line, which is hard to read.
+- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is merged, and so is stage 2, without pages. Stage 3 changed after the two sketches: **section 10 is r2, approved by the owner on 2027-01-01** ("yes"), and it counts where it differs from the sections before it. A second real brief, after the fixes: 3 stories, all news, every source read, $0.21, 4 and a half minutes. The first real brief came on 2027-01-01 with GLM-5.4: 4 stories, 344 words, $0.21, 4 and a half minutes, no invented claim found. Three things were fixed after it: a feed that came packed was refused, test versions of Codex filled a third of the list, and opinions came before news. All 12 feeds were read with the code of Corpo on 2027-01-01. Found there: the feed of Codex holds only its newest 10 releases, and these are all test versions, so a real release can be missing. For stage 3: a long list of sources stands in a field of one line, which is hard to read.
 - Source: `plans/roadmap.md` step 2; brainstorm B3, B4, B7, B17 and its section 3 "The morning brief, played through"
 - Code read at `8558b65`; numbers from the owner's database, read only, on 2027-01-01
 - Topics, language, time and length: accepted by the owner on 2027-01-01 ("yes")
@@ -87,7 +87,7 @@ All answered with a readable feed on 2027-01-01.
 
 ### Speed
 
-Measured, not changed: time from the planned minute to the start, time for each part, and waiting time in the queue while other work runs. One test with 20 tasks in 4 projects against stand-in services shows when a brief would be late. Fair turns between projects are built in this step only if that test shows more than 10 minutes. Measured on 2027-01-01 with stand-ins: the brief waits 2.6 lengths of a task when it comes due in the middle of the 20 tasks, and 4.4 when it comes due near their start. A real task took 3.7 minutes on average (17 tasks), so that is about 10 and 16 minutes. 20 tasks at 06:00 have never happened in the owner's Corpo, so fair turns wait until they are needed, if the owner agrees.
+Measured, not changed: time from the planned minute to the start, time for each part, and waiting time in the queue while other work runs. One test with 20 tasks in 4 projects against stand-in services shows when a brief would be late. Fair turns between projects are built in this step only if that test shows more than 10 minutes. Measured on 2027-01-01 with stand-ins: the brief waits 2.6 lengths of a task when it comes due in the middle of the 20 tasks, and 4.4 when it comes due near their start. A real task took 3.7 minutes on average (17 tasks), so that is about 10 and 16 minutes. 20 tasks at 06:00 have never happened in the owner's Corpo, so fair turns wait until they are needed. The owner agreed on 2027-01-01.
 
 ## 5. Screens
 
@@ -139,4 +139,71 @@ Stage 1 comes first because it shows after one day whether the briefs are any go
 
 ## 9. Left out
 
-Messages to the phone (step 4), MCP servers and plugins with code (when one needs them), a public shop (step 7), more than one brief, sound, pictures, and Activity.
+Messages to the phone (step 4), a public shop (step 7), more than one brief, sound, pictures, and Activity.
+
+## 10. Change r2: plugins have pages and tools of their own (approved)
+
+The owner on 2027-01-01: design A is fine, but Home would become a mess. "Home is for corpo. But the plugin can create a submenu under the plugin menu". "The UI comes with the plugin and with the Corpo rules/guides. The plugin can be added by anyone", like WordPress.
+
+### What changes
+
+| Before | Now |
+|---|---|
+| The brief stands on top of Home | Home holds only Corpo's own: Needs you, live runs, finished work. A brief is there one ordinary line of finished work |
+| Corpo draws the brief | The plugin "Morning brief" brings its page. It looks as in design A: the whole brief, its marks, a bar to older ones |
+| Plugins is one list | Plugins has a submenu: "All plugins", then each installed plugin that has a page |
+| Only plugins from our folder | Anyone can make one. The owner installs it from a folder or a .zip file |
+
+Schedules stay a part of Corpo, as a tab of the project (design A). There are no widgets on Home.
+
+### The page of a plugin
+
+- A plugin may bring a folder `page/` with HTML, CSS and JavaScript. Corpo shows it in its own shell, so menu, title and sign-in are always Corpo's.
+- **It runs locked in.** WordPress gives a plugin full access to everything; Corpo does not. The page runs in a sandboxed frame from the separate address that pages of the Designer use today. It has no access to the session, the keys, the rest of Corpo or the internet.
+- **It asks Corpo for data** by messages. Corpo answers only what the plugin declared and the owner saw at the install, such as "read the briefs" and "mark a brief". Everything else is refused on the server too.
+- **Links** open through Corpo, only http and https, after a click.
+- **A broken page** shows an error in its own place. The rest of Corpo goes on.
+- **No code of a plugin runs inside the server of Corpo.** The feed reader stays a tool of Corpo.
+
+### The tools of a plugin
+
+- The format covers skills, a page and tools from the start, so that it does not change when tools come.
+- Tools are an MCP server that the plugin brings. It runs as a program of its own, locked in: no files of Corpo or the owner, no keys, and only the internet addresses that the owner allowed at the install.
+- An agent gets them only when the owner gives it the plugin, as today.
+- **Tried before it is built:** how well a strange program can be locked in on a Mac and on Linux. When it is not safe enough, plugins from strangers get no tools, and the owner is told.
+- **The guide:** a stylesheet with Corpo's colours, type and controls in light and dark, one example plugin, and a short document with the rules. Corpo can enforce the lock and the permissions, but not good taste.
+
+### What a plugin needs from outside
+
+Approved by the owner on 2027-01-01. A plugin never installs anything on the computer by itself.
+
+| It needs | What happens |
+|---|---|
+| Code libraries | The author packs them into the plugin, at fixed versions. The install downloads nothing and runs no scripts |
+| Another plugin | Corpo checks for it and shows what is missing, with a link |
+| An outside service or account | The plugin names the address and the key. The owner allows the address and enters the key in Corpo |
+| A program, such as a video converter or Python | The plugin names it with a version. It runs in a container, apart from the computer and from other plugins |
+
+- A container app is required only for plugins of the last row. Without one, Corpo says so and everything else works.
+- Tools written for Node.js use the Node.js that Corpo runs on, locked in.
+- An update that asks for new access shows it, and waits for the owner's yes.
+- Known price: plugins are bigger, and a fix in a library comes only with an update from the author.
+- The trial of the lock in stage 6 covers both ways, with and without a container. These rules change if it shows that they do not hold.
+
+### Check before building
+
+1. Whether the open standard MCP Apps fits for the messages between page and Corpo, instead of an own format.
+2. That a hostile page cannot send data out: requests, its own navigation, forms, popups, WebRTC. Tried in Chrome, Safari and Firefox.
+3. That keyboard, screen reader and phone work through the frame.
+
+### Stages from here
+
+| # | Stage | Done when |
+|---|---|---|
+| 3a | Corpo's own pages: Home, and the tab Schedules | The owner switches a schedule on by clicks, and the brief comes at 06:00. Until 3b he reads it in its thread |
+| 3b | Plugin standard: folder, permissions, locked page, submenu, guide. "Morning brief" uses it without any special path | A new Corpo gets the brief only by clicks. A hostile test page gets nothing out |
+| 4 | Proof: seven days. Stages 5 and 6 are built at the same time | As before |
+| 5 | Installer: from a folder or .zip, update, remove, with a clear warning that nobody has checked it | A plugin made only from the guide works. A bad package changes nothing |
+| 6 | Tools of plugins: first the trial of the lock, then the building | A hostile test program reaches no file, key or address that was not allowed |
+
+Plugins from others are opened only after the proof, so that the format has been in real use before others build on it. The building does not wait for it. A public shop stays in step 7.

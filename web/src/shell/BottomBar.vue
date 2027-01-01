@@ -9,7 +9,7 @@ const route = useRoute()
 </script>
 
 <template>
-  <nav class="grid shrink-0 grid-cols-3 border-t bg-background pb-[env(safe-area-inset-bottom)]" aria-label="Main">
+  <nav class="grid shrink-0 grid-cols-4 border-t bg-background pb-[env(safe-area-inset-bottom)]" aria-label="Main">
     <RouterLink
       v-for="t in nav" :key="t.to" :to="t.to" :aria-current="route.path === t.to ? 'page' : undefined"
       :class="['flex h-14 flex-col items-center justify-center gap-1 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset', route.path === t.to ? 'font-medium text-foreground' : 'text-muted-foreground']"

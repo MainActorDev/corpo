@@ -8,7 +8,9 @@ for (const [name, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await page.setViewportSize(viewport)
     await signIn(page, site)
 
-    // Nothing is open yet, so the start page is the project.
+    // The start page is Home, and the menu leads to the project.
+    await expect(page).toHaveURL(/\/$/)
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Projects' }).click()
     if (phone) {
       await expect(page).toHaveURL(/\/projects$/)
       await page.getByRole('navigation', { name: 'Projects and threads' }).getByRole('link', { name: 'Landing page', exact: true }).click()
