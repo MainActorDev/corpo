@@ -9,6 +9,7 @@ import { askAboutDecisions } from './questions.ts'
 import { endRun, queueRun } from './queue.ts'
 import { decisionsOf, finishRequest, isAtLimit, makeRequest, moveToNewRequest, recordDecision, requestOf, type HandoffRow } from './requests.ts'
 import { PICK_OF_VERSION, resultFiles, type Pick } from './results.ts'
+import { rulesBehind } from './skills.ts'
 import { getTask, setTaskState, type TaskState } from './state.ts'
 import { openThreads, type NewTask } from './threads.ts'
 import { commonTools, tool, ToolRefusal, type ToolContext } from './tools.ts'
@@ -126,6 +127,7 @@ export function routingText(store: Store, taskId: string): string {
       list('The open request, in the words of the owner:', [...words.map(w => JSON.stringify(cut(w.text))), ...answers.map(a => `Asked ${JSON.stringify(cut(a.text))}, he answered ${JSON.stringify(cut(a.answer))}`)]),
       list('Your decisions in this request so far:', decisions.map(d => decisionLine(store, d))),
       ended.length ? list('What has just ended. Read the files that matter before you decide:', ended.flatMap(d => tasksOf(store, d.id)).map(t => lineOf(store, t))) : '',
+      rulesBehind(store, ended.flatMap(d => tasksOf(store, d.id))),
       running.length ? list('Still open in this request. You get another turn when it has ended:', running.map(t => lineOf(store, t))) : '',
     ] : []),
     isNew ? `The new messages from the owner come next. ${decisions.length ? 'Say with "request" whether they belong to the open request or start a new one. ' : ''}Decide about all of them together, with one tool call.`

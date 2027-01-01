@@ -184,6 +184,35 @@ export const skillsOfTask = (store: Store, taskId: string): KeptSkill[] => store
 
 export const OPEN_SKILL = 'open_skill'
 
+/** What the coordinator reads of all skills of a step together, in characters. */
+export const MAX_RULES = 20_000
+
+/**
+ * What the coordinator has to know of the skills that these tasks worked by, so that it does not take a rule of the owner
+ * for a mistake of the agent. Only skills that were opened or always there, as the task had them. Empty without any.
+ */
+export function rulesBehind(store: Store, tasks: readonly { id: string; title: string }[]): string {
+  const used = tasks.flatMap(t => skillsOfTask(store, t.id).filter(s => s.use === 'always' || s.opened_at !== null).map(s => ({ ...s, title: t.title })))
+  if (!used.length) return ''
+  let room = MAX_RULES
+  const texts = [...new Map(used.map(s => [s.versionId, s])).values()].map(s => {
+    const body = bodyOf(textOf(fileOfVersion(store, s.versionId, MAIN), MAIN) ?? '').trim()
+    const shown = body.slice(0, room)
+    room -= shown.length
+    return `[skill ${s.name}, version ${s.version} begins]\n${shown}${shown.length < body.length ? '\n[cut, the skill has more rules than you see here]' : ''}\n[skill ${s.name}, version ${s.version} ends]`
+  })
+  const lines = used.map(s => {
+    const values = JSON.parse(s.final) as Own
+    const settings = settingsOfVersion(store, s.versionId).settings.map(x => `${x.label}: ${JSON.stringify(values[x.id] ?? x.value)}`)
+    return `- ${JSON.stringify(s.title)} used ${s.name}, version ${s.version}${settings.length ? `, with these settings: ${settings.join('; ')}` : ''}`
+  })
+  return [
+    `Skills behind this work. A skill is a guide of the owner for the agent, so its rules are his wishes too. They are for the agent, not for you:\n${lines.join('\n')}`,
+    ...texts,
+    `What a skill or its settings ask for, such as a fixed line, a form or a length, is no mistake, also when the owner did not mention it in the chat. That he allows only certain facts is no reason against it. Do not send work back for it, and do not ask an agent to take it out. Only when his words in the chat clearly ask for something else than the skill, his words count.`,
+  ].join('\n\n')
+}
+
 /** What the agent reads of one skill. The text itself is never changed, so the values of the settings follow it as a list. */
 function skillText(store: Store, s: KeptSkill, known: ReadonlySet<string>): string {
   const files = filesOfVersion(store, s.versionId)
