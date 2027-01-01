@@ -1,6 +1,6 @@
 # Step 2: morning brief
 
-- Status: **r1, waits for the owner's approval.** No code before that.
+- Status: **r1, approved by the owner on 2027-01-01** ("yes"), with the 12 sources and the package `@xmldom/xmldom`. Stage 1 is in work.
 - Source: `plans/roadmap.md` step 2; brainstorm B3, B4, B7, B17 and its section 3 "The morning brief, played through"
 - Code read at `8558b65`; numbers from the owner's database, read only, on 2027-01-01
 - Topics, language, time and length: accepted by the owner on 2027-01-01 ("yes")
