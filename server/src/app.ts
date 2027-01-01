@@ -10,6 +10,7 @@ import { LiveStreams, type LiveOptions } from './http/live.ts'
 import { answerOf, Problem, toProblem } from './http/problem.ts'
 import { accountRoutes, workRoutes } from './http/routes.ts'
 import { agentRoutes } from './http/agents.ts'
+import { briefRoutes } from './http/briefs.ts'
 import { designRoutes } from './http/design.ts'
 import { modelRoutes } from './http/models.ts'
 import { settingsRoutes } from './http/settings.ts'
@@ -101,6 +102,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   modelRoutes(app, engine, models)
   agentRoutes(app, engine, models)
   skillRoutes(app, engine)
+  briefRoutes(app, engine)
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })

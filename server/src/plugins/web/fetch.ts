@@ -1,4 +1,4 @@
-// Opens one page of the public web, and nothing else: https on port 443, no private address, the same check at every redirect,
+// Opens one page or one feed of the public web, and nothing else: https on port 443, no private address, the same check at every redirect,
 // and the connection goes to exactly the address that was checked.
 import { request } from 'node:https'
 import type { IncomingMessage } from 'node:http'
@@ -40,7 +40,7 @@ async function check(input: string, resolver: Resolver): Promise<{ url: URL; hos
   }
 }
 
-function open({ url, host, address }: { url: URL; host: string; address: string }, signal: AbortSignal, connect: FetchOptions['connect']): Promise<IncomingMessage> {
+function open({ url, host, address }: { url: URL; host: string; address: string }, signal: AbortSignal, connect: FetchOptions['connect'], accept: string): Promise<IncomingMessage> {
   const to = connect?.(address)
   return new Promise((resolve, reject) => {
     const req = request({
@@ -48,18 +48,20 @@ function open({ url, host, address }: { url: URL; host: string; address: string 
       // The certificate must belong to the name, although the connection goes to a number.
       ...(isIP(host) ? {} : { servername: host }),
       path: `${url.pathname}${url.search}`, method: 'GET', agent: false, signal,
-      headers: { host: url.host, 'user-agent': 'Corpo/1.0 (reads single pages for its owner)', accept: 'text/html, application/json, text/*;q=0.9', 'accept-encoding': 'identity' },
+      headers: { host: url.host, 'user-agent': 'Corpo/1.0 (reads single pages for its owner)', accept, 'accept-encoding': 'identity' },
     }, resolve)
     req.on('error', reject)
     req.end()
   })
 }
 
-function kindOf(res: IncomingMessage): { kind: Page['kind']; charset: string } {
+function typeOf(res: IncomingMessage): { type: string; charset: string | undefined } {
   const [type = '', ...rest] = (res.headers['content-type'] ?? '').toLowerCase().split(';').map(p => p.trim())
-  const charset = rest.find(p => p.startsWith('charset='))?.slice(8).replace(/["']/g, '') || 'utf-8'
-  if (type === 'text/html' || type === 'application/xhtml+xml') return { kind: 'html', charset }
-  if (/^text\/[\w.+-]+$/.test(type) || /^application\/([\w.-]+\+)?json$/.test(type)) return { kind: 'text', charset }
+  return { type, charset: rest.find(p => p.startsWith('charset='))?.slice(8).replace(/["']/g, '') || undefined }
+}
+function kindOf(type: string): Page['kind'] {
+  if (type === 'text/html' || type === 'application/xhtml+xml') return 'html'
+  if (/^text\/[\w.+-]+$/.test(type) || /^application\/([\w.-]+\+)?json$/.test(type)) return 'text'
   throw new PageError('this is not a text page, so it cannot be read')
 }
 
@@ -74,7 +76,7 @@ async function bodyOf(res: IncomingMessage): Promise<{ bytes: Buffer; cut: boole
   return { bytes: Buffer.concat(chunks), cut: false }
 }
 
-const decode = (bytes: Buffer, charset: string): string => {
+const decode = (bytes: Buffer, charset = 'utf-8'): string => {
   try { return new TextDecoder(charset).decode(bytes) } catch { return new TextDecoder().decode(bytes) }
 }
 
@@ -88,14 +90,15 @@ function within<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   })
 }
 
-export async function fetchPage(input: string, { signal: outer, resolver = systemResolver, timeoutMs = PAGE_MS, connect }: FetchOptions = {}): Promise<Page> {
+/** The way to everything outside. `take` reads the answer that is no redirect, within the same time limit. */
+async function get<T>(input: string, { signal: outer, resolver = systemResolver, timeoutMs = PAGE_MS, connect }: FetchOptions, accept: string, take: (res: IncomingMessage, url: string) => Promise<T>): Promise<T> {
   const timer = AbortSignal.timeout(timeoutMs)
   const signal = outer ? AbortSignal.any([timer, outer]) : timer
   let next = input
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const place = await within(check(next, resolver), signal)
-      const res = await open(place, signal, connect)
+      const res = await open(place, signal, connect, accept)
       try {
         const status = res.statusCode ?? 0
         const { location } = res.headers
@@ -104,9 +107,7 @@ export async function fetchPage(input: string, { signal: outer, resolver = syste
           continue
         }
         if (status !== 200) throw new PageError(`the site answered with the code ${status}`)
-        const { kind, charset } = kindOf(res)
-        const { bytes, cut } = await bodyOf(res)
-        return { url: place.url.href, kind, body: decode(bytes, charset), cut }
+        return await take(res, place.url.href)
       } finally { res.destroy() }
     }
   } catch (e) {
@@ -119,3 +120,24 @@ export async function fetchPage(input: string, { signal: outer, resolver = syste
   }
   throw new PageError(`the site sent the reader on more than ${MAX_REDIRECTS} times`)
 }
+
+export const fetchPage = (input: string, options: FetchOptions = {}): Promise<Page> => get(input, options, 'text/html, application/json, text/*;q=0.9', async (res, url) => {
+  const { type, charset } = typeOf(res)
+  const kind = kindOf(type)
+  const { bytes, cut } = await bodyOf(res)
+  return { url, kind, body: decode(bytes, charset), cut }
+})
+
+export interface Feed { url: string; body: string }
+const FEED_TYPES = ['application/rss+xml', 'application/atom+xml', 'application/xml', 'text/xml']
+/** XML can name its own encoding. It counts when the site does not name one. */
+const declaredIn = (bytes: Buffer): string | undefined => /^\s*<\?xml[^>]*?encoding\s*=\s*["']([\w.-]+)["']/.exec(bytes.subarray(0, 200).toString('latin1'))?.[1]
+
+export const fetchFeed = (input: string, options: FetchOptions = {}): Promise<Feed> => get(input, options, FEED_TYPES.join(', '), async (res, url) => {
+  const { type, charset } = typeOf(res)
+  if (!FEED_TYPES.includes(type)) throw new PageError('this is not a feed')
+  const { bytes, cut } = await bodyOf(res)
+  // Half a feed is not valid XML.
+  if (cut) throw new PageError('the feed is longer than 2 MB, so it cannot be read')
+  return { url, body: decode(bytes, charset ?? declaredIn(bytes)) }
+})

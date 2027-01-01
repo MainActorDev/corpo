@@ -66,7 +66,7 @@ for (const [size, viewport] of [['laptop', LAPTOP], ['phone', PHONE]] as const) 
     await expect(page.locator('[data-joined=Copywriter]')).toContainText('It gets work when you ask for it in a project chat.')
     await expect(page.locator('main h2').first()).toBeFocused()
     await expect(page.locator('[data-dept=Marketing] [data-agent-row]')).toHaveCount(1)
-    expect(await detail(page, 'Copywriter')).toMatchObject({ department: 'Marketing', maxOutputTokens: 32_000, limits: NONE, version: 1, plugins: [{ allowed: false }] })
+    expect(await detail(page, 'Copywriter')).toMatchObject({ department: 'Marketing', maxOutputTokens: 32_000, limits: NONE, version: 1, plugins: [{ allowed: false }, { allowed: false }] })
     // Nothing of the form is left for the next one.
     await page.goto('/company/hire')
     await expect(field(page, 'Name')).toHaveValue('Copywriter 2')
@@ -286,7 +286,7 @@ test('a copy takes everything along, and gets the next free name', async ({ page
   await expect(field(page, 'Department')).toHaveValue('Sales')
   await button(page, 'Hire').click()
   await expect(page.locator('[data-joined="Copywriter 3"]')).toBeVisible()
-  expect(await detail(page, 'Copywriter 3')).toMatchObject({ about: 'Writes texts.', prompt: 'You write.\nShort.', department: 'Sales', maxOutputTokens: 9000, limits: { ms: 300_000, tokens: 200_000, micros: 1_500_000 }, model: { own: true }, plugins: [{ allowed: true }] })
+  expect(await detail(page, 'Copywriter 3')).toMatchObject({ about: 'Writes texts.', prompt: 'You write.\nShort.', department: 'Sales', maxOutputTokens: 9000, limits: { ms: 300_000, tokens: 200_000, micros: 1_500_000 }, model: { own: true }, plugins: [{ id: 'web-search', allowed: true }, { allowed: false }] })
 })
 
 test('an old version can be read and taken back, and so can what Corpo wrote', async ({ page, site }) => {
@@ -396,7 +396,7 @@ test('hiring and changing with the keyboard alone', async ({ page, site }) => {
   await tabTo('Hire')
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-joined="Night Writer"]')).toBeVisible()
-  expect(await detail(page, 'Night Writer')).toMatchObject({ department: 'Night', about: 'Writes at night.', prompt: 'Write one page.', plugins: [{ allowed: true }] })
+  expect(await detail(page, 'Night Writer')).toMatchObject({ department: 'Night', about: 'Writes at night.', prompt: 'Write one page.', plugins: [{ id: 'web-search', allowed: true }, { allowed: false }] })
   await tabTo('Open its profile')
   await page.keyboard.press('Enter')
   await page.locator('[data-profile]').waitFor()

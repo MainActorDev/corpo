@@ -20,7 +20,10 @@ const plan = JSON.parse(json) as CompanyPlan
 const c = await openCompany({
   dir, account: false, saveKeys: false, ...(plan.zai ? { zai: { baseUrl: plan.zai } } : {}),
   tavily: { url: plan.tavily, usageUrl: plan.tavily } as FakeTavily,
-  web: { open: async (url: string) => ({ url, kind: 'html', body: `<title>${url}</title><p>What the page says.</p>`, cut: false }) } as unknown as import('./fakes.ts').FakeWeb,
+  web: {
+    openFeed: async (url: string) => ({ url, body: `<rss><channel><title>Feed</title><item><title>News</title><link>https://news.example/1</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>` }),
+    open: async (url: string) => ({ url, kind: 'html', body: `<title>${url}</title><p>What the page says.</p>`, cut: false }),
+  } as unknown as import('./fakes.ts').FakeWeb,
 })
 
 let left = plan.kill?.nth ?? 1

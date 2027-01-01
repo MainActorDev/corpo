@@ -36,7 +36,7 @@ function done() {
   <span class="flex flex-col items-end gap-1">
     <Pick v-if="setting.kind === 'choice'" :label="label" :model-value="modelValue" :options="setting.choices.filter(Boolean).map(c => [c, c] as const)" @update:model-value="v => emit('update:modelValue', v)" />
     <Toggle v-else-if="setting.kind === 'yes or no'" :label="label" :model-value="modelValue === 'yes'" @update:model-value="v => emit('update:modelValue', v ? 'yes' : 'no')" />
-    <Input v-else v-model="typed" :aria-label="label" :aria-invalid="wrong || undefined" :inputmode="setting.kind === 'number' ? 'numeric' : undefined" :class="setting.kind === 'number' ? 'w-20 text-right font-mono' : ''" maxlength="200" autocomplete="off" @change="done" />
+    <Input v-else v-model="typed" :aria-label="label" :aria-invalid="wrong || undefined" :inputmode="setting.kind === 'number' ? 'numeric' : undefined" :class="setting.kind === 'number' ? 'w-20 text-right font-mono' : ''" maxlength="2000" autocomplete="off" @change="done" />
     <span v-if="wrong" role="alert" class="text-right text-bad text-xs">Type a whole number up to 1,000,000.</span>
   </span>
 </template>

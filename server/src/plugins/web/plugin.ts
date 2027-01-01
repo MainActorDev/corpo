@@ -6,6 +6,7 @@ import { dayOf, getLimits } from '../../engine/limits.ts'
 import { mustOwn, type Claim } from '../../engine/queue.ts'
 import { tool, ToolRefusal } from '../../engine/tools.ts'
 import { markUntrusted, wrapUntrusted } from '../../engine/untrusted.ts'
+import { hasReadFeeds } from '../feeds/briefs.ts'
 import type { Plugin, PluginManifest } from '../plugin.ts'
 import { addressesIn, allowAddresses, cleanAddress, MAX_LINKS, mayOpen } from './addresses.ts'
 import { fetchPage, PageError, type Page } from './fetch.ts'
@@ -15,6 +16,8 @@ import { chosenService } from './service.ts'
 
 export const MAX_SEARCHES = 20
 export const MAX_PAGES = 40
+/** For a task that reads feeds. It has its list already, and the web is only for the background. */
+export const WITH_FEEDS = { search: 5, read: 8 } as const
 const MAX_RESULTS = 8
 const MAX_RESULT_TEXT = 2000
 const TEXT_BYTES = 20 * 1024
@@ -53,8 +56,9 @@ function begin(store: Store, claim: Claim, callId: string, kind: 'search' | 'rea
   return store.write(() => {
     mustOwn(store, claim)
     const { n } = store.get<{ n: number }>('select count(*) n from web_call where task_id=? and kind=?', claim.taskId, kind)!
-    if (kind === 'search' && n >= MAX_SEARCHES) throw new ToolRefusal(`this task has used its ${MAX_SEARCHES} searches; work with what you have`)
-    if (kind === 'read' && n >= MAX_PAGES) throw new ToolRefusal(`this task has read its ${MAX_PAGES} pages; work with what you have`)
+    const most = hasReadFeeds(store, claim.taskId) ? WITH_FEEDS : { search: MAX_SEARCHES, read: MAX_PAGES }
+    if (kind === 'search' && n >= most.search) throw new ToolRefusal(`this task has used its ${most.search} searches; work with what you have`)
+    if (kind === 'read' && n >= most.read) throw new ToolRefusal(`this task has read its ${most.read} pages; work with what you have`)
     const day = dayOf(store.now(), getLimits(store).timeZone)
     const { id } = store.get<{ id: number }>(`insert into web_call(task_id,run_id,call_id,kind,day,credits,url,state,created_at) values(?,?,?,?,?,?,?,'open',?) returning id`,
       claim.taskId, claim.runId, callId, kind, day, credits, url, store.now())!

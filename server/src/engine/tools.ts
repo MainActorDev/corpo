@@ -149,6 +149,18 @@ export function saveVersion(store: Store, f: { projectId: string; path: string; 
   return { id, version }
 }
 
+/** Only inside write(). What the owner has just said may change the work, so it is read before the work ends. */
+export function mustHaveRead(store: Store, taskId: string): void {
+  if (store.get('select 1 from post where task_id=? and delivered_seq is null', taskId)) {
+    throw new ToolRefusal('the owner sent you a message that you have not read yet; it comes next')
+  }
+}
+/** The end of a task that handed in its work, for `change`. */
+export function endTask(store: Store, claim: Claim): void {
+  endRun(store, claim.runId, 'done')
+  finishTask(store, claim.taskId, 'runner')
+}
+
 /** The tools of an agent that does work. */
 export function makeTools(ctx: ToolContext): LoopTool[] {
   const { store, files, claim } = ctx
@@ -173,13 +185,8 @@ export function makeTools(ctx: ToolContext): LoopTool[] {
 
     tool('hand_in', 'Finish your task and pass your files on. Save at least one file with write_file first.', z.object({}), () => change(() => {
       if (resultFiles(store, claim.taskId).length === 0) throw new ToolRefusal('there is no file to hand in; save your work with write_file first')
-      if (store.get('select 1 from post where task_id=? and delivered_seq is null', claim.taskId)) {
-        throw new ToolRefusal('the owner sent you a message that you have not read yet; it comes next')
-      }
+      mustHaveRead(store, claim.taskId)
       return 'Handed in.'
-    }, () => {
-      endRun(store, claim.runId, 'done')
-      finishTask(store, claim.taskId, 'runner')
-    })),
+    }, () => endTask(store, claim))),
   ]
 }

@@ -3,6 +3,7 @@ import { makeFirstAgents } from '../../src/agents/first.ts'
 import type { ModelFields, ProviderFields } from '../../src/api-types.ts'
 import { openModels, type Models } from '../../src/models/store.ts'
 import { openKeys, type Keys } from '../../src/keys.ts'
+import { feedsPlugin } from '../../src/plugins/feeds/plugin.ts'
 import { webPlugin } from '../../src/plugins/web/plugin.ts'
 import { searxngSearch } from '../../src/plugins/web/searxng.ts'
 import { openSearchChoice } from '../../src/plugins/web/service.ts'
@@ -29,7 +30,7 @@ export async function openCompany({ zai, brain = { provider: ZAI, key: ZAI_KEY, 
       modelFor: (...asked) => models.forAgent(...asked),
       plugins: [webPlugin({
         searches: { searxng: searxngSearch({ address: () => openSearchChoice(opened.store, start).address() }), tavily: tavilySearch(() => keys.use('tavily'), tavily?.url ?? 'http://127.0.0.1:9/none') },
-        ...(web ? { fetchPage: (url, o) => web.open(url, o) } : {}) })],
+        ...(web ? { fetchPage: (url, o) => web.open(url, o) } : {}) }), feedsPlugin({ fetchFeed: (url, o) => web ? web.openFeed(url, o) : Promise.reject(new Error('A test without a web tried to read a feed')) })],
       ...engine,
     },
     modelsOf: (store, vault) => models = openModels(store, vault, { timeoutMs: callMs, testMs: 10_000 }),

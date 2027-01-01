@@ -159,7 +159,7 @@ describe('corpo.json', () => {
     expect(readForm(text)).toEqual({ wrong: expect.stringContaining(`from line ${line} on`) })
   })
   it.each([
-    [[one(), one()], 'Setting 2'], [[one({ id: 'A' })], 'small letters'], [[one({ label: 'x'.repeat(61) })], 'label'], [[one({ label: 'a\nb' })], 'label'], [[one({ kind: 'date' })], 'kind'], [[one({ value: 5 })], 'one line'], [[one({ value: 'x'.repeat(201) })], 'one line'],
+    [[one(), one()], 'Setting 2'], [[one({ id: 'A' })], 'small letters'], [[one({ label: 'x'.repeat(61) })], 'label'], [[one({ label: 'a\nb' })], 'label'], [[one({ kind: 'date' })], 'kind'], [[one({ value: 5 })], 'one line'], [[one({ value: 'x'.repeat(2001) })], 'one line'],
     [[one({ value: 'a\nb' })], 'one line'], [[one({ kind: 'number', value: '1000001' })], 'whole number'], [[one({ kind: 'number', value: '-1' })], 'whole number'], [[one({ kind: 'number', value: '1.5' })], 'whole number'], [[one({ kind: 'yes or no', value: 'Yes' })], '"yes" or "no"'],
     [[{ ...FORMAL, value: 'Other' }], 'one of its choices'], [[{ ...FORMAL, choices: ['Neutral'] }], '2 to 10'], [[{ ...FORMAL, choices: ['Neutral', 'Neutral'] }], '2 to 10'], [[null], 'id'], [['x'], 'id'],
     [Array.from({ length: 11 }, (_, i) => one({ id: `s${i}` })), 'Setting 11'],
@@ -694,7 +694,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([11, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([12, [], 'ok'])
       db.close()
       return dump(path)
     }

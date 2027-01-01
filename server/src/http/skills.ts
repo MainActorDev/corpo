@@ -4,6 +4,7 @@ import * as z from 'zod'
 import type { CheckSkillAnswer, RemovedAnswer, SavedAnswer, SkillSavedAnswer } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
 import { once } from '../engine/owner.ts'
+import { MAX } from '../engine/skill-files.ts'
 import { addSkill, changeSkill, checkImport, importSkill, removeSkill, restoreSkill, setUse } from '../engine/skills.ts'
 import { skillPages } from '../views/skills.ts'
 import { id, requestId } from './input.ts'
@@ -20,7 +21,7 @@ const Draft = z.strictObject({
   name: text, description: text, body: text, files: z.array(File),
   settings: z.array(z.strictObject({ id: text, label: text, kind: z.enum(['text', 'number', 'choice', 'yes or no']), value: text, choices: z.array(text) })), broken: text.nullable(),
 })
-export const useFields = { use: z.enum(['fits', 'always']), values: z.record(z.string().max(100), z.string().max(1000)) }
+export const useFields = { use: z.enum(['fits', 'always']), values: z.record(z.string().max(100), z.string().max(MAX.value)) }
 const New = z.object({ requestId, draft: Draft })
 const Change = z.object({ requestId, basedOn: nr, draft: Draft })
 const Check = z.object({ files: z.array(z.strictObject({ path: text, size: z.int().min(0), text: text.nullable() })).min(1, 'must not be empty') })

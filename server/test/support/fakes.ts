@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProviderMessage, ProviderTool } from '@mainactordev/steward'
 import { CUT, NOT_RUN } from '../../src/engine/history.ts'
-import { fetchPage, type FetchOptions } from '../../src/plugins/web/fetch.ts'
+import { fetchFeed, fetchPage, type FetchOptions } from '../../src/plugins/web/fetch.ts'
 
 const servers = new Set<Server>()
 export async function closeFakes(): Promise<void> {
@@ -263,7 +263,7 @@ export async function fakeWeb(sites: Record<string, RequestListener>, names: Rec
       return { host: '127.0.0.1', port, ca }
     },
   }
-  return { requests, connected, options, open: (url: string, more: FetchOptions = {}) => fetchPage(url, { ...options, ...more }) }
+  return { requests, connected, options, open: (url: string, more: FetchOptions = {}) => fetchPage(url, { ...options, ...more }), openFeed: (url: string, more: FetchOptions = {}) => fetchFeed(url, { ...options, ...more }) }
 }
 export type FakeWeb = Awaited<ReturnType<typeof fakeWeb>>
 

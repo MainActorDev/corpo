@@ -63,6 +63,16 @@ Whoever saved a z.ai key before there were providers goes on with it: it is now 
 
 At first a task may cost at most $1, and all work of a day at most $5. At a limit the work stops and asks you. Change the limits under Settings, Limits; see what was spent, and what is held for calls whose cost is not known, under Settings, AI models. A call that never reached the service costs nothing; one that was cut or timed out counts at its highest possible cost. Without an AI provider every task ends with a question that says so.
 
+## News feeds and the morning brief
+
+The plugin News feeds reads RSS and Atom feeds, and no agent has it at first. To get a brief:
+
+1. Under Company, Skills, import the folder `plugins/morning-brief/skills/morning-brief` of this repository.
+2. On the page of an agent, switch on News feeds and Web search, and the skill morning-brief. Its settings hold the topics, the sources, the language and the length.
+3. Ask for a brief in the project chat. It is saved in the folder `briefs` of the project.
+
+Corpo reads only feeds that you named or that stand in the settings of a skill, and refuses a brief with a link that the task never saw. It remembers for each project what earlier briefs were offered, so a second brief on the same day has only what is newer. Nothing starts a brief by itself yet.
+
 ## Web search
 
 The Researcher finds pages through a search service. You choose it under Plugins, Web search, and a change counts from the next search.

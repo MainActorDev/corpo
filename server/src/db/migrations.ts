@@ -430,4 +430,25 @@ export const MIGRATIONS: readonly string[] = [
   create unique index model_switch_one_open on model_switch(task_id) where ended_at is null;
   create index model_switch_task on model_switch(task_id);
   `,
+  `
+  -- The feeds that a task asked for, with the result of the last time. name: what the feed calls itself. problem: why it
+  -- could not be read, in our own words.
+  create table feed_read(
+    task_id text not null references task(id), url text not null, name text, problem text, at integer not null, primary key(task_id, url),
+    check((name is null) <> (problem is null))
+  ) strict;
+  -- The entries that a task was shown. They are used up when its brief is handed in.
+  create table feed_offer(task_id text not null references task(id), url text not null, primary key(task_id, url)) strict;
+
+  -- day: in the time zone of the owner when it was handed in. mark: what he said about it, empty for nothing.
+  create table brief(
+    id text primary key, task_id text not null unique references task(id), file_version_id text not null references file_version(id),
+    day text not null, title text not null, intro text not null, created_at integer not null,
+    mark text check(mark in ('useful','not useful')), marked_at integer
+  ) strict;
+  create table brief_story(
+    brief_id text not null references brief(id), nr integer not null, title text not null, url text not null, source text not null,
+    text text not null, why text not null, topic text not null, mark text check(mark in ('more','less')), marked_at integer, primary key(brief_id, nr)
+  ) strict;
+  `,
 ]

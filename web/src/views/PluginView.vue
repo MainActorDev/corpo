@@ -21,7 +21,7 @@ const spend = useAnswer<SpendAnswer>('/api/spend')
 const p = computed(() => answer.data?.plugins.find(x => x.id === props.id))
 const used = computed(() => spend.data?.webSearch)
 const noKey = computed(() => p.value?.secret && !p.value.secret.saved)
-const facts = computed(() => p.value ? [['Version', p.value.version], ['Searches this month', String(used.value?.searches ?? 0)], ...p.value.service?.needsKey ? [['Credits', String(used.value?.credits ?? 0)]] : []] : [])
+const facts = computed(() => p.value ? [['Version', p.value.version], ...p.value.service ? [['Searches this month', String(used.value?.searches ?? 0)]] : [], ...p.value.service?.needsKey ? [['Credits', String(used.value?.credits ?? 0)]] : []] : [])
 const icons: Record<PluginInfo['access'][number]['kind'], object> = { web: GlobeIcon, files: FileTextIcon, key: KeyRoundIcon }
 const fact = 'flex min-h-9 items-center gap-3 px-4 text-[13px] max-md:min-h-11'
 useTitle(() => `${p.value?.name ?? 'Plugin'} - Corpo`)
