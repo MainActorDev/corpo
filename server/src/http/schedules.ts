@@ -8,14 +8,14 @@ import { once } from '../engine/owner.ts'
 import { addSchedule, changeSchedule, removeSchedule, runNow, switchSchedule } from '../engine/schedules.ts'
 import { schedulesOf } from '../views/schedules.ts'
 import { BOUNDS } from '../views/settings.ts'
-import { id, line, requestId, whole } from './input.ts'
+import { id, isTime, line, requestId, whole } from './input.ts'
 
 const Id = z.object({ id })
 const fields = {
   agentId: id,
   title: line(120),
   instructions: z.string().trim().min(1, 'must not be empty').max(4000, 'must have at most 4000 characters'),
-  time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'must be a time from 00:00 to 23:59'),
+  time: z.string().refine(isTime, 'must be a time from 00:00 to 23:59'),
   days: z.array(whole(1, 7)).min(1, 'must have at least one day').max(7).transform(days => [...new Set(days)].sort()),
   timeZone: z.string().max(100).refine(isTimeZone, 'is not a known time zone, such as Asia/Jakarta'),
   limits: z.strictObject({ ms: whole(BOUNDS.taskMs.min, BOUNDS.taskMs.max), micros: whole(BOUNDS.taskMicros.min, BOUNDS.taskMicros.max) }),

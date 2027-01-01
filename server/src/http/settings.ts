@@ -1,4 +1,4 @@
-// Projects, keys, models, limits, spend and plugins.
+// Projects, keys, models, limits, spend, and what the plugins in the code use.
 import type { FastifyInstance } from 'fastify'
 import * as z from 'zod'
 import type {
@@ -36,7 +36,7 @@ const ChangeLimits = z.object({
 
 export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys, search: SearchChoice, models: Models): void {
   const { store } = engine
-  const show = settingsPages(engine, keys, models, search)
+  const show = settingsPages(engine, keys, models)
 
   app.post('/api/projects', async (req): Promise<NewProjectAnswer> => {
     const { requestId, name, goal } = NewProject.parse(req.body)
@@ -76,7 +76,6 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
     })
   })
 
-  app.get('/api/plugins', async () => show.plugins())
   /** Only this plugin has a search service. */
   const mustSearch = (params: unknown): void => {
     const { id: plugin } = z.object({ id }).parse(params)

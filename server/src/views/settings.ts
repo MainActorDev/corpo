@@ -1,5 +1,5 @@
 // What the settings pages show, read from the database at one moment.
-import type { AgentInfo, LimitsAnswer, LimitValues, ModelsAnswer, PluginsAnswer, SpendAnswer, SpendSum, KeysAnswer } from '../api-types.ts'
+import type { AgentInfo, LimitsAnswer, LimitValues, ModelsAnswer, SpendAnswer, SpendSum, KeysAnswer } from '../api-types.ts'
 import { mayGetPlugins } from '../engine/coordinator.ts'
 import type { Engine } from '../engine/engine.ts'
 import type { Store } from '../db/store.ts'
@@ -47,7 +47,7 @@ export const noPrices = (store: Store): boolean =>
 
 type Sum = Omit<SpendSum, 'measured'> & { priced: number; unpriced: number }
 
-export function settingsPages(engine: Engine, keys: Keys, models: Models, search: SearchChoice) {
+export function settingsPages(engine: Engine, keys: Keys, models: Models) {
   const { store } = engine
   return {
     keys: (): KeysAnswer => store.read(() => ({ keys: keys.list() })),
@@ -87,13 +87,13 @@ export function settingsPages(engine: Engine, keys: Keys, models: Models, search
       }
     }),
 
-    plugins: (): PluginsAnswer => store.read(() => ({
-      plugins: engine.plugins.map(p => p.manifest(store)).map(m => ({
-        id: m.id, name: m.name, version: m.version, about: m.about, tools: m.tools, access: m.access,
-        secret: m.secret && { name: m.secret, saved: keys.has(m.secret) },
-        service: m.id === WEB_SEARCH ? search.info() : null,
-        agents: mayGetPlugins(store).map(a => ({ ...a, allowed: mayUse(store, m.id, a.id) })),
-      })),
-    })),
   }
 }
+
+/** The plugins in the code, with what they use and who may use them. */
+export const pluginsOfCorpo = ({ store, plugins }: Engine, keys: Keys, search: SearchChoice) => () => plugins.map(p => p.manifest(store)).map(m => ({
+  id: m.id, name: m.name, version: m.version, about: m.about, tools: m.tools, access: m.access,
+  secret: m.secret && { name: m.secret, saved: keys.has(m.secret) },
+  service: m.id === WEB_SEARCH ? search.info() : null,
+  agents: mayGetPlugins(store).map(a => ({ ...a, allowed: mayUse(store, m.id, a.id) })),
+}))

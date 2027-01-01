@@ -87,10 +87,10 @@ describe('the address of the pages', () => {
     expect([file.headers['content-type'], file.headers['content-disposition']]).toEqual(['text/plain; charset=utf-8', "attachment; filename*=UTF-8''direction-a.html"])
   })
 
-  it('is the only thing that the app may show in a frame', async () => {
+  it('has the only two paths that the app may show in a frame', async () => {
     const s = await site()
     const policy = String((await s.b.get('/api/me')).headers['content-security-policy'])
-    expect(policy).toBe(`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src ${PAGES}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`)
+    expect(policy).toBe(`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src ${PAGES}/page/ ${PAGES}/plugin/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`)
   })
 
   it('is one port higher until something else is set, and never the address of the app', () => {

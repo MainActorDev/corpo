@@ -17,7 +17,7 @@ export interface EventRef { projectId?: string; taskId?: string; runId?: string 
 
 interface EventRow { id: number; at: number; type: string; project_id: string | null; task_id: string | null; run_id: string | null; data: string }
 
-type Value = string | number | null
+type Value = string | number | null | Buffer
 
 export const newId = (): string => randomUUID()
 

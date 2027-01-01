@@ -17,10 +17,13 @@ export interface SkillRow { id: string; name: string; version: number; created_a
 export interface SkillVersionRow { id: string; skill_id: string; nr: number; name: string; description: string; person_id: string | null; created_at: number }
 
 export function mustSkill(store: Store, id: string): SkillRow {
-  const skill = store.get<SkillRow>('select id, name, version, created_at from skill where id=? and removed_at is null', id)
+  const skill = skillWith(store, id)
   if (!skill) throw new OwnerError('not_found', 'There is no such skill.')
   return skill
 }
+/** Nothing when it was removed. */
+export const skillWith = (store: Store, id: string): SkillRow | undefined => store.get<SkillRow>('select id, name, version, created_at from skill where id=? and removed_at is null', id)
+export const skillCalled = (store: Store, name: string): SkillRow | undefined => store.get<SkillRow>('select id, name, version, created_at from skill where name=? and removed_at is null', name)
 export function mustSkillVersion(store: Store, skillId: string, nr: number): SkillVersionRow {
   const version = store.get<SkillVersionRow>('select * from skill_version where skill_id=? and nr=?', skillId, nr)
   if (!version) throw new OwnerError('not_found', 'There is no such version of this skill.')
@@ -69,9 +72,13 @@ function mustBeNewest(s: SkillRow, basedOn: number | null): void {
   if (s.version !== basedOn) throw new OwnerError('changed', `${s.name} was changed in the meantime. Load the page again and repeat your change.`)
 }
 const newestFiles = (store: Store, s: SkillRow): SkillFile[] => filesOfVersion(store, mustSkillVersion(store, s.id, s.version).id)
+export const sameFiles = (a: readonly SkillFile[], b: readonly SkillFile[]): boolean => {
+  const [x, y] = [a, b].map(files => JSON.stringify([...files].sort(inOrder).map(f => [f.path, f.text])))
+  return x === y
+}
 /** The same files again make no version. */
 const saveIfNew = (store: Store, s: SkillRow, skill: Skill, files: SkillFile[]): number =>
-  JSON.stringify(newestFiles(store, s).map(f => [f.path, f.text])) === JSON.stringify([...files].sort(inOrder).map(f => [f.path, f.text])) ? s.version : writeVersion(store, s.id, skill, files)
+  sameFiles(newestFiles(store, s), files) ? s.version : writeVersion(store, s.id, skill, files)
 
 export interface SavedSkill { skillId: string; version: number; removed: RemovedCharacters[] }
 
@@ -87,8 +94,6 @@ export function changeSkill(store: Store, id: string, basedOn: number, draft: Sk
   return { skillId: id, version: saveIfNew(store, s, skill, files), removed }
 }
 
-const byName = (store: Store, name: string): SkillRow | undefined => store.get<SkillRow>('select id, name, version, created_at from skill where name=? and removed_at is null', name)
-
 /** The first half of an import. It changes nothing. */
 export function checkImport(store: Store, raw: readonly RawFile[], plugins: readonly Plugin[]): Omit<CheckSkillAnswer, 'asOf'> {
   const { files, removed, leftOut } = sortFiles(raw, true)
@@ -96,7 +101,7 @@ export function checkImport(store: Store, raw: readonly RawFile[], plugins: read
   const skill = 'wrong' in read ? null : read
   // Also when SKILL.md is wrong, so that the owner sees both at once.
   const { problem } = formOf(files)
-  const existing = skill ? byName(store, skill.name) : undefined
+  const existing = skill ? skillCalled(store, skill.name) : undefined
   return {
     files: files.map(f => ({ ...f, size: sizeOf(f.text) })), removed, leftOut,
     problems: [...('wrong' in read ? [{ path: MAIN, text: read.wrong, blocks: true }] : []), ...(problem ? [{ path: FORM, text: problem, blocks: false }] : [])],
@@ -105,10 +110,10 @@ export function checkImport(store: Store, raw: readonly RawFile[], plugins: read
     existing: existing ? { id: existing.id, name: existing.name, version: existing.version } : null,
   }
 }
-/** The second half. The owner has read these texts, so they are saved as they are or, when anything would still be cleaned or left out, not at all. */
-export function importSkill(store: Store, files: SkillFile[], basedOn: number | null): SavedSkill {
+/** The second half. The owner has read these texts, so they are saved as they are or, when anything would still be cleaned or left out, not at all. `into`: the skill that they belong to, also when it has another name now. */
+export function importSkill(store: Store, files: SkillFile[], basedOn: number | null, into?: string): SavedSkill {
   const skill = mustBeSkill(files)
-  const there = byName(store, skill.name)
+  const there = into === undefined ? skillCalled(store, skill.name) : skillWith(store, into)
   if (!there && basedOn === null) {
     const skillId = newId()
     return { skillId, version: writeVersion(store, skillId, skill, files), removed: [] }

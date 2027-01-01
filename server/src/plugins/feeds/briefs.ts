@@ -1,7 +1,8 @@
 // What is kept of feeds and briefs: the sources of a task, the entries it was shown, the brief, and the marks of the owner.
-import type { BriefInfo, BriefMark, BriefStory, StoryMark } from '../../api-types.ts'
+import type { BriefInfo, BriefMark, BriefStory, PluginBriefsData, StoryMark } from '../../api-types.ts'
 import { newId, type Store } from '../../db/store.ts'
 import { OwnerError } from '../../engine/errors.ts'
+import { once } from '../../engine/owner.ts'
 import type { Claim } from '../../engine/queue.ts'
 import { skillsOfTask } from '../../engine/skills.ts'
 import { addressesIn, ownersWords } from '../web/addresses.ts'
@@ -119,14 +120,34 @@ export function briefsOf(store: Store, projectId: string): BriefInfo[] {
   return store.all<BriefRow>(`${BRIEF} where t.project_id=? order by b.created_at desc, b.rowid desc limit ${MAX_BRIEFS}`, projectId).map(b => infoOf(store, b))
 }
 
+/** One page of the briefs of all projects, newest first, without their stories. `after`: the last brief of the page before. */
+export function briefList(store: Store, { projectId, after, limit }: { projectId: string | null; after: string | null; limit: number }): PluginBriefsData {
+  if (after !== null) mustBrief(store, after)
+  const rows = store.all<PluginBriefsData['briefs'][number]>(
+    `select b.id, b.title, b.day, b.created_at createdAt, p.id projectId, p.name projectName, b.mark from brief b join task t on t.id=b.task_id join project p on p.id=t.project_id
+     where (? is null or p.id=?) and (? is null or (b.created_at, b.rowid) < (select created_at, rowid from brief where id=?)) order by b.created_at desc, b.rowid desc limit ?`, projectId, projectId, after, after, limit + 1)
+  const briefs = rows.slice(0, limit)
+  return { briefs, next: rows.length > limit ? briefs.at(-1)!.id : null }
+}
+
 // The marks. Only inside write(). Null takes one back, and the same one again changes nothing.
 
-export function markBrief(store: Store, id: string, mark: BriefMark | null): void {
+function markBrief(store: Store, id: string, mark: BriefMark | null): void {
   const { taskId } = mustBrief(store, id)
   if (store.run('update brief set mark=?, marked_at=? where id=? and mark is not ?', mark, mark && store.now(), id, mark)) store.event('brief.marked', { taskId }, { brief: id, mark })
 }
-export function markStory(store: Store, id: string, nr: number, mark: StoryMark | null): void {
+function markStory(store: Store, id: string, nr: number, mark: StoryMark | null): void {
   const { taskId, stories } = mustBrief(store, id)
   if (!stories.some(s => s.nr === nr)) throw new OwnerError('not_found', 'There is no such story in this brief.')
   if (store.run('update brief_story set mark=?, marked_at=? where brief_id=? and nr=? and mark is not ?', mark, mark && store.now(), id, nr, mark)) store.event('brief.marked', { taskId }, { brief: id, story: nr, mark })
 }
+
+/** The same as an answer to a browser, for the routes of briefs and for the page of a plugin alike. */
+export const saveBriefMark = (store: Store, requestId: string, by: string | null, id: string, mark: BriefMark | null) => once(store, requestId, by, ['mark-brief', id, mark ?? ''], () => {
+  markBrief(store, id, mark)
+  return { saved: true as const }
+})
+export const saveStoryMark = (store: Store, requestId: string, by: string | null, id: string, nr: number, mark: StoryMark | null) => once(store, requestId, by, ['mark-story', id, String(nr), mark ?? ''], () => {
+  markStory(store, id, nr, mark)
+  return { saved: true as const }
+})

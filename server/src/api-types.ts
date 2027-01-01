@@ -5,6 +5,7 @@ export type ErrorCode =
   | 'not_signed_in' | 'wrong_sign_in' | 'no_account' | 'too_many_tries'
   | 'cross_origin' | 'not_json' | 'wrong_host' | 'bad_input' | 'too_large' | 'not_found'
   | 'already_answered' | 'request_id_used' | 'in_use' | 'changed' | 'too_many_streams' | 'internal'
+  | 'unknown_tool' | 'not_allowed' | 'too_many_calls'
 
 /** Every answer with a status of 400 or more. The message is plain English and may be shown. */
 export interface ApiError { error: ErrorCode; message: string }
@@ -852,7 +853,48 @@ export interface ServiceInfo {
   lastTest: { at: number; result: SearchTestResult; results: number | null } | null
 }
 
-export interface PluginInfo {
+/** What the page of a plugin can be allowed to do with the data of Corpo. */
+export type PluginPermission = 'briefs.read' | 'briefs.mark' | 'schedules.read'
+/**
+ * One thing that the owner allows with the install. Send the ids of all of them with the install. Only "data" does something
+ * today: Corpo does not serve services, keys and programs yet.
+ */
+export interface PluginAsk { id: string; kind: 'data' | 'service' | 'key' | 'program'; /** What the owner reads. */ text: string }
+/** Another plugin. `name` is its id while it is not there. */
+export interface PluginNeed { id: string; name: string; reason: string; isThere: boolean }
+/** `key`: what the key is called, null when the service needs none. */
+export interface PluginService { address: string; reason: string; key: string | null }
+export interface PluginProgram { name: string; version: string; reason: string }
+/** Only a suggestion, to fill in the form of a new schedule. The time zone and the agent are the choice of the owner. */
+export type PluginSchedule = Pick<ScheduleFields, 'title' | 'instructions' | 'time' | 'days' | 'limits'>
+/** What only the folder of a plugin can say. For a plugin of Corpo itself all of it is empty, apart from the publisher. */
+export interface PluginExtras {
+  /** What the plugin says about itself. Nobody checked it. */
+  publisher: string | null
+  /** Null for a plugin without a page. */
+  page: { title: string } | null
+  data: { id: PluginPermission; text: string }[]
+  /** Everything to allow, with what is in `data`. */
+  asks: PluginAsk[]
+  needs: PluginNeed[]
+  services: PluginService[]
+  programs: PluginProgram[]
+  schedule: PluginSchedule | null
+  /** Parts of the plugin that Corpo never starts, one sentence each. */
+  notRun: string[]
+  /** What was left out or ignored, one sentence each, such as a skill that cannot be read. */
+  notes: string[]
+}
+
+export interface PluginInfo extends PluginExtras {
+  /** "installed": it came as a folder. It has no tools, and agents get only its skills, so `tools`, `access` and `agents` are empty. */
+  kind: 'corpo' | 'installed'
+  /** Its skills that are still there. `canRemove`: it came with this plugin and no other one brings it, so it can be removed together with the plugin. */
+  skills: { id: string; name: string; version: number; changedByYou: boolean; canRemove: boolean }[]
+  /** Set while the catalogue has other files than the ones installed. `newAsks`: what was not allowed yet. */
+  update: { version: string; newAsks: PluginAsk[] } | null
+  /** The first install, not the last update. Null for a plugin of Corpo itself. */
+  installedAt: number | null
   id: string
   name: string
   version: string
@@ -874,6 +916,82 @@ export interface ChangeServiceAnswer extends Read { service: SearchServiceName; 
 /** One real search with a fixed word, at the saved address. Only for SearXNG. */
 export interface TestServiceRequest { requestId: string }
 export interface TestServiceAnswer extends Read { result: SearchTestResult; results: number | null }
+
+// The catalogue: the folders that can be installed.
+
+/**
+ * What the install does with a skill. add: it is new. change: a skill with this name exists and gets a new version. same: it has
+ * this text already. keep: the owner changed it, and the update has nothing new for it, so it stays as it is.
+ */
+export interface PluginSkillCheck {
+  /** In the plugin. The owner can have given another name to `existing`. */
+  name: string
+  description: string
+  existing: { id: string; name: string; version: number } | null
+  /** Since the install. The install then replaces his text only when `will` is "change", and his version stays in the history. */
+  changedByYou: boolean
+  will: 'add' | 'change' | 'same' | 'keep'
+}
+export interface CataloguePlugin extends PluginExtras {
+  id: string
+  name: string
+  /** May be empty. */
+  version: string
+  about: string
+  state: 'ready' | 'installed' | 'update' | 'damaged'
+  /** Why it is damaged. An installed one goes on working. */
+  problem: string | null
+  /** Null while it is damaged. Then everything else about the folder is empty too. */
+  checksum: string | null
+  installed: { version: string; at: number } | null
+  /** All of `asks` when it is not installed. For an update only what was not allowed yet. */
+  newAsks: PluginAsk[]
+  skills: PluginSkillCheck[]
+}
+/** By id. */
+export interface CatalogueAnswer extends Read { plugins: CataloguePlugin[] }
+/**
+ * For an install and for an update. All of it is what the page showed: `access` the ids of all `asks`, also of the old ones, and for
+ * each skill the version of `existing`, or null. Error changed: something is different now, and nothing happened. Error
+ * bad_input: the folder is damaged.
+ */
+export interface InstallPluginRequest { requestId: string; version: string; checksum: string; access: string[]; skills: { name: string; basedOn: number | null }[] }
+export interface InstallPluginAnswer extends Read { version: string }
+/** `withSkills` removes those with `canRemove` too. Briefs and schedules always stay. */
+export interface RemovePluginRequest { requestId: string; withSkills: boolean }
+export interface RemovePluginAnswer extends Read { removed: true; /** The names of the skills that went too. */ skills: string[] }
+
+/** A link for a frame. It works until `until`, and no longer after an update or a remove. */
+export interface PluginPageAnswer extends Read { title: string; version: string; url: string; until: number }
+
+/**
+ * What the app asks for the page of a plugin. Errors: unknown_tool, not_allowed when the owner did not allow it, too_many_calls after 30
+ * calls in 10 seconds, too_large when the answer is over 1 MB. The live updates name /api/plugins/<id>/data when an answer may be different.
+ */
+export interface PluginCallRequest { tool: keyof PluginData; args?: object }
+export interface PluginCallAnswer<T = unknown> extends Read { result: T }
+/** The tools with what they take and give. A mark has a request id, as on every other page. */
+export interface PluginData {
+  /** `after` is the `next` of the page before. `limit` is 1 to 100, and 30 when it is left out. */
+  list_briefs: { args: { projectId?: string; after?: string; limit?: number }; result: PluginBriefsData }
+  get_brief: { args: { id: string }; result: { brief: BriefInfo } }
+  mark_brief: { args: { requestId: string; id: string; mark: BriefMark | null }; result: { saved: true } }
+  mark_story: { args: { requestId: string; id: string; nr: number; mark: StoryMark | null }; result: { saved: true } }
+  my_schedules: { args: Record<string, never>; result: PluginSchedulesData }
+}
+/** Newest first. `next` is null on the last page. */
+export interface PluginBriefsData { briefs: { id: string; title: string; day: string; createdAt: number; projectId: string; projectName: string; mark: BriefMark | null }[]; next: string | null }
+/** Of every agent that has a skill of this plugin switched on. Oldest first. */
+export interface PluginSchedulesData {
+  schedules: {
+    id: string; projectId: string; projectName: string; title: string
+    /** paused: Corpo switched it off after three bad days. */
+    state: 'on' | 'paused' | 'off'
+    nextAt: number | null
+    /** `lateMs` is null when nothing was planned or started. */
+    lastRun: (Pick<ScheduleRunInfo, 'result' | 'plannedAt' | 'startedAt'> & { lateMs: number | null; threadId: string | null }) | null
+  }[]
+}
 
 // Briefs
 

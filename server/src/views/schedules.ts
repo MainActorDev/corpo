@@ -38,6 +38,10 @@ function runInfo(engine: Engine, r: RunRow): ScheduleRunInfo {
   }
 }
 
+/** Newest first. */
+export const runsOf = (engine: Engine, scheduleId: string, limit: number): ScheduleRunInfo[] =>
+  engine.store.all<RunRow>('select day, planned_at, at, skipped, reason, task_id from schedule_run where schedule_id=? order by at desc, rowid desc limit ?', scheduleId, limit).map(r => runInfo(engine, r))
+
 /** Of all projects. */
 export const pausedSchedules = (store: Store): PausedSchedule[] => store.all<PausedSchedule>(
   `select s.id, s.title, p.id projectId, p.name projectName, s.paused_why why, s.paused_at since from schedule s join project p on p.id=s.project_id
@@ -58,7 +62,7 @@ export function schedulesOf(engine: Engine, projectId: string): SchedulesAnswer 
           // One with a broken zone must not hide the others.
           nextAt: isTimeZone(s.time_zone) ? nextPlanned(store, s) : null,
           forecast: forecastOf(store, s),
-          runs: store.all<RunRow>('select day, planned_at, at, skipped, reason, task_id from schedule_run where schedule_id=? order by at desc, rowid desc limit ?', s.id, LAST_RUNS).map(r => runInfo(engine, r)),
+          runs: runsOf(engine, s.id, LAST_RUNS),
         }
       }),
     }

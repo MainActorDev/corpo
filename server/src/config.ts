@@ -12,7 +12,7 @@ export interface Config {
   /** The address the owner types, for example https://corpo.example. Requests for any other address are refused. */
   origin: string
   cookie: { name: string; secure: boolean }
-  /** The second address. It shows only the pages of the Designer, so that such a page is never a part of the app. */
+  /** The second address. It shows only the pages of the Designer and of plugins, so that such a page is never a part of the app. */
   pages: { origin: string; port: number }
   /** Believe the client address that the proxy in front of this server reports. */
   trustProxy: boolean

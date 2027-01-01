@@ -5,6 +5,7 @@
 !server
 !web
 !camera
+!plugins
 **/node_modules
 **/dist
 **/test

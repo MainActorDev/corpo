@@ -3,8 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import * as z from 'zod'
 import type { BriefAnswer, BriefsAnswer, SavedAnswer } from '../api-types.ts'
 import type { Engine } from '../engine/engine.ts'
-import { once } from '../engine/owner.ts'
-import { briefsOf, markBrief, markStory, mustBrief } from '../plugins/feeds/briefs.ts'
+import { briefsOf, mustBrief, saveBriefMark, saveStoryMark } from '../plugins/feeds/briefs.ts'
 import { id, requestId } from './input.ts'
 
 const Id = z.object({ id })
@@ -26,17 +25,11 @@ export function briefRoutes(app: FastifyInstance, { store }: Engine): void {
   app.post('/api/briefs/:id/mark', async (req): Promise<SavedAnswer> => {
     const { id } = Id.parse(req.params)
     const { requestId, mark } = MarkBrief.parse(req.body)
-    return once(store, requestId, req.person, ['mark-brief', id, mark ?? ''], () => {
-      markBrief(store, id, mark)
-      return { saved: true as const }
-    })
+    return saveBriefMark(store, requestId, req.person, id, mark)
   })
   app.post('/api/briefs/:id/stories/:nr/mark', async (req): Promise<SavedAnswer> => {
     const { id, nr } = StoryId.parse(req.params)
     const { requestId, mark } = MarkStory.parse(req.body)
-    return once(store, requestId, req.person, ['mark-story', id, String(nr), mark ?? ''], () => {
-      markStory(store, id, nr, mark)
-      return { saved: true as const }
-    })
+    return saveStoryMark(store, requestId, req.person, id, nr, mark)
   })
 }
