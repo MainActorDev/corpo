@@ -1,0 +1,260 @@
+// The work of the owner from start to end, in both designs and at two widths. node clicks.mjs
+import { resolve } from 'node:path'
+import { chromium } from '../../../../web/node_modules/@playwright/test/index.mjs'
+
+const url = `file://${resolve(import.meta.dirname, '../../index.html')}`
+const browser = await chromium.launch({ channel: 'chrome' })
+let [good, bad] = [0, 0]
+async function work(width, d) {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, timezoneId: 'Asia/Jakarta' })
+  const asked = []
+  await context.route(/^https?:/, r => { asked.push(r.request().url()); return r.abort() })
+  const page = await context.newPage()
+  page.setDefaultTimeout(4000)
+  const wide = width > 1000
+  const ok = (what, yes, more = '') => { yes ? good++ : bad++; if (!yes) console.log(`${width} ${d} FAIL ${what} ${more}`) }
+  page.on('pageerror', e => ok('no error', false, e.message))
+  page.on('console', m => ['error', 'warning'].includes(m.type()) && !m.text().includes('ERR_FAILED') && ok('quiet console', false, m.text()))
+  const open = async s => { await page.goto('about:blank'); await page.goto(`${url}#/${d}/${s}`); await page.waitForTimeout(400) }
+  const wait = (ms = 250) => page.waitForTimeout(ms)
+  const hash = () => page.evaluate(() => location.hash)
+  const text = at => page.locator(at).locator('visible=true').first().innerText()
+  const all = at => page.locator(at).locator('visible=true')
+  const click = async at => { await all(at).first().click(); await wait() }
+  /** What has the focus, as its text, and never the page itself. */
+  const focus = () => page.evaluate(() => { const e = document.activeElement; return e === document.body ? '' : (e.ariaLabel || e.textContent || e.tagName).trim().slice(0, 60) })
+  const on = at => page.evaluate(a => !!document.activeElement?.matches(a), at)
+  const pressed = at => all(at).first().getAttribute('aria-pressed')
+  const story = async (name, run) => { try { await run() } catch (e) { ok(name, false, e.message.split('\n').slice(0, 3).join(' ')) } }
+
+  await story('marks', async () => {
+    await open('brief')
+    const useful = '[data-brief-foot] [data-mark=useful]'
+    const not = '[data-brief-foot] [data-mark="not useful"]'
+    await click(useful)
+    ok('one click sets', await pressed(useful) === 'true')
+    ok('it is said at the top too', (await text('[data-marked]')).includes('Useful'))
+    ok('the mark keeps the focus', await on('[data-mark=useful]'))
+    await click(not)
+    ok('the other one takes its place', await pressed(not) === 'true' && await pressed(useful) === 'false')
+    await click(not)
+    ok('the same click takes it back', await pressed(not) === 'false' && await page.locator('[data-marked]').count() === 0)
+    const more = '[data-story="2"] [data-mark=more]'
+    await all(more).first().focus()
+    await page.keyboard.press('Enter'); await wait()
+    ok('a story is marked with the keyboard', await pressed(more) === 'true' && await pressed('[data-story="1"] [data-mark=more]') === 'false')
+    // Seen without colour: a tick and bold letters.
+    ok('a mark is more than a colour', await page.evaluate(a => { const e = [...document.querySelectorAll(a)].find(x => x.getClientRects().length); return Number(getComputedStyle(e).fontWeight) >= 600 && !!e.querySelector('.lucide-check') }, more))
+    await page.keyboard.press('Space'); await wait()
+    ok('and taken back', await pressed(more) === 'false')
+    ok('the note about the next brief stands once', await all('[data-follows]').count() === 1)
+  })
+  await story('links', async () => {
+    await open('brief')
+    const [tab] = await Promise.all([context.waitForEvent('page'), all('[data-story="1"] [data-source]').first().click()])
+    await wait()
+    ok('a story opens its source in a new tab', asked.some(x => x.startsWith('https://news.councilletter.example/')), asked.join())
+    await tab.close()
+    ok('every link is safe and names its site', await page.evaluate(() => [...document.querySelectorAll('[data-source]')].every(a => a.target === '_blank' && a.rel.includes('noopener') && a.rel.includes('noreferrer') && a.closest('[data-story]').querySelector('[data-site]').textContent.trim() === new URL(a.href).host.replace(/^www\./, ''))))
+  })
+  await story('older briefs', async () => {
+    await open('brief')
+    if (d === 'a') {
+      await click('[data-older]')
+      ok('one back', (await text('[data-brief-title]')).startsWith('What changed on 1 January'))
+      ok('the focus stays on the button', await on('[data-older]'))
+      await click('[data-older]')
+      await click('[data-newer]')
+      ok('one forward', (await text('[data-brief-title]')).startsWith('What changed on 1 January'))
+      await click('[data-newer]')
+      ok('today is the end', (await text('[data-brief-title]')).startsWith('New parcel') && await all('[data-newer]').first().getAttribute('aria-disabled') === 'true')
+    }
+    const list = async () => { if (d === 'a') await click('[data-all-briefs]'); else if (!wide) { await click('[data-open-list]'); await wait(500) } }
+    await list()
+    ok('eight briefs with day, title and mark', await all('[data-brief-row]').count() === 8 && (await text('[data-brief-row="news-2026-12-29"]')).includes('Not useful'))
+    await click('[data-brief-row="news-2026-12-26"]')
+    await wait(500)
+    ok('the oldest opens', (await text('[data-brief-title]')) === 'The first brief')
+    ok('the focus is somewhere', !!await focus())
+    ok('it starts at the top', await page.evaluate(() => (document.querySelector('[data-home], [data-reading]')?.scrollTop ?? 0) === 0))
+    await page.goBack(); await wait(400)
+    ok('the browser goes back', (await text('[data-brief-title]')).startsWith('New parcel'))
+  })
+  await story('the way in and back', async () => {
+    await open('home')
+    ok('no strip, no activity, no team', !/Activity|Team\b/.test(await text('[data-home]')))
+    const order = await page.evaluate(() => [...document.querySelectorAll('[data-home] [data-name]')].map(e => e.dataset.name).filter(n => ['Brief', 'Needs you', 'Live runs', 'Finished'].includes(n)).join())
+    ok('the order of Home', order === 'Brief,Needs you,Live runs,Finished', order)
+    if (d === 'b') {
+      await click('[data-read]')
+      ok('Read opens the brief', (await hash()) === '#/b/brief' && await on('[data-brief-title]'), await hash())
+      await page.getByRole('link', { name: 'Back to Home' }).click(); await wait()
+      ok('and back', (await hash()) === '#/b/home')
+    }
+    await open('schedule')
+    if (wide) { await page.getByRole('link', { name: 'Corpo, start page' }).click(); await wait(); ok('the logo leads to Home', (await hash()) === `#/${d}/home`) }
+  })
+  await story('a question', async () => {
+    await open('home')
+    await page.getByRole('button', { name: 'Yes, add one' }).click(); await wait(500)
+    ok('an answer empties Needs you', (await text('[data-name="Needs you"]')).includes('Nothing needs you right now'))
+  })
+  await story('switch', async () => {
+    await open('schedule-off')
+    ok('the month stands beside the switch', (await text('[data-month-before]')).includes('$15.00'))
+    await page.getByRole('switch').click(); await wait()
+    ok('it is on, with its next start', await page.getByRole('switch').getAttribute('aria-checked') === 'true' && (await text('[data-next]')) === '3 Jan 06:00')
+    ok('the switch keeps the focus', await on('[role=switch]'))
+    await page.getByRole('switch').click(); await wait()
+    ok('and off again', (await text('[data-switch-row]')).includes('Nothing starts by itself'))
+    await open('schedule-paused')
+    await page.getByRole('switch').click(); await wait(400)
+    ok('switching on ends the pause', await page.locator('[data-paused]').count() === 0)
+  })
+  await story('edit', async () => {
+    await open('schedule')
+    await click('[data-edit]')
+    ok('the form has an address and the focus', (await hash()) === `#/${d}/schedule-edit` && await on('[data-field=title] input'), await hash())
+    await page.locator('[data-field=time] input').fill('07:45')
+    for (const day of ['Saturday', 'Sunday']) await page.getByRole('button', { name: day, exact: true }).click()
+    await page.locator('[data-field=money] input').fill('nothing')
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await wait()
+    ok('the error stands at its field', await on('[data-field=money] input') && (await text('[data-field=money] [role=alert]')).includes('dollars'))
+    await page.locator('[data-field=money] input').fill('0.40')
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await wait(500)
+    ok('saved, with the new plan', (await text('[data-name=About]')).includes('Monday to Friday at 07:45') && await on('[data-edit]'), await focus())
+    // 4 weeks of 5 days and 2 more days, each with at most 40 cents.
+    ok('the month follows', (await text('[data-month=Highest]')) === '$8.80', await text('[data-month=Highest]'))
+    ok('the next start follows', (await text('[data-next]')) === '4 Jan 07:45', await text('[data-next]'))
+    await click('[data-edit]')
+    await page.locator('[data-field=title] input').fill('Something else')
+    await click('[data-back]')
+    ok('leaving asks first', await page.getByRole('dialog').count() === 1)
+    await page.getByRole('button', { name: 'Stay here' }).click(); await wait()
+    ok('the text is still there', await page.locator('[data-field=title] input').inputValue() === 'Something else')
+    await page.getByRole('button', { name: 'Cancel' }).click(); await wait()
+    await page.getByRole('button', { name: 'Leave', exact: true }).click(); await wait()
+    ok('left without saving', (await text('[data-schedule-title]')) === 'Morning brief')
+  })
+  await story('run now', async () => {
+    await open('schedule')
+    await click('[data-run-now]'); await wait()
+    ok('a run by hand works', await page.locator('[data-run=open]').count() === 1 && (await text('[data-run=open]')).includes('By hand'))
+    ok('a second one cannot start', await page.locator('[data-run-now]').isDisabled())
+    ok('the focus is on the run', await on('[data-open-run]'), await focus())
+    ok('the day is not used up', (await text('[data-next]')) === '3 Jan 06:00')
+    await page.keyboard.press('Enter'); await wait(500)
+    ok('the thread opens', /run-now/.test(await hash()))
+    await page.goBack(); await wait(400)
+    ok('and back to the schedule', await page.locator('[data-schedule-title]').count() === 1)
+    await open('home-failed')
+    await click('[data-run-now]'); await wait()
+    ok('from Home too', await page.locator('[data-today=live]').count() === 1 && !!await focus())
+  })
+  await story('new and remove', async () => {
+    await open('schedules')
+    await click('[data-new]')
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await wait()
+    ok('an empty form says what is missing', (await text('[role=alert]')).includes('title'))
+    await page.locator('[data-field=title] input').fill('Water report')
+    await page.locator('[data-field=agentId] select').selectOption({ label: 'Researcher' })
+    await page.locator('[data-field=instructions] textarea').fill('Write down how much water the plants got.')
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await wait(500)
+    ok('a new one is off', (await text('[data-schedule-title]')) === 'Water report' && await page.getByRole('switch').getAttribute('aria-checked') === 'false')
+    ok('the focus is on its title', await on('[data-schedule-title]'), await focus())
+    await click('[data-more]')
+    await page.locator('[data-remove]').click(); await wait()
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await wait()
+    ok('not removed, and back at the menu', await on('[data-more]'), await focus())
+    await click('[data-more]')
+    await page.locator('[data-remove]').click(); await wait()
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click(); await wait(600)
+    ok('removed, and the list is there', await page.locator('[data-schedule-row]').count() === 2)
+    ok('the focus is on the list', await on('[data-list-title]'), await focus())
+  })
+  await story('way back from the schedules', async () => {
+    await open('projects/news')
+    if (d === 'b' && wide) await click('[data-open-schedules]')
+    else await page.getByRole('navigation', { name: 'Project', exact: true }).getByRole('link', { name: 'Schedules' }).click()
+    await wait()
+    ok('the schedules open from the project', (await hash()) === `#/${d}/schedules`, await hash())
+    await click('[data-schedule-row=morning] a')
+    await click('[data-back]')
+    ok('one step back is the list', (await hash()) === `#/${d}/schedules`)
+    if (d === 'b') {
+      await click('[data-close]')
+      ok('closed, and the focus is back', (await hash()) === '#/b/projects/news' && !!await focus(), await focus())
+      if (wide) { await click('[data-open-schedules]'); ok('the chat stays beside it', await all('[aria-label="Project chat"]').count() === 1) }
+    }
+  })
+  await story('install', async () => {
+    await open('plugins')
+    ok('one is ready to install', await page.locator('[data-name="Ready to install"] [data-plugin-row]').count() === 1)
+    await click('[data-plugin-row=morning-brief] a')
+    await click('[data-install]'); await wait(400)
+    ok('two things are left, and the focus is there', (await focus()).startsWith('Two things are left'), await focus())
+    await click('[data-todo=agent] [data-go]')
+    await page.getByRole('link', { name: 'News Editor' }).first().click(); await wait(400)
+    await click('[data-others]')
+    await page.getByRole('switch', { name: 'Let the News Editor use morning-brief' }).click(); await wait(300)
+    await page.getByRole('switch', { name: 'Let the News Editor use News feeds' }).click(); await wait(300)
+    const plugin = async () => { await page.evaluate(x => { location.hash = x }, `#/${d}/plugin-before`); await wait(500) }
+    await plugin()
+    ok('it says what the agent still needs', (await text('[data-todo=agent]')).includes('may not use Web search'), await text('[data-todo=agent]'))
+    await click('[data-todo=agent] [data-go]'); await wait()
+    await page.getByRole('switch', { name: 'Let the News Editor use Web search' }).click(); await wait(300)
+    await plugin()
+    ok('the agent has its tick', await page.locator('[data-todo=agent][data-done]').count() === 1 && (await text('[data-todo-title]')).startsWith('One thing'))
+    await click('[data-todo=schedule] [data-go]'); await wait()
+    ok('the form starts with the suggestion and the agent', await page.locator('[data-field=title] input').inputValue() === 'Morning brief' && await page.locator('[data-field=agentId] select').inputValue() === 'news-editor')
+    await page.getByRole('button', { name: 'Save', exact: true }).click(); await wait(500)
+    ok('it is off at first, with the cost', (await text('[data-month-before]')).includes('$15.00'))
+    await plugin()
+    ok('the schedule is there, but off', (await text('[data-todo=schedule]')).includes('is off'))
+    await click('[data-todo=schedule] [data-go]')
+    await page.getByRole('switch').click(); await wait(400)
+    await plugin()
+    ok('everything is done', (await text('[data-todo-title]')) === 'Everything is done' && await page.locator('[data-todo][data-done]').count() === 2)
+    await page.evaluate(x => { location.hash = x }, `#/${d}/?scene=fresh`); await wait(500)
+    ok('Home waits for the first brief', await page.locator('[data-today=next]').count() === 1)
+  })
+  await story('a new Corpo', async () => {
+    await open('home-new')
+    await click('[data-to-plugins]')
+    await click('[data-plugin-row=morning-brief] a')
+    await click('[data-install]'); await wait(400)
+    await click('[data-todo=schedule] [data-go]')
+    await page.getByLabel('Goal').fill('News for me'); await page.getByRole('button', { name: 'Create project' }).click(); await wait(500)
+    await page.evaluate(x => { location.hash = x }, `#/${d}/plugins/morning-brief?scene=new`); await wait(500)
+    ok('the project can be chosen', (await text('[data-todo=schedule]')).includes('Set it up'))
+  })
+  await story('paused', async () => {
+    await open('home-paused')
+    ok('it counts under Needs you', (await text('[data-name="Needs you"] h2')) === '2 things need you', await text('[data-name="Needs you"] h2'))
+    if (wide) ok('and in the menu', (await text('[data-count]')).startsWith('2'))
+    await click('[data-paused-card] a')
+    ok('the card leads to the schedule', (await hash()) === `#/${d}/schedule-paused`, await hash())
+  })
+  await story('one list of runs', async () => {
+    // What the schedule says about a run is what its thread and the line of the brief say.
+    await open('schedule')
+    const runs = await page.locator('[data-run=done]').evaluateAll(all => all.map(r => [r.querySelector('a').getAttribute('href').split('/').at(-1).split('?')[0], r.querySelector('[data-run-time]').textContent, r.querySelector('[data-run-cost]').textContent]))
+    ok('eight finished runs', runs.length === 8, String(runs.length))
+    for (const [id, time, cost] of runs) {
+      await open(`projects/news/${id}`)
+      ok(`${id}: the thread has the same time`, (await text('[data-panel] [data-elapsed]')) === time, time)
+      ok(`${id}: the thread has the same cost`, (await text('[data-panel] [data-field=money]')).startsWith(`${cost} of`), cost)
+      await open(d === 'a' ? `?brief=${id}` : `briefs/${id}`)
+      ok(`${id}: the brief says the same`, (await text('[data-run-line] [data-time]')) === time && (await text('[data-run-line] [data-cost]')) === cost)
+    }
+  })
+  await story('the other design', async () => {
+    const other = d === 'a' ? 'b' : 'a'
+    for (const s of ['brief-older', 'schedule', 'schedules', 'home-late', 'plugin-after']) { await open(s); await page.locator(`[data-design=${other}]`).click(); await wait(400); ok(`${s} turns`, (await hash()) === `#/${other}/${s}`, await hash()) }
+  })
+  await context.close()
+}
+await Promise.all([1440, 390].flatMap(width => ['a', 'b'].map(d => work(width, d))))
+await browser.close()
+console.log(`${good} checks good, ${bad} bad`)
+process.exit(bad ? 1 : 0)
