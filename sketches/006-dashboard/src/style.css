@@ -1,0 +1,12 @@
+@import '../../../web/src/style.css';
+@source './**/*.vue';
+@source './**/*.ts';
+
+/* The bar of the sketch. It is no part of the app, and it looks like that. */
+.sketch-bar { background: repeating-linear-gradient(135deg, hsl(var(--ask) / 0.1) 0 8px, hsl(var(--ask) / 0.16) 8px 16px), hsl(var(--background)); border-bottom: 1px dashed hsl(var(--ask)); }
+
+/* The name of a row: one line, and two lines where the card is narrow, such as on a phone. */
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A sum that is not known is two words, and they may stand below each other. */
+@container (width < 38rem) { .cost { white-space: normal; } }
+@container (width < 38rem) { .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.125rem; padding-block: 2px; } }

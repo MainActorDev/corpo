@@ -49,7 +49,7 @@ for (const [name, viewport, service, brain, theme] of WAYS) {
     await page.keyboard.type(site.code())
 
     // One card leads to the providers.
-    const card = page.locator('[data-add-key]')
+    const card = page.locator('[data-step="1"]')
     await expect(card).toHaveCount(1)
     await expect(card).toContainText('Add an AI provider')
     await card.getByRole('link', { name: 'Open AI models' }).click()
@@ -81,9 +81,9 @@ for (const [name, viewport, service, brain, theme] of WAYS) {
 
     // Home leads to the first project now.
     await page.goto('/')
-    await expect(page.locator('[data-no-projects]')).toBeVisible()
-    await expect(card).toHaveCount(0)
-    await page.locator('[data-no-projects]').getByRole('link', { name: 'New project' }).click()
+    await expect(page.locator('[data-step="2"]')).toHaveAttribute('aria-current', 'step')
+    await expect(card.getByRole('link')).toHaveCount(0)
+    await page.locator('[data-step="2"]').getByRole('link', { name: 'New project' }).click()
     await page.getByLabel('Goal').fill('A landing page that says what Corpo does.')
     await page.getByLabel('Short name').fill('Landing page')
     await expect(page.locator('[data-name=Agents] li')).toHaveText([/Researcher.*Finds facts/, /Product Manager.*short brief/])

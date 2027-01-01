@@ -3,10 +3,13 @@ import { request, type IncomingMessage } from 'node:http'
 import { connect, createServer, type AddressInfo } from 'node:net'
 import { ProviderError } from '@mainactordev/steward'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { LiveChange, Read } from '../src/api-types.ts'
+import type { HomeAnswer, LiveChange, Read } from '../src/api-types.ts'
+import { fieldsOf, makeAgent, mustAgent, pauseAgent, removeAgent, saveAgent } from '../src/engine/agents.ts'
+import { endRest, startRest } from '../src/engine/backup.ts'
 import type { Engine } from '../src/engine/engine.ts'
+import { addSchedule, changeSchedule, fieldsOfSchedule, mustSchedule, removeSchedule, runNow, switchSchedule } from '../src/engine/schedules.ts'
 import { IDLE_MS } from '../src/accounts/sessions.ts'
-import { fixed, PLAIN, ZAI } from './support/models.ts'
+import { fixed, GLM, PLAIN, ZAI } from './support/models.ts'
 import { openCompany } from './support/company.ts'
 import { call, closeFakes, fakeTavily, fakeZai, finish, plays, step, turns, work } from './support/fakes.ts'
 import { standIn, taskTitle } from './support/model.ts'
@@ -300,7 +303,7 @@ describe('a page that follows live updates', () => {
     ])
     const page = new Page(s.port, b)
     const threads = Object.values(t).map(x => `/api/threads/${x.threadId}`)
-    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/home', '/api/agents', `/api/agents/${agentId}`, ...threads]
+    const urls = ['/api/projects', `/api/projects/${projectId}`, `/api/projects/${projectId}/posts`, `/api/projects/${projectId}/requests`, '/api/questions', '/api/home', '/api/agents', `/api/agents/${agentId}`, '/api/limits', '/api/spend', ...threads]
     // Work already goes on while the page loads, one answer after the other.
     s.engine.start()
     for (const url of urls) await page.load(url)
@@ -414,7 +417,7 @@ describe('a page that follows live updates', () => {
     c.store.write(() => c.models.chooseBackup(null, modelId!))
     const t = c.give(c.manager, 'Write', 'x')
     const page = new Page(port, b)
-    const urls = [`/api/projects/${t.projectId}`, `/api/threads/${t.threadId}`, '/api/questions', '/api/home', '/api/models', '/api/agents', `/api/agents/${c.manager}`, '/api/spend']
+    const urls = [`/api/projects/${t.projectId}`, `/api/threads/${t.threadId}`, '/api/questions', '/api/home', '/api/models', '/api/limits', '/api/agents', `/api/agents/${c.manager}`, '/api/spend']
     for (const url of urls) await page.load(url)
     page.connect()
     const compare = async (when: string) => {
@@ -440,5 +443,73 @@ describe('a page that follows live updates', () => {
     await compare('there is no backup any more')
     expect(page.answers.get(`/api/threads/${t.threadId}`)).toMatchObject({ task: { backup: null } })
     page.stop()
+  })
+
+  it('does the same for everything on Home, in a new company and with two projects', async () => {
+    const port = await freePort()
+    // At noon, so that no day ends in the middle.
+    const time = { at: Date.parse('2027-01-10T12:00:00Z') }
+    const c = await openCompany({ origin: `http://127.0.0.1:${port}`, now: () => time.at, saveKeys: false, engine: { modelFor: () => fixed(standIn()) } })
+    open.add(c)
+    await c.app.listen({ host: '127.0.0.1', port })
+    const { store, engine, models } = c
+    const b = await c.owner()
+    const page = new Page(port, b)
+    await page.load('/api/home')
+    page.connect()
+    const shown = () => { const { asOf: _asOf, ...home } = page.answers.get('/api/home') as HomeAnswer; return home }
+    /** Everything in here changes Home, so a step that changes nothing proves nothing. */
+    const step = async (what: string, change: () => unknown) => {
+      const before = shown()
+      time.at += 1000
+      await change()
+      await until('nothing works', () => !store.get(`select 1 from run where state in ('queued','working')`))
+      await page.reaches(store.lastEventId())
+      const { asOf: _asOf, ...fresh } = (await b.get('/api/home')).json() as HomeAnswer
+      const still = (h: typeof fresh) => ({ ...h, day: null })
+      expect(still(shown()), what).toEqual(still(fresh))
+      expect(still(fresh), `${what} changes Home`).not.toEqual(still(before))
+    }
+    const write = (fn: () => unknown) => () => { store.write(fn) }
+    const agents = async (name: string) => {
+      let id = ''
+      await step(`${name}: a new agent`, write(() => { id = makeAgent(store, { name, prompt: 'x', model: '', maxOutputTokens: 1000 }) }))
+      await step(`${name}: another name`, write(() => saveAgent(store, id, { ...fieldsOf(mustAgent(store, id)), name: `${name} 2` })))
+      await step(`${name}: a pause`, write(() => pauseAgent(store, id, true)))
+      await step(`${name}: its end`, write(() => pauseAgent(store, id, false)))
+      return id
+    }
+    const limits = async () => {
+      await step('places', () => engine.setLimits({ atOnce: engine.limits().atOnce - 1 }))
+      await step('the limit of the day', () => engine.setLimits({ dayMicros: engine.limits().dayMicros + 1 }))
+    }
+
+    const first = await agents('First')
+    await step('the agent is removed', write(() => removeAgent(store, first)))
+    await limits()
+    await step('a model', write(() => models.addProvider(ZAI, 'some-key-1', GLM)))
+    await step('a model without a price', write(() => models.changeModel(c.first().model, { ...GLM, price: null })))
+    await step('a rest', write(() => startRest(store, c.first().model, 'busy', 'x')))
+    await step('another name of the model', write(() => models.changeModel(c.first().model, { ...GLM, name: 'Other' })))
+    await step('the end of the rest', write(() => endRest(store, c.first().model)))
+
+    engine.start()
+    const projects: string[] = []
+    for (const name of ['One', 'Two']) await step(name, () => { projects.push(engine.createProject(name)) })
+    await limits()
+    const worker = await agents('Second')
+    for (const projectId of projects) {
+      let id = ''
+      await step('work with its cost', () => c.give(worker, 'Work', 'SCRIPT write:a.md hand_in', projectId))
+      await step('a schedule', write(() => { id = addSchedule(store, projectId, { agentId: worker, title: 'Daily', instructions: 'SCRIPT write:b.md hand_in', time: '20:00', days: [1, 2, 3, 4, 5, 6, 7], timeZone: 'UTC', limits: { ms: 600_000, micros: 500_000 } }); switchSchedule(store, id, true) }))
+      await step('another time', write(() => { const s = mustSchedule(store, id); changeSchedule(store, id, s.version, { ...fieldsOfSchedule(s), time: '21:00' }) }))
+      await step('run now', write(() => runNow(store, id)))
+      await step('switched off', write(() => switchSchedule(store, id, false)))
+      await step('switched on', write(() => switchSchedule(store, id, true)))
+      await step('removed', write(() => removeSchedule(store, id)))
+    }
+    await step('a stopped task', () => engine.stopTask(c.give(worker, 'Stop', 'SCRIPT hand_in', projects[0]).taskId))
+    page.stop()
+    expect(page.cuts).toBeGreaterThan(4)
   })
 })

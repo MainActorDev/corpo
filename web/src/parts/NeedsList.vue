@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import PausedCard from './PausedCard.vue'
 import QuestionCard from './QuestionCard.vue'
 
-/** All that needs the owner, the same on Home and on Needs you. `answered`: the card that had the focus goes away. */
+/** All that needs the owner, on the page Needs you. `answered`: the card that had the focus goes away. */
 defineProps<{ answer: QuestionsAnswer }>()
 const emit = defineEmits<{ reload: [], answered: [] }>()
 /** Questions that somebody else answered first. They stay named here until the page is left. */

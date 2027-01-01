@@ -14,10 +14,15 @@ interface Entry {
   users: number
   loading: boolean
   again: boolean
+  /** When it was asked for last, and the request that waits until the pause after that is over. See PAUSE_MS. */
+  askedAt: number
+  later: ReturnType<typeof setTimeout> | undefined
 }
 
 const JOIN_MS = 30
 const NOTICE_MS = 2000
+/** Home counts everything in Corpo, and every step of an agent changes it. So while changes stream in, it is asked for at most this often. */
+const PAUSE_MS: Record<string, number> = { '/api/home': 2000 }
 const entries = new Map<string, Entry>()
 /** Goes up when everything known is void: another account, or another database. Answers asked for before that are dropped. */
 let era = 0
@@ -25,7 +30,7 @@ let lastEvent = 0
 
 function entryOf(url: string): Entry {
   let e = entries.get(url)
-  if (!e) entries.set(url, e = shallowReactive<Entry>({ url, data: null, problem: null, asOf: -1, wanted: 0, users: 0, loading: false, again: false }))
+  if (!e) entries.set(url, e = shallowReactive<Entry>({ url, data: null, problem: null, asOf: -1, wanted: 0, users: 0, loading: false, again: false, askedAt: -Infinity, later: undefined }))
   return e
 }
 
@@ -33,6 +38,9 @@ async function load(e: Entry): Promise<void> {
   if (e.loading) { e.again = true; return }
   e.loading = true
   e.again = false
+  e.askedAt = performance.now()
+  clearTimeout(e.later)
+  e.later = undefined
   const asked = era
   let again = 0
   try {
@@ -57,37 +65,56 @@ async function load(e: Entry): Promise<void> {
   if (e.users === 0) return
   if (e.again) void load(e)
   // Without a stream there is no use in asking: everything is loaded again when it is back.
-  else if (again) setTimeout(() => { if (e.users && connection.open && (e.problem || e.asOf < e.wanted)) void load(e) }, again)
+  else if (again) setTimeout(() => { if (e.users && connection.open && (e.problem || e.asOf < e.wanted)) loadPaced(e) }, again)
 }
 
-const due = new Set<Entry>()
+/** At once after a quiet time, else as soon as the pause is over. That one request answers for everything that changed meanwhile. */
+function loadPaced(e: Entry): void {
+  const wait = e.askedAt + (PAUSE_MS[e.url] ?? 0) - performance.now()
+  if (wait <= 0) void load(e)
+  else e.later ??= setTimeout(() => { void load(e) }, wait)
+}
+
+/** What is to be loaded, and whether it must not wait for a pause. */
+const due = new Map<Entry, boolean>()
 let joining: ReturnType<typeof setTimeout> | undefined
-function loadSoon(e: Entry): void {
+function loadSoon(e: Entry, atOnce: boolean): void {
   if (!e.users) return
-  due.add(e)
+  due.set(e, atOnce || due.get(e) === true)
   joining ??= setTimeout(() => {
     joining = undefined
     const all = [...due]
     due.clear()
-    for (const x of all) void load(x)
+    for (const [x, mustNotWait] of all) {
+      if (mustNotWait) void load(x)
+      else loadPaced(x)
+    }
   }, JOIN_MS)
 }
 
+/** The owner himself changed these answers, at this event. He sees it at once. */
+export const changed = (urls: readonly string[], at: string): void => heard(urls, at, true)
+
 /** These answers changed at this event. Those that already include it are left alone. */
-export function changed(urls: readonly string[], at: string): void {
+function heard(urls: readonly string[], at: string, atOnce: boolean): void {
   for (const url of urls) {
     const e = entries.get(url)
     if (!e || e.asOf >= Number(at)) continue
     e.wanted = Math.max(e.wanted, Number(at))
-    loadSoon(e)
+    loadSoon(e, atOnce)
   }
 }
 
+function forget(e: Entry): void {
+  clearTimeout(e.later)
+  entries.delete(e.url)
+}
+
 /** Pages that are not open are forgotten, because nobody can say whether they are still right. */
-function reloadShown(): void {
-  for (const [url, e] of entries) {
-    if (e.users) loadSoon(e)
-    else entries.delete(url)
+function reloadShown(atOnce: boolean): void {
+  for (const e of entries.values()) {
+    if (e.users) loadSoon(e, atOnce)
+    else forget(e)
   }
 }
 
@@ -141,18 +168,18 @@ function open(): void {
     failures = 0
     setOpen(true)
     // Whether a step really runs is known only to the server process, and that may be a new one.
-    reloadShown()
+    reloadShown(false)
   }
   es.addEventListener('change', e => {
     seen(e)
     const change = JSON.parse((e as MessageEvent<string>).data) as LiveChange
-    changed(change.changed, change.id)
+    heard(change.changed, change.id, false)
   })
   es.addEventListener('reset', e => {
     seen(e)
     era++
     for (const x of entries.values()) { x.asOf = -1; x.wanted = 0 }
-    reloadShown()
+    reloadShown(true)
   })
   es.onerror = () => { if (es === source) void lost() }
 }
@@ -194,7 +221,7 @@ export function stopLive(): void {
   clearTimeout(retry)
   setOpen(false)
   era++
-  entries.clear()
+  for (const e of entries.values()) forget(e)
 }
 
 window.addEventListener('offline', () => { if (wanted) void lost() })

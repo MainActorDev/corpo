@@ -172,13 +172,15 @@ test('the text of the form waits for the next sign-in', async ({ page, site }) =
   const project = await ready(page, site)
   await page.goto(`/projects/${project}/schedules/new`)
   await field(page, 'title').fill('Half a thought')
-  await page.context().clearCookies()
   await field(page, 'agentId').selectOption({ label: 'Researcher' })
   await field(page, 'instructions').fill('x')
-  await button(page, 'Save').click()
+  await page.context().clearCookies()
+  // The page can notice it before the click, when it loads something by itself. Then it is at the sign-in already.
+  await button(page, 'Save').click({ timeout: 5000 }).catch(() => {})
   await expect(page).toHaveURL(/\/sign-in\?/)
   await typeSignIn(page, site)
   await expect(field(page, 'title')).toHaveValue('Half a thought')
+  await expect(field(page, 'instructions')).toHaveValue('x')
 })
 
 test('an agent that is paused or gone, a late start, a day left out, and no price', async ({ page, site, outside }) => {

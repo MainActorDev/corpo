@@ -337,14 +337,94 @@ export interface QuestionsAnswer extends Read { questions: QuestionInfo[]; /** O
 // Home
 
 export interface HomeTask extends ThreadLine { task: TaskInfo; project: { id: string; name: string } }
-/** `questions` and `paused` are those of /api/questions. */
+/** Counts what the limits count: the real cost, and for a call that runs now its highest possible cost. */
+export interface HomeCost { micros: number; /** The part of it that is held for calls that run now. */ heldMicros: number; measured: Measured }
+/** Today and the six days before. */
+export interface HomeWeek {
+  count: number
+  /** Oldest first, today last. */
+  days: { day: string; count: number }[]
+  /** The same seven days one week earlier, up to the same time of day. Null while the oldest project is younger than these days. */
+  before: number | null
+}
+export interface HomeProject {
+  id: string
+  name: string
+  /** With a turn of the Coordinator. */
+  working: number
+  /** Open questions, also one of the Coordinator. */
+  waitsForYou: number
+  /** In the last 30 days, without turns of the Coordinator. Their cost is in `cost`. */
+  finished: number
+  cost: HomeCost
+  /** The newest change of a task. Null while nothing happened in it. */
+  lastAt: number | null
+}
+export interface HomeAgent {
+  id: string
+  name: string
+  about: string
+  builtin: string | null
+  pausedAt: number | null
+  /** Of its open tasks: one that works, then queued, waiting, needs you, and of these the newest. `threadId` is the project chat for the Coordinator. */
+  now: { title: string; threadId: string; projectId: string; state: TaskState } | null
+  /** All its open tasks. */
+  open: number
+  /** In the last 30 days. Both are 0 for the Coordinator, whose turns are no tasks. */
+  finished: number
+  stopped: number
+  cost: HomeCost
+}
+export type HomeProblem =
+  /** `id` is its thread. `reason` is the one of its last question, see QuestionInfo, or null when it had none. */
+  | { kind: 'stopped'; id: string; title: string; project: { id: string; name: string }; agent: AgentInfo; reason: string | null; at: number }
+  /** A model that failed and is left out until then. */
+  | { kind: 'model'; id: string; name: string; reason: SwitchReason; until: number }
+  /** A paused agent. */
+  | { kind: 'agent'; id: string; name: string; at: number }
+  | { kind: 'limit'; limitMicros: number }
+
+/**
+ * Everything on Home, counted at one moment. Days are those of the time zone of the limits. `questions` and `paused` are
+ * those of /api/questions and complete. Every other list is short, and its `total` says how many there are.
+ */
 export interface HomeAnswer extends QuestionsAnswer {
+  /** False while no AI model is saved. */
+  hasModel: boolean
   /** False in a new company. */
   hasProject: boolean
-  /** Of all projects: what works now, and what starts as soon as there is room. Oldest first, without turns of the Coordinator. */
-  live: HomeTask[]
-  /** Of all projects, also what a schedule started. The newest five, newest first. `file` is the first of its result files. */
-  finished: (HomeTask & { file: { versionId: string; path: string; lines: number | null } | null })[]
+  /** When the oldest project was made. */
+  since: number | null
+  /** Midnight, the next midnight and the clock of the server. */
+  day: { start: number; end: number; now: number; timeZone: string }
+  /** `now` and `waiting` (for a place) count turns of the Coordinator too, because they take a place. Together they are `live.total`. */
+  working: { now: number; waiting: number; atOnce: number }
+  /** Without turns of the Coordinator. */
+  finished: HomeWeek
+  stopped: HomeWeek
+  spent: {
+    today: HomeCost
+    /** With what the owner allowed for today. */
+    limitMicros: number
+    /** A task asks because of the limit of today, or the limit is used up. */
+    reached: boolean
+    /** What the calls cost that began yesterday up to the same time of day. Null when there was no project yesterday. */
+    yesterdayByNow: HomeCost | null
+    /** 14 days, today last. */
+    days: (HomeCost & { day: string })[]
+  }
+  /** What works, then what is queued, each from the oldest start. `routing`: a turn of the Coordinator. Its `id` and `threadId` are the project chat. */
+  live: { total: number; list: (HomeTask & { routing: boolean })[] }
+  /** The newest activity first. */
+  projects: { total: number; list: HomeProject[] }
+  /** Those that work first, then queued, waiting, needs you and free. Within each the highest cost first. */
+  agents: { total: number; list: HomeAgent[] }
+  /** The next start of each schedule that can start. */
+  coming: { total: number; list: { id: string; title: string; at: number; agent: { id: string; name: string } | null; project: { id: string; name: string } }[] }
+  /** Finished tasks, newest first. `file` is the first of its result files. */
+  recent: { total: number; list: (HomeTask & { file: { versionId: string; path: string } | null })[] }
+  /** The limit of the day, models that rest, paused agents, and the tasks that were stopped in the last 7 days. */
+  problems: { total: number; list: HomeProblem[] }
 }
 
 // Agents. Each change makes a new version. A task keeps the version it started with; the model, a pause and plugins count at once.

@@ -41,7 +41,7 @@ const CHOSEN = `coalesce(a.model_id,(select json_extract(value,'$') from setting
 export const unpricedAgent = (store: Store, agentId: string): boolean =>
   store.get(`select 1 from agent a join model m on m.id=${CHOSEN} where a.id=? and m.price_in is null`, agentId) !== undefined
 /** True when that is so for every agent. */
-const noPrices = (store: Store): boolean =>
+export const noPrices = (store: Store): boolean =>
   store.get(`select 1 from agent a join model m on m.id=${CHOSEN} where m.price_in is null`) !== undefined
   && store.get(`select 1 from agent a join model m on m.id=${CHOSEN} where m.price_in is not null`) === undefined
 

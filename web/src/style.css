@@ -137,6 +137,13 @@ body { container: app / inline-size; }
 
 /* Data: mono, 12 px, figures of one width, no ligatures, so that code reads as typed. */
 .data { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.75rem; line-height: 1.25rem; font-feature-settings: 'liga' 0, 'calt' 0; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+/* The name of a row on Home: one line, and two lines where the card is narrow, such as on a phone. */
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (width < 38rem) {
+  .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.125rem; padding-block: 2px; }
+  /* A sum that is not known is two words, and they may stand below each other. */
+  .cost { white-space: normal; }
+}
 .code { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.75rem; line-height: 1.25rem; font-feature-settings: 'liga' 0, 'calt' 0; tab-size: 2; }
 
 /* The size of the texts in chats is the choice of the owner. Tables and code keep theirs. */

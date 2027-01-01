@@ -54,10 +54,22 @@ function putSetting(store: Store, key: string, value: unknown): void {
   store.run('insert into setting(key,value) values(?,?) on conflict(key) do update set value=excluded.value', key, JSON.stringify(value))
 }
 
+/** Making a formatter takes much longer than using it, and Home asks for hundreds of times. One for each time zone is kept. */
+function formatterFor(options: Intl.DateTimeFormatOptions): (timeZone: string) => Intl.DateTimeFormat {
+  const made = new Map<string, Intl.DateTimeFormat>()
+  return timeZone => {
+    const known = made.get(timeZone) ?? new Intl.DateTimeFormat('en-US', { ...options, timeZone })
+    made.set(timeZone, known)
+    return known
+  }
+}
+const DATE = { year: 'numeric', month: '2-digit', day: '2-digit' } as const
+const dateIn = formatterFor(DATE)
+const clockIn = formatterFor({ ...DATE, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
+
 /** The date in the owner's time zone, as 2026-12-31. */
 export function dayOf(at: number, timeZone: string): string {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
-    .formatToParts(at).map(x => [x.type, x.value]))
+  const p = Object.fromEntries(dateIn(timeZone).formatToParts(at).map(x => [x.type, x.value]))
   return `${p.year}-${p.month}-${p.day}`
 }
 
@@ -80,8 +92,7 @@ export const dayBefore = (day: string, back: number): string => new Date(Date.pa
 
 /** What the clock on the wall shows there, as the moment at which it shows the same in UTC. */
 function wallClock(at: number, timeZone: string): number {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-    .formatToParts(at).map(x => [x.type, x.value]))
+  const p = Object.fromEntries(clockIn(timeZone).formatToParts(at).map(x => [x.type, x.value]))
   return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`)
 }
 
@@ -98,6 +109,13 @@ export function momentOf(day: string, time: string, timeZone: string): number {
     else before = middle
   }
   return after * 60_000
+}
+
+/** When the clock there shows on this day what it shows at this moment. A time that does not exist on it means the first moment after the gap. */
+export function sameTimeOn(day: string, at: number, timeZone: string): number {
+  const timeOf = (moment: number) => new Date(wallClock(moment, timeZone)).toISOString().slice(11, 16)
+  const minute = momentOf(day, timeOf(at), timeZone)
+  return timeOf(minute) === timeOf(at) ? minute + at % 60_000 : minute
 }
 
 const extraKey = (day: string) => `day_extra:${day}`

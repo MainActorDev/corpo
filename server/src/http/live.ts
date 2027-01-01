@@ -16,8 +16,12 @@ interface Stream { sessionId: string; out: ServerResponse; last: number }
 const MAX_GAP = 1000
 export const STREAMS_PER_SESSION = 10
 
-/** Home shows the questions, and the threads, files and schedules of every project. */
-const withHome = (urls: string[]): string[] => urls.some(u => /^\/api\/(questions|projects(\/[^/]+(\/(files|schedules))?)?)$/.test(u)) ? [...urls, '/api/home'] : urls
+/**
+ * Home shows the questions, the threads, files, schedules and cost of every project, the limits, the agents and the models.
+ * Some need no address of their own in here: a change of an agent or a model always names the questions, and the cost of a
+ * call names its project. What is left are skills, plugins and searches, and Home shows nothing of those.
+ */
+const withHome = (urls: string[]): string[] => urls.some(u => /^\/api\/(questions|limits|projects(\/[^/]+(\/(files|schedules))?)?)$/.test(u)) ? [...urls, '/api/home'] : urls
 
 export class LiveStreams {
   readonly #store: Store

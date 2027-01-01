@@ -156,6 +156,12 @@ The owner on 2027-01-01: design A is fine, but Home would become a mess. "Home i
 
 Schedules stay a part of Corpo, as a tab of the project (design A). There are no widgets on Home.
 
+**Home is a dashboard (owner, 2027-01-01).** The first Home, three sections in a list, was turned down: "It should be a 'dashboard' to oversee everything in corpo. Show cards, tables, and so on". Of the two sketches in `sketches/006-dashboard` he picked **A, "Overview"**: number cards, what needs him, spending of 14 days, live runs, agents, projects, coming up, finished work and problems. Three rules for the build that differ from the sketch or complete it:
+
+- Days are counted in the time zone of the limits, because the spending is stored by it. Times of the day are shown in the time zone of the browser, as on every other page. Where the two differ, the page says when a day starts.
+- A turn of the Coordinator takes a place, so it counts in "Working now" and stands under Live runs. It is never counted as a finished task.
+- The page counts everything again at most once every two seconds while agents work.
+
 ### The page of a plugin
 
 - A plugin may bring a folder `page/` with HTML, CSS and JavaScript. Corpo shows it in its own shell, so menu, title and sign-in are always Corpo's.
