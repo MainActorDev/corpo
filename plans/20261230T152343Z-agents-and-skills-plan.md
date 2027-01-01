@@ -147,6 +147,6 @@ Done in the owner's Corpo with GLM-5.4. Cost and time are those of the Copywrite
 | The same note, sent back by the Coordinator | release notes | left out after the failure, the backup did the work | `release-note`, by itself | $0.03 | 0.7 min | 0 |
 
 - The Copywriter had two skills for the release note and left `short-post` closed, which is right.
-- **Found:** the Coordinator sent the note back because of the closing line that the skill asks for. It did not know about skills. It now gets the rules and settings of the skills that were used.
+- **Found:** the Coordinator sent the note back because of the closing line that the skill asks for. It did not know about skills. It now gets the rules and settings of the skills that were used. Tried with GLM-5.4 on 2027-01-01: the Copywriter forgot the line, the Coordinator sent the note back to add it, and then accepted it.
 - **Not tried with a real service:** a first model that fails in the middle of a task, or that has no credit. The first model was a made-up address.
 - The landing page text needs three corrections before it is used: who gets work, the account of the demo, and services without a key.
