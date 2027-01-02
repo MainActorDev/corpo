@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 import Loading from '../parts/Loading.vue'
 import BackBar from '../shell/BackBar.vue'
 import { useAnswer } from '../state/live'
+import { pluginAt } from '../state/plugin-at'
 import PluginFrame from './plugin/PluginFrame.vue'
 
 /** The page that a plugin brings, below the bar of Corpo. */
@@ -28,13 +29,13 @@ const toBar = () => (bar.value?.$el as HTMLElement | undefined)?.querySelector<H
 <template>
   <main class="flex flex-col" data-plugin-view>
     <BackBar ref="bar" :title="p?.page?.title ?? 'Plugin'" back="/plugins" back-name="Back to the plugins">
-      <Button v-if="p?.page" variant="ghost" size="sm" as-child><RouterLink :to="`/plugins/${p.id}`" :aria-label="`About the plugin ${p.name}`" data-about-plugin><InfoIcon /><span class="max-md:hidden">About this plugin</span></RouterLink></Button>
+      <Button v-if="p?.page" variant="ghost" size="sm" as-child><RouterLink :to="pluginAt(p.id)" :aria-label="`About the plugin ${p.name}`" data-about-plugin><InfoIcon /><span class="max-md:hidden">About this plugin</span></RouterLink></Button>
     </BackBar>
     <Loading v-if="!answer.data" class="flex-1" :problem="answer.problem" @retry="answer.reload" />
     <div v-else-if="!p?.page" class="px-4 py-4 text-[13px]" role="status" data-no-plugin-page>
       <p class="font-medium text-[15px] leading-5">{{ was ? 'This plugin was removed' : p ? 'This plugin has no page' : 'This plugin is not installed' }}</p>
       <p class="mt-0.5 text-muted-foreground">{{ was ? 'So its page is closed. Your briefs and your schedules are still there.' : p ? 'It has only what its facts say.' : 'Its page opens after the install.' }}</p>
-      <Button variant="outline" class="mt-3" as-child><RouterLink :to="was ? '/plugins' : `/plugins/${id}`">{{ was ? 'Open the plugins' : 'Look at the plugin' }}</RouterLink></Button>
+      <Button variant="outline" class="mt-3" as-child><RouterLink :to="was ? '/plugins' : pluginAt(id)">{{ was ? 'Open the plugins' : 'Look at the plugin' }}</RouterLink></Button>
     </div>
     <p v-else-if="untried" class="px-4 py-4 text-[13px]" role="status" data-untried>Corpo does not open pages of plugins in Firefox yet, because the lock around them was not tried there. Open Corpo in Chrome or Safari to see it.</p>
     <PluginFrame v-else :id="p.id" :key="p.id" class="min-h-0 flex-1" :version="p.version" :title="p.page.title" :data="p.data.map(d => d.id)" @leave="toBar" />

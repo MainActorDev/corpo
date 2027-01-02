@@ -212,6 +212,17 @@ describe('an upload', () => {
     await c.upload({ id: 'p5' })
   })
 
+  it('is not thrown away when the owner looked at another one', async () => {
+    const c = await site()
+    const first = await c.upload() as { checksum: string }
+    const second = await c.upload({ version: '1.0.1' }) as { checksum: string }
+    expect(second.checksum).not.toBe(first.checksum)
+    expect(await c.answer(c.post('/api/packages/sample/discard', { checksum: first.checksum }))).toEqual([409, 'changed', 'Another file of this plugin waits now, so nothing was thrown away.'])
+    expect(await c.entry()).toMatchObject({ version: '1.0.1', checksum: second.checksum })
+    await c.good(c.post('/api/packages/sample/discard', { checksum: second.checksum }))
+    expect(await c.entry()).toBeUndefined()
+  })
+
   it('can be thrown away once', async () => {
     const c = await site()
     await c.upload()

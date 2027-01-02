@@ -75,8 +75,11 @@ export function openPackages(store: Store, catalogue: Catalogue) {
     },
     /** It is installed now, so it waits no longer. The event of the install says the rest. */
     take: (id: string): void => drop(store, id),
-    discard(id: string): void {
-      if (!rows().some(r => r.id === id)) throw new OwnerError('not_found', 'This package does not wait any more.')
+    /** `seen`: the checksum of the one that the owner looked at. */
+    discard(id: string, seen?: string): void {
+      const row = rows().find(r => r.id === id)
+      if (!row) throw new OwnerError('not_found', 'This package does not wait any more.')
+      if (seen !== undefined && seen !== row.checksum) throw new OwnerError('changed', 'Another file of this plugin waits now, so nothing was thrown away.')
       drop(store, id)
       store.event('package.discarded', {}, { plugin: id })
     },

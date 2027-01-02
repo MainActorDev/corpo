@@ -1,6 +1,7 @@
 // What may come from the page of a plugin, and what the app makes of it. A stranger can have written the page, so every message
 // is checked for its form and its size before anything else looks at it.
 import type { PluginData, PluginPermission } from '../../../server/src/api-types.ts'
+import { pluginAt } from './plugin-at.ts'
 
 /** What a permission opens. The server has the list that counts; this one only tells the page what it may call. */
 export const TOOLS: Record<PluginPermission, readonly (keyof PluginData)[]> = {
@@ -89,5 +90,5 @@ export function placeOf(address: string, plugin: string): Place | null {
   const ID = '([\\w-]{1,100})'
   const schedule = new RegExp(`^corpo:schedule/${ID}/${ID}$`).exec(address)
   const thread = new RegExp(`^corpo:thread/${ID}$`).exec(address)
-  return address === 'corpo:plugin' ? { to: `/plugins/${plugin}` } : schedule ? { to: `/projects/${schedule[1]}/schedules/${schedule[2]}` } : thread ? { thread: thread[1]! } : null
+  return address === 'corpo:plugin' ? { to: pluginAt(plugin) } : schedule ? { to: `/projects/${schedule[1]}/schedules/${schedule[2]}` } : thread ? { thread: thread[1]! } : null
 }

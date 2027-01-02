@@ -992,8 +992,11 @@ export interface RemovePluginAnswer extends Read { removed: true; /** The names 
  * too_many_waiting when 10 wait already, not_zip for another type.
  */
 export interface UploadPackageAnswer extends Read { id: string; checksum: string }
-/** POST /api/packages/:id/discard. Error not_found: it does not wait any more. */
-export interface DiscardPackageRequest { requestId: string }
+/**
+ * POST /api/packages/:id/discard. `checksum`: of the package that the page showed, null for a damaged one. Error changed: another
+ * one waits now, and it stays. Error not_found: it does not wait any more.
+ */
+export interface DiscardPackageRequest { requestId: string; checksum?: string | null }
 export interface DiscardPackageAnswer extends Read { discarded: true }
 /** GET /api/packages/:id/skills. Every text is from a stranger. Show it as text, never as HTML or Markdown. `checksum`: of the package, as in the catalogue. */
 export interface PackageSkillsAnswer extends Read { checksum: string; skills: PackageSkill[] }

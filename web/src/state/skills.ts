@@ -1,6 +1,7 @@
 // Skills in words, the draft of one, the download, and what is read from a folder. What a skill may hold is decided by the server.
 import type { AgentUse, CheckSkillRequest, SettingKind, SizedFile, SkillDetail, SkillDraft, SkillFile, SkillNeed, SkillSavedAnswer, SkillSetting } from '../../../server/src/api-types.ts'
 import { lines } from './format.ts'
+import { zipOf } from './zip.ts'
 
 export const MAX = { settings: 10, files: 100, total: 1_000_000 } as const
 
@@ -96,28 +97,10 @@ export function savedNote(done: SkillSavedAnswer, basedOn: number | null): strin
   return done.version === basedOn ? `Nothing was different, so it is still version ${done.version}.` : ''
 }
 
-// The folder as a .zip file, without compression.
-
-const table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0 })
-const crc = (b: Uint8Array): number => (b.reduce((c, x) => table[(c ^ x) & 255]! ^ c >>> 8, 0xFFFFFFFF) ^ 0xFFFFFFFF) >>> 0
-const numbers = (...list: [n: number, size: 2 | 4][]) => new Uint8Array(list.flatMap(([n, size]) => Array.from({ length: size }, (_, i) => n >>> 8 * i & 255)))
-function zipOf(folder: string, files: readonly SkillFile[], at: Date): Blob {
-  const [day, time] = [(at.getFullYear() - 1980) << 9 | (at.getMonth() + 1) << 5 | at.getDate(), at.getHours() << 11 | at.getMinutes() << 5 | at.getSeconds() >> 1]
-  const [parts, ends]: [Uint8Array[], Uint8Array[]] = [[], []]
-  let offset = 0
-  for (const f of files) {
-    const [name, text] = [encoder.encode(`${folder}/${f.path}`), encoder.encode(f.text)]
-    // 0x800: the names are UTF-8.
-    const about: [number, 2 | 4][] = [[20, 2], [0x800, 2], [0, 2], [time, 2], [day, 2], [crc(text), 4], [text.length, 4], [text.length, 4], [name.length, 2], [0, 2]]
-    ends.push(numbers([0x02014B50, 4], [20, 2], ...about, [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]), name)
-    parts.push(numbers([0x04034B50, 4], ...about), name, text)
-    offset += 30 + name.length + text.length
-  }
-  const size = ends.reduce((n, e) => n + e.length, 0)
-  return new Blob([...parts, ...ends, numbers([0x06054B50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2], [size, 4], [offset, 4], [0, 2])] as BlobPart[], { type: 'application/zip' })
-}
+/** The folder as a .zip file. */
 export function download(s: { name: string, changedAt: number, allFiles: SizedFile[] }): void {
-  const url = URL.createObjectURL(zipOf(s.name, s.allFiles, new Date(s.changedAt)))
+  const zip = zipOf(s.allFiles.map(f => ({ path: `${s.name}/${f.path}`, content: encoder.encode(f.text) })), new Date(s.changedAt))
+  const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }))
   Object.assign(document.createElement('a'), { href: url, download: `${s.name}.zip` }).click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

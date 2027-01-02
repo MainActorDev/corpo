@@ -13,7 +13,7 @@ import { id, requestId } from './input.ts'
 const ZIP = 'application/zip'
 const Id = z.object({ id })
 const Upload = z.object({ requestId, fileName: z.string().max(1000) })
-const Only = z.object({ requestId })
+const Discard = z.object({ requestId, checksum: z.string().max(100).nullish() })
 
 /** `app` is a part of its own, so that only the routes in here can read a .zip file. */
 export function packageRoutes(app: FastifyInstance, { store }: Engine, packages: Packages): void {
@@ -26,9 +26,9 @@ export function packageRoutes(app: FastifyInstance, { store }: Engine, packages:
   })
   app.post('/api/packages/:id/discard', async (req): Promise<DiscardPackageAnswer> => {
     const { id } = Id.parse(req.params)
-    const { requestId } = Only.parse(req.body)
-    return once(store, requestId, req.person, ['discard-package', id], () => {
-      packages.discard(id)
+    const { requestId, checksum } = Discard.parse(req.body)
+    return once(store, requestId, req.person, ['discard-package', id, checksum ?? ''], () => {
+      packages.discard(id, checksum ?? undefined)
       return { discarded: true as const }
     })
   })

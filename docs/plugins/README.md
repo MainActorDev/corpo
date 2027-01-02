@@ -97,8 +97,37 @@ The guide `-/guide.css` is there by itself. It styles the plain elements, and th
 
 ## Before you give it away
 
-1. Put the folder into `plugins/`, and run `node scripts/catalogue.ts` in the folder of Corpo. It says what is wrong, or writes the version and the checksum into the list. Run it again after each change.
-2. Open Plugins in Corpo, read what the owner reads, and install it.
-3. Look at the page on a phone and on a laptop, in light and dark, and use it with the keyboard alone.
-4. Look at the page with nothing to show, and with very long texts.
-5. Give each change a new `version`.
+1. Try it as the owner does. Open Plugins in Corpo, press "Add a plugin", and choose the folder. Nothing is installed yet: read the page from the top, and open the text of each skill. Then install it.
+2. Look at the page of your plugin on a phone and on a laptop, in light and dark, and use it with the keyboard alone.
+3. Look at the page with nothing to show, and with very long texts.
+4. Pack the folder itself in the normal way of your system: "Compress" on a Mac, "Compress to ZIP file" on Windows, `zip -r my-plugin.zip my-plugin` on Linux. `plugin.json` is then in the one folder of the .zip file, or at its top. Both work. Add this file to Corpo once too, because it is what others get.
+5. Give each change a higher `version`, such as 1.0.1 after 1.0.0. Keep `name` as it is. With another name it is another plugin, and nobody gets it as an update.
+
+To bring a newer version, open the plugin in Corpo, and choose "Add a newer version" in its menu.
+
+### What is refused most often
+
+Corpo names the file and the reason. Nothing of a refused plugin stays.
+
+| Refused | Do this |
+|---|---|
+| A hidden file or folder, such as `.git` or `.env` | Make a copy of the folder without it. What a Mac or Windows adds by itself, such as `.DS_Store`, is left out without a word |
+| `node_modules`, or more than 200 files | Put only the built files into the folder `page` |
+| A file above 1 MB, or more than 5 MB together | Make pictures and fonts smaller |
+| A space or a letter such as `é` in the name of a file | Use a to z, digits, dots, dashes and underscores |
+| HTML in the folder `page` | Corpo writes the HTML. Make the elements in your script |
+| A link to another file | Put the file itself there |
+| A field that Corpo does not know in its own part | Look for a typing mistake |
+| A name of a plugin that Corpo brings | Choose another `name` |
+
+A skill that cannot be read does not stop the plugin. It is left out, and the page says why.
+
+### What the owner sees
+
+- "Nobody checked this plugin" stands above the button, for every plugin from a file.
+- The whole text of each skill can be read before the install. If the owner has a skill with the same name, your text replaces it only after a yes of its own. So give your skills names that are not taken easily.
+- A plugin waits for 7 days. After that it is thrown away, and can be added again.
+
+### Only for plugins that Corpo brings
+
+The folder `plugins/` of Corpo is for its own plugins. After each change there, run `node scripts/catalogue.ts` in the folder of Corpo. It says what is wrong, or writes the version and the checksum into the list. Your own plugin does not need this.

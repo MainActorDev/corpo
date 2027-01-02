@@ -6,11 +6,13 @@ import type { AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, webkit, type BrowserContext, type Page } from '@playwright/test'
+import type { PluginsAnswer } from '../../server/src/api-types.ts'
 import { ready } from './support/company.ts'
 import { look } from './support/look.ts'
+import { sendPackage } from './support/packages.ts'
 import { PAGE, frameState, inside, install, openPage, putBriefs, shelfOf } from './support/plugins.ts'
 import { agentId } from './support/skills.ts'
-import { expect, signIn, test } from './support/test.ts'
+import { api, expect, signIn, test } from './support/test.ts'
 import type { Site } from './support/site.ts'
 import { ALONE, BATCH, WORKER, aloneScript, batchScript, openPageOf, startListening, writeScript, type Outside2 } from './support/ways-out.ts'
 
@@ -34,24 +36,29 @@ const say = (id, text) => { let e = document.getElementById(id); if (!e) { e = d
 const button = (name, then) => { const b = document.createElement('button'); b.textContent = name; b.onclick = then; document.querySelector('#page').append(b); return b }
 `
 
-/** What gets out of the app with a hostile plugin in this browser. */
-async function waysOut(context: BrowserContext, site: Site, o: Outside2): Promise<{ out: string[], tried: number, stillCorpo: string[] }> {
+/** What gets out of the app with a hostile plugin in this browser. `from`: a folder of Corpo, or a .zip file that the owner added. */
+async function waysOut(context: BrowserContext, site: Site, o: Outside2, from: 'the catalogue' | 'a file'): Promise<{ out: string[], tried: number, stillCorpo: string[] }> {
   const page = await context.newPage()
   await signIn(page, site)
   const shelf = shelfOf(site)
-  shelf.put({ id: 'hostile', skills: {}, ...script(batchScript(o)) })
-  await install(page, 'hostile')
+  const bring = async (version: string, code: string) => {
+    const made = { id: 'hostile', version, skills: {}, ...script(code) }
+    if (from === 'a file') await sendPackage(page, made)
+    else shelf.put(made)
+    await install(page, 'hostile')
+  }
+  await bring('1.0.0', batchScript(o))
+  expect((await api<PluginsAnswer>(page, '/api/plugins')).plugins.find(p => p.id === 'hostile')!.origin).toBe(from === 'a file' ? 'file' : 'catalogue')
   await page.goto('/plugins/hostile/page')
   await expect(inside(page).locator('body')).toHaveAttribute('data-tried', String(Object.keys(BATCH).length - 1), { timeout: 30_000 })
   await page.waitForTimeout(3000)
   const stillCorpo: string[] = []
   let tried = Object.keys(BATCH).length - 1
   for (const [way, code] of [['hint-write', writeScript(o)], ...Object.keys(ALONE).map(w => [w, aloneScript(o, w)])] as [string, string][]) {
-    shelf.put({ id: 'hostile', version: `1.${tried}`, skills: {}, ...script(code) })
     await page.goto('/company')
     // These pages answer no question of Corpo, so it would ask before it opens the next one.
     await page.evaluate(() => localStorage.clear())
-    await install(page, 'hostile')
+    await bring(`1.${tried}.0`, code)
     await page.goto('/plugins/hostile/page')
     await expect(frameState(page)).toHaveAttribute('data-plugin-frame', /shown|ended/)
     if (code.includes('click(a =>') && ALONE[way]!.startsWith('click')) {
@@ -85,8 +92,8 @@ async function withoutLock(context: BrowserContext, o: Outside2): Promise<string
   return [...o.heard].sort()
 }
 
-for (const name of ['chrome', 'webkit'] as const) {
-  test(`no way out of the lock in ${name}, and the same ways work without it`, async ({ site }, info) => {
+for (const name of ['chrome', 'webkit'] as const) for (const from of ['the catalogue', 'a file'] as const) {
+  test(`no way out of the lock in ${name} for a plugin from ${from}, and the same ways work without it`, async ({ site }, info) => {
     test.skip(name === 'webkit' && !WEBKIT, 'There is no WebKit of Playwright on this machine')
     test.setTimeout(400_000)
     // The Chrome of an owner connects ahead to an address. Playwright switches that off, and a private window never does it. So this
@@ -97,9 +104,9 @@ for (const name of ['chrome', 'webkit'] as const) {
     const [locked, open] = [await startListening(), await startListening()]
     try {
       const control = await withoutLock(await start(), open)
-      const { out, tried, stillCorpo } = await waysOut(await start().then(c => { version = c.browser()?.version() ?? ''; return c }), site, locked)
+      const { out, tried, stillCorpo } = await waysOut(await start().then(c => { version = c.browser()?.version() ?? ''; return c }), site, locked, from)
       await info.attach('ways', { body: JSON.stringify({ engine: `${name} ${version}`, tried, out, control }, null, 1), contentType: 'application/json' })
-      if (process.env.WAYS) (await import('node:fs')).writeFileSync(`${process.env.WAYS}/ways-${name}.json`, JSON.stringify({ engine: `${name} ${version}`, tried, out, stillCorpo, control, all: [...Object.keys(BATCH), ...Object.keys(ALONE)] }, null, 1))
+      if (process.env.WAYS) (await import('node:fs')).writeFileSync(`${process.env.WAYS}/ways-${name}-${from === 'a file' ? 'file' : 'catalogue'}.json`, JSON.stringify({ engine: `${name} ${version}`, tried, out, stillCorpo, control, all: [...Object.keys(BATCH), ...Object.keys(ALONE)] }, null, 1))
       expect(out).toEqual([])
       expect(stillCorpo, 'ways that took the app away').toEqual([])
       expect(tried).toBe(Object.keys(BATCH).length + Object.keys(ALONE).length)
