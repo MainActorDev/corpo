@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { createServer, type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 
-export interface FakeState { runs: boolean; hasImage: boolean; /** "stuck" goes on until it is ended. */ pull: 'good' | 'bad' | 'stuck'; /** The exit code of every start. */ refuses?: number; /** Before a container is there. */ slowMs?: number }
+export interface FakeState { runs: boolean; hasImage: boolean; /** "stuck" goes on until it is ended, or until the state says something else. */ pull: 'good' | 'bad' | 'stuck'; /** The exit code of every start. */ refuses?: number; /** Before a container is there. */ slowMs?: number }
 interface Kept { name: string; label: string; pid: number }
 
 const [dir = '', word = '', ...args] = process.argv.slice(2)
@@ -38,10 +38,15 @@ if (word === 'pull') {
   const ids = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb']
   for (const id of ids) console.log(`${id}: Pulling fs layer`)
   console.log(`${ids[0]}: Pull complete`)
-  if (state.pull === 'stuck') await new Promise(r => setTimeout(r, 120_000))
-  if (state.pull === 'bad') process.exit(1)
+  let { pull } = state
+  for (const end = Date.now() + 120_000; pull === 'stuck' && Date.now() < end;) {
+    await new Promise(r => setTimeout(r, 50))
+    // The test may be writing it at this moment.
+    try { ({ pull } = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) as FakeState) } catch { /* the next look finds it */ }
+  }
+  if (pull === 'bad') process.exit(1)
   console.log(`${ids[1]}: Pull complete`)
-  writeFileSync(join(dir, 'state.json'), JSON.stringify({ ...state, hasImage: true }))
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ ...state, pull, hasImage: true }))
   process.exit(0)
 }
 if (word === 'run') {

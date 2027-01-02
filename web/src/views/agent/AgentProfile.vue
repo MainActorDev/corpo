@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AgentAnswer, AgentsAnswer, LimitsAnswer, PauseAgentAnswer, RemovedAnswer } from '../../../../server/src/api-types.ts'
+import type { AgentAnswer, AgentsAnswer, LimitsAnswer, PauseAgentAnswer, PluginsAnswer, RemovedAnswer } from '../../../../server/src/api-types.ts'
 import { ChevronDownIcon, CopyIcon, EllipsisIcon, PauseIcon, PencilIcon, PlayIcon, Trash2Icon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@repo/shadcn-vue/components/ui/collapsible'
@@ -12,6 +12,7 @@ import { useCopy } from '../../parts/run/copy'
 import { useEdit } from './edit'
 import { count, grouped, when } from '../../state/format'
 import { changed, useAnswer } from '../../state/live'
+import { toolWord } from '../../state/plugin-tools'
 import { useSending } from '../../state/sending'
 import AgentFields from '../../parts/agent/AgentFields.vue'
 import ModelPart from '../../parts/agent/ModelPart.vue'
@@ -36,6 +37,8 @@ const focusOn = (what: string) => void nextTick(() => box.value?.querySelector<H
 
 const limits = useAnswer<LimitsAnswer>('/api/limits')
 const all = useAnswer<AgentsAnswer>('/api/agents')
+const plugins = useAnswer<PluginsAnswer>('/api/plugins')
+const toolsOf = (id: string) => plugins.data?.plugins.find(p => p.id === id)?.ownTools
 const bounds = computed(() => limits.data ? boundsOf(limits.data) : null)
 const edit = useEdit(a, bounds, () => emit('reload'), focusOn)
 const { kept, wrong, saving, problem, conflict, leaving } = edit
@@ -123,10 +126,10 @@ const fact = 'flex min-h-7 items-center gap-3 px-4 text-[13px] max-md:min-h-9'
           <ModelPart :agent="a" />
           <section class="pb-2" data-name="Tools">
             <Head title="Tools and plugins" as="h3" />
-            <ul v-if="a.can.plugins" class="divide-y divide-border/60 border-y"><PluginRow v-for="p in a.plugins" :key="p.id" :plugin="p" :answer="answer" /></ul>
+            <ul v-if="a.can.plugins" class="divide-y divide-border/60 border-y"><PluginRow v-for="p in a.plugins" :key="p.id" :plugin="p" :answer="answer" :tools="toolsOf(p.id)" /></ul>
             <p v-else class="px-4 text-[13px] text-muted-foreground" data-no-plugins>The {{ a.name }} works without plugins.</p>
             <p class="mt-2.5 px-4 text-muted-foreground text-xs">It has these {{ a.tools.length }} tools now:</p>
-            <ul class="data flex flex-wrap gap-x-4 px-4 pt-1" data-tools><li v-for="t in a.tools" :key="t">{{ t }}</li></ul>
+            <ul class="data flex flex-wrap gap-x-4 px-4 pt-1" data-tools><li v-for="t in a.tools" :key="t" class="[overflow-wrap:anywhere]">{{ toolWord(t) }}</li></ul>
           </section>
           <template v-if="!kept">
             <section class="pb-2" data-name="Limits">

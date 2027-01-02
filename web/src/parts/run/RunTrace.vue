@@ -3,6 +3,7 @@ import type { Placed } from '../../state/steps'
 import { computed } from 'vue'
 import { now } from '../../state/clock'
 import { span } from '../../state/format'
+import { toolWord } from '../../state/plugin-tools'
 import { isCall } from '../../state/steps'
 import { phone } from '../../size'
 import { stepText } from './icons'
@@ -15,7 +16,7 @@ const calls = computed(() => props.steps.filter(p => isCall(p.step)))
 const whole = computed(() => Math.max(1, props.elapsed, ...props.steps.map(p => p.at + (p.ms ?? 0))))
 const pct = (ms: number) => `${Math.min(100, ms / whole.value * 100)}%`
 const lasts = (p: Placed) => p.step.state === 'running' ? Math.max(0, now.value - p.step.startedAt) : p.ms ?? 0
-const name = (p: Placed) => `${p.step.tool} ${stepText(p.step)}`.trim()
+const name = (p: Placed) => `${toolWord(p.step.tool)} ${stepText(p.step)}`.trim()
 const ticks = computed(() => {
   const s = whole.value / 1000
   const gap = s < 30 ? 5 : s < 200 ? 30 : phone.value || s > 960 ? Math.max(240, Math.ceil(s / 480) * 60) : 120

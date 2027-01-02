@@ -34,7 +34,7 @@ const limits = useAnswer<LimitsAnswer>('/api/limits')
 /** Every skill with its settings comes with any agent that can have skills. The Coordinator is the only one that cannot. */
 const one = useAnswer<AgentAnswer>(() => { const a = agents.data?.agents.find(x => x.builtin !== 'coordinator'); return a ? `/api/agents/${a.id}` : null })
 const answers = [agents, plugins, models, limits, one]
-const ready = computed(() => agents.data && plugins.data && models.data && limits.data && one.data ? { skills: one.data.agent.skills, agents: agents.data, plugins: plugins.data.plugins, models: models.data, bounds: boundsOf(limits.data), everyone: limitsForAll(limits.data) } : null)
+const ready = computed(() => agents.data && plugins.data && models.data && limits.data && one.data ? { skills: one.data.agent.skills, agents: agents.data, plugins: plugins.data.plugins.filter(p => p.kind === 'corpo' || p.ownTools.length), models: models.data, bounds: boundsOf(limits.data), everyone: limitsForAll(limits.data) } : null)
 const problemOfPage = computed(() => answers.find(a => a.problem)?.problem ?? null)
 const reload = () => { for (const a of answers) if (!a.data) a.reload() }
 
@@ -130,8 +130,8 @@ const skills = computed(() => ready.value!.skills.filter(s => now.value.skills[s
 /** The tools that everybody has come from an agent that is there. Those of the plugins are named by the plugins. */
 const tools = computed(() => {
   const all = ready.value!.plugins
-  const ofPlugins = all.flatMap(p => p.tools.map(t => t.name))
-  return [{ name: 'Built in', tools: (copies.value[0]?.tools ?? []).filter(t => !ofPlugins.includes(t) && t !== 'open_skill') }, ...skills.value.length ? [{ name: 'Skills', tools: ['open_skill'] }] : [], ...all.filter(p => now.value.plugins.includes(p.id)).map(p => ({ name: p.name, tools: p.tools.map(t => t.name) }))]
+  const ofPlugins = all.flatMap(p => [...p.tools.map(t => t.name), ...p.ownTools.map(t => t.calledAs)])
+  return [{ name: 'Built in', tools: (copies.value[0]?.tools ?? []).filter(t => !ofPlugins.includes(t) && t !== 'open_skill') }, ...skills.value.length ? [{ name: 'Skills', tools: ['open_skill'] }] : [], ...all.filter(p => now.value.plugins.includes(p.id)).map(p => ({ name: p.name, tools: [...p.tools, ...p.ownTools].map(t => t.name) }))]
 })
 const flip = (id: string) => { now.value.plugins = now.value.plugins.includes(id) ? now.value.plugins.filter(p => p !== id) : [...now.value.plugins, id] }
 const reviewLimits = computed(() => limitNames.map(k => now.value.draft.limits[k] === null ? limitWord(k, ready.value!.everyone[k]) : k === 'ms' ? `${now.value.draft.limits[k]} min` : k === 'tokens' ? `${now.value.draft.limits[k]} tokens` : `$${now.value.draft.limits[k]}`).join(', '))

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "tools-example",
+  "displayName": "Tools example",
+  "version": "1.0.0",
+  "description": "Counts the words of a text. A start for your own tools.",
+  "extensions": {
+    "io.github.mainactordev.corpo": {
+      "publisher": "You",
+      "tools": [{ "name": "count_words", "does": "Counts the words and sentences of a text, and says how long it takes to read." }]
+    }
+  }
+}

@@ -10,8 +10,9 @@ const WAITS_MS = 7 * 86_400_000
 const who = computed(() => `${props.plugin.publisher ? `It says it is from ${props.plugin.publisher}, but anybody can write that.` : 'It does not say who made it.'}${props.plugin.installed ? ' Corpo cannot know whether it is from the same maker as the one you have.' : ''}`)
 /** What can go wrong, and only what this one can do. */
 const risk = computed(() => {
-  const { skills, page } = props.plugin
-  return skills.length && page ? 'An agent follows the text of a skill, and the page sees what you allow here.' : skills.length ? 'An agent follows the text of a skill, so read it first.' : page ? 'Its page sees what you allow here.' : ''
+  const { skills, page, ownTools } = props.plugin
+  const tools = ownTools.length ? ' Its tools get what an agent gives them, and what they answer can be wrong or hostile.' : ''
+  return (skills.length && page ? 'An agent follows the text of a skill, and the page sees what you allow here.' : skills.length ? 'An agent follows the text of a skill, so read it first.' : page ? 'Its page sees what you allow here.' : '') + tools
 })
 </script>
 

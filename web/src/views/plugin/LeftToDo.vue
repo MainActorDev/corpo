@@ -42,7 +42,7 @@ const writer = computed(() => {
 })
 const made = computed(() => mine.value?.find(s => s.state === 'on') ?? mine.value?.[0])
 
-interface Todo { id: string, title: string, says: string, go?: string, to?: string }
+interface Todo { id: string, title: string, says: string, go?: string, to?: string, /** There is nothing to press here. */ isPlain?: boolean }
 const todo = computed((): Todo[] => {
   const p = props.plugin
   const list: Todo[] = p.needs.filter(n => !n.isThere).map(n => ({ id: `need-${n.id}`, title: `Install ${n.name}`, says: n.reason, go: `Look at ${n.name}`, to: pluginAt(n.id) }))
@@ -52,13 +52,18 @@ const todo = computed((): Todo[] => {
   if (names.value.length && lacks.length)
     list.push(writer.value ? { id: 'access', title: 'Allow it the plugins that it needs', says: `${writer.value.name} has the skill. It may not use ${listed(lacks)} yet.`, go: `Open ${writer.value.name}`, to: `/company/${writer.value.id}` }
       : { id: 'access', title: 'Allow the agent the plugins that it needs', says: `On the page of the same agent, switch on ${listed(lacks)}.`, go: 'Open Company', to: '/company' })
+  if (p.ownTools.length && p.run?.canRun === false)
+    list.push({ id: 'docker', title: 'Get Docker ready', says: 'Its tools wait for it. The top of this page says what is missing.', isPlain: true })
+  if (p.ownTools.length && !p.agents.some(a => a.allowed))
+    list.push(writer.value ? { id: 'tools', title: 'Allow an agent to use its tools', says: `${writer.value.name} has the skill. Under Tools and plugins on its page, switch on ${p.name}.`, go: `Open ${writer.value.name}`, to: `/company/${writer.value.id}` }
+      : { id: 'tools', title: 'Allow an agent to use its tools', says: `Open an agent, and switch on ${p.name} there, under Tools and plugins.`, go: 'Open Company', to: '/company' })
   if (p.schedule && !made.value)
     list.push({ id: 'schedule', title: 'Set up the schedule', says: `It belongs to a project, and what it makes lands there. You can change everything before you save it.${maySee.value ? '' : ' When you have a schedule for it already, this is done.'}` })
   else if (made.value && made.value.state !== 'on')
     list.push({ id: 'schedule-off', title: 'Switch on the schedule', says: `${made.value.title} in ${made.value.projectName} is ${made.value.state}.`, go: 'Open the schedule', to: scheduleAt(made.value.projectId, made.value.id) })
   return list
 })
-const COUNTS = ['Everything is done', 'One thing is left to do', 'Two things are left to do', 'Three things are left to do']
+const COUNTS = ['Everything is done', 'One thing is left to do', 'Two things are left to do', 'Three things are left to do', 'Four things are left to do', 'Five things are left to do']
 const title = computed(() => COUNTS[todo.value.length] ?? `${todo.value.length} things are left to do`)
 
 const picked = ref('')
@@ -75,8 +80,8 @@ const form = computed(() => `/projects/${project.value}/schedules/new?from=${pro
         <CircleDashedIcon class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Not done yet" />
         <div class="flex-1"><p class="font-medium">{{ t.title }}</p><p class="mt-0.5 text-muted-foreground leading-5 [overflow-wrap:anywhere]">{{ t.says }}</p>
           <Button v-if="t.to" size="sm" :variant="i ? 'outline' : 'default'" class="mt-2 max-w-full" as-child><RouterLink :to="t.to" data-go><span class="truncate">{{ t.go }}</span></RouterLink></Button>
-          <div v-else-if="options.length" class="mt-2 flex flex-wrap items-center gap-2"><span class="w-52 max-sm:w-full"><Pick v-model="project" label="Project of the schedule" :options="options" /></span><Button size="sm" :variant="i ? 'outline' : 'default'" class="h-8" as-child><RouterLink :to="form" data-go>Set it up</RouterLink></Button></div>
-          <template v-else><p class="mt-0.5 text-muted-foreground">There is no project yet.</p><Button size="sm" variant="outline" class="mt-2" as-child><RouterLink to="/projects/new" data-go>New project</RouterLink></Button></template>
+          <div v-else-if="!t.isPlain && options.length" class="mt-2 flex flex-wrap items-center gap-2"><span class="w-52 max-sm:w-full"><Pick v-model="project" label="Project of the schedule" :options="options" /></span><Button size="sm" :variant="i ? 'outline' : 'default'" class="h-8" as-child><RouterLink :to="form" data-go>Set it up</RouterLink></Button></div>
+          <template v-else-if="!t.isPlain"><p class="mt-0.5 text-muted-foreground">There is no project yet.</p><Button size="sm" variant="outline" class="mt-2" as-child><RouterLink to="/projects/new" data-go>New project</RouterLink></Button></template>
         </div>
       </li>
     </ol>

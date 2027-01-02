@@ -19,7 +19,7 @@ const asking = ref(false)
 const withSkills = ref(false)
 watch(asking, () => { withSkills.value = false })
 const skills = computed(() => props.plugin.skills.filter(s => s.canRemove).map(s => s.name))
-const says = computed(() => `${props.plugin.page ? 'Its page closes, and what you allowed it ends. ' : ''}Your briefs and your schedules stay.${skills.value.length ? '' : props.plugin.skills.length ? ' Its skills stay too.' : ''}`)
+const says = computed(() => `${props.plugin.page ? 'Its page closes, and what you allowed it ends. ' : ''}${props.plugin.ownTools.length ? 'Agents lose its tools. ' : ''}Your briefs and your schedules stay.${skills.value.length ? '' : props.plugin.skills.length ? ' Its skills stay too.' : ''}`)
 const { busy, problem, send } = useSending(() => `remove-plugin:${props.plugin.id}`)
 async function remove() {
   const { name, id } = props.plugin

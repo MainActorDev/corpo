@@ -7,6 +7,7 @@ import { LoaderIcon } from '../../elements/loader'
 import { Tool, ToolContent } from '../../elements/tool'
 import { now } from '../../state/clock'
 import { count, span, took } from '../../state/format'
+import { toolOfPlugin, toolWord } from '../../state/plugin-tools'
 import { stepIcon, stepText } from './icons'
 import StepBody from './StepBody.vue'
 
@@ -31,6 +32,7 @@ const at = 'data w-9 shrink-0 text-right text-muted-foreground'
       <span :class="at">{{ span(placed.at) }}</span>
       <component :is="stepIcon(step)" class="size-3.5 shrink-0 text-muted-foreground" />
       <span v-if="step.title" class="flex-1 truncate text-[13px]" data-step-title>{{ step.title }}<span v-if="step.target" class="data ml-2.5 text-muted-foreground max-sm:hidden">{{ step.target }}</span></span>
+      <span v-else-if="toolOfPlugin(step.tool)" class="flex-1 truncate text-[13px]" data-plugin-tool>{{ toolWord(step.tool) }}</span>
       <span v-else-if="step.kind === 'tool'" class="data flex-1 truncate"><span :class="step.target ? 'text-muted-foreground max-sm:hidden' : ''">{{ step.tool }}</span><span v-if="step.target" class="text-foreground sm:ml-2.5">{{ step.target }}</span></span>
       <span v-else :class="['flex-1 truncate text-[13px]', step.kind === 'model' && 'text-muted-foreground']"><span v-if="step.kind === 'owner'" class="font-medium">You: </span>{{ stepText(step) }}</span>
       <span v-if="models && step.model" class="data max-w-40 shrink-0 truncate text-muted-foreground max-sm:max-w-24" :title="step.model" data-step-model>{{ step.model }}</span>

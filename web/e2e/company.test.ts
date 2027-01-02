@@ -111,11 +111,11 @@ for (const [name, viewport, service, brain, theme] of WAYS) {
 
     // The line of the finished thread has its file, and the file says where it comes from.
     const finished = page.locator('[data-finished-line]').filter({ hasText: FIRST })
-    await expect(finished).toContainText('From the web')
+    await expect(finished).toContainText('From outside')
     await finished.locator('[data-finished-file="docs/comparison.md"]').click()
     const file = page.locator('[data-open-file]')
     await expect(file).toContainText('Take the static site')
-    await expect(file.locator('[data-web]')).toContainText('An agent wrote this after reading pages from the web. Check what matters.')
+    await expect(file.locator('[data-web]')).toContainText('An agent wrote this after reading text from outside, such as a web page or the answer of a plugin. Check what matters.')
     await page.goto('/needs')
     await expect(page.locator('[data-need]')).toContainText(QUESTION)
     await page.getByRole('button', { name: 'Developers' }).click()

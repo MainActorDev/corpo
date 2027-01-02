@@ -259,6 +259,15 @@ describe.skipIf(!ready?.hasImage)('the lock, with the real Docker', { timeout: 4
     } finally { docker('rm', '--force', ...names) }
   })
 
+  it('the program of the example in the guide works', async () => {
+    const example = (path: string) => readFileSync(new URL(`../../docs/plugins/tools-example/${path}`, import.meta.url), 'utf8')
+    const c = await site()
+    await c.install({ tools: ['count_words'], files: { 'mcp.json': example('mcp.json'), 'server/main.mjs': example('server/main.mjs') } })
+    expect((await c.post('/api/plugins/tools/try')).json()).toMatchObject({ works: true, why: null, others: [], tools: [{ name: 'count_words', works: true }] })
+    const [answer] = await run(c, [call('tools__count_words', { text: 'One two. Three!' })])
+    expect(inner(answer!)).toBe('3 words, 2 sentences, about 1 min to read')
+  }, 400_000)
+
   it('the owner can try it, and nothing is left afterwards', async () => {
     const c = await site()
     await c.install({ ...PLUGIN, services: [] })

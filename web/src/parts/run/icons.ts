@@ -1,5 +1,6 @@
 import type { Step, StepLine } from '../../../../server/src/api-types.ts'
 import { THINKING } from '../../state/format'
+import { toolWord } from '../../state/plugin-tools'
 import { ArrowRightLeftIcon, CheckCircleIcon, EyeIcon, FileIcon, FilePlusIcon, FolderIcon, GraduationCapIcon, InfoIcon, MessageCircleQuestionIcon, MessageSquareIcon, UserRoundIcon, WrenchIcon } from '@lucide/vue'
 
 const tools: Record<string, typeof FileIcon> = {
@@ -10,4 +11,4 @@ export const stepIcon = (s: StepLine & Partial<Pick<Step, 'backup'>>) => s.backu
 /** What the line says when the step has no text of its own. */
 export const stepText = (s: StepLine): string => s.target ?? (s.kind !== 'model' ? '' : s.state === 'running' ? THINKING : s.state === 'failed' ? 'No answer from the model' : 'Answered without words')
 /** One line for a step where there is no room for more. */
-export const stepLine = (s: StepLine): string => s.title ?? (s.kind === 'tool' ? `${s.tool} ${s.target ?? ''}`.trim() : stepText(s))
+export const stepLine = (s: StepLine): string => s.title ?? (s.kind === 'tool' ? `${toolWord(s.tool)} ${s.target ?? ''}`.trim() : stepText(s))

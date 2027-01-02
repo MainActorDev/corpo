@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CatalogueAnswer, CataloguePlugin, PluginInfo, PluginsAnswer, SkillsAnswer } from '../../../server/src/api-types.ts'
-import { CalendarClockIcon, GraduationCapIcon, PanelTopIcon, PlusIcon } from '@lucide/vue'
+import { CalendarClockIcon, GraduationCapIcon, PanelTopIcon, PlusIcon, WrenchIcon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { useTitle } from '@vueuse/core'
 import { computed, onMounted, ref } from 'vue'
@@ -26,13 +26,14 @@ const MARKS = 4
 
 interface Row { id: string, name: string, about: string, fromFile: boolean, version: string, by: string, tools: string, access: PluginInfo['access'], adds: { icon: object, text: string }[], agents: string[], status: { status: 'ok' | 'off' | 'waiting', word: string } | null, problem: string }
 const addsOf = (p: PluginInfo | CataloguePlugin): Row['adds'] => [
-  ...p.page ? [{ icon: PanelTopIcon, text: '1 page' }] : [], ...p.skills.length ? [{ icon: GraduationCapIcon, text: `${p.skills.length} ${p.skills.length === 1 ? 'skill' : 'skills'}` }] : [], ...p.schedule ? [{ icon: CalendarClockIcon, text: '1 schedule' }] : [],
+  ...p.page ? [{ icon: PanelTopIcon, text: '1 page' }] : [], ...p.ownTools.length ? [{ icon: WrenchIcon, text: `${p.ownTools.length} ${p.ownTools.length === 1 ? 'tool' : 'tools'}` }] : [], ...p.skills.length ? [{ icon: GraduationCapIcon, text: `${p.skills.length} ${p.skills.length === 1 ? 'skill' : 'skills'}` }] : [], ...p.schedule ? [{ icon: CalendarClockIcon, text: '1 schedule' }] : [],
 ]
 /** Nobody checked what a folder says about who made it. */
 const says = (p: PluginInfo | CataloguePlugin) => p.publisher ? `Says: ${p.publisher}` : 'Does not say'
 function installedRow(p: PluginInfo): Row {
   const folder = more.data?.plugins.find(x => x.id === p.id)
-  const users = p.kind === 'corpo' ? p.agents.filter(a => a.allowed).map(a => a.name) : [...new Set(skills.data?.skills.filter(s => p.skills.some(x => x.id === s.id)).flatMap(s => s.agents.map(a => a.name)))]
+  const allowed = p.agents.filter(a => a.allowed).map(a => a.name)
+  const users = p.kind === 'corpo' ? allowed : [...new Set([...allowed, ...skills.data?.skills.filter(s => p.skills.some(x => x.id === s.id)).flatMap(s => s.agents.map(a => a.name)) ?? []])]
   return {
     id: p.id, name: p.name, about: p.about, fromFile: p.origin === 'file', version: p.version, by: p.kind === 'corpo' ? 'Corpo' : says(p), tools: p.tools.map(t => t.name).join(', '), access: p.access, adds: p.kind === 'corpo' ? [] : addsOf(p), agents: users,
     status: folder?.state === 'update' ? { status: 'waiting', word: 'Update ready' } : folder?.state === 'damaged' ? { status: 'off', word: folder.waitingSince ? 'New file is damaged' : 'Folder is damaged' } : null, problem: folder?.state === 'damaged' ? folder.problem ?? '' : '',
