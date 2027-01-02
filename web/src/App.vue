@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { announce, said } from './state/announce'
 import { connection, tryNow, useAnswer } from './state/live'
+import { useToolNames } from './state/plugin-tools'
 import { session } from './state/session'
 import BottomBar from './shell/BottomBar.vue'
 import IconRail from './shell/IconRail.vue'
@@ -18,6 +19,7 @@ const shell = computed(() => route.matched.length > 0 && !route.meta.bare)
 const questions = useAnswer<QuestionsAnswer>(() => session.signedIn && shell.value ? '/api/questions' : null)
 const open = computed(() => questions.data ? questions.data.questions.length + questions.data.paused.length : 0)
 const failed = ref(false)
+useToolNames()
 watch(() => questions.data, (now, before) => {
   const fresh = before && now?.questions.find(q => !before.questions.some(b => b.id === q.id))
   if (fresh)

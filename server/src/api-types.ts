@@ -857,10 +857,17 @@ export interface ServiceInfo {
 /** What the page of a plugin can be allowed to do with the data of Corpo. */
 export type PluginPermission = 'briefs.read' | 'briefs.mark' | 'schedules.read'
 /**
- * One thing that the owner allows with the install. Send the ids of all of them with the install. Only "data" does something
- * today: Corpo does not serve services, keys and programs yet.
+ * One thing that the owner allows with the install. Send the ids of all of them with the install. "data" is for the page. A
+ * "program" with `tool` is one tool for agents, and a "service" without a key is an address that the tools may reach. Keys,
+ * services with a key and programs without `tool` do nothing yet.
  */
-export interface PluginAsk { id: string; kind: 'data' | 'service' | 'key' | 'program'; /** What the owner reads. */ text: string }
+export interface PluginAsk { id: string; kind: 'data' | 'service' | 'key' | 'program'; /** What the owner reads. */ text: string; /** The name of the tool, only when this is one. */ tool?: string }
+/** A tool that the program of a plugin brings. `name` and `does` stand in plugin.json. `calledAs`: its name for an agent, and in the steps of a run. */
+export interface PluginTool { name: string; does: string; calledAs: string }
+/** The last thing that went wrong with the program of a plugin, since Corpo started. `log`: the last 8 KB that it wrote, as text of a stranger. */
+export interface PluginProblemNote { at: number; text: string; log: string }
+/** `canRun` is null until Docker has answered for the first time; the live updates name /api/plugins then. `why`: one sentence when it is false. */
+export interface PluginRun { canRun: boolean | null; why: string | null; lastProblem: PluginProblemNote | null }
 /** Another plugin. `name` is its id while it is not there. */
 export interface PluginNeed { id: string; name: string; reason: string; isThere: boolean }
 /** `key`: what the key is called, null when the service needs none. */
@@ -875,6 +882,8 @@ export interface PluginExtras {
   /** Null for a plugin without a page. */
   page: { title: string } | null
   data: { id: PluginPermission; text: string }[]
+  /** The tools that its program brings for agents. Empty when it has none, or when Corpo does not start it: `notRun` then says why. */
+  ownTools: PluginTool[]
   /** Everything to allow, with what is in `data`. */
   asks: PluginAsk[]
   needs: PluginNeed[]
@@ -901,7 +910,7 @@ export interface PluginPackage {
 export interface PluginInfo extends PluginExtras, PluginPackage {
   /** Where the installed one came from. Null for a plugin of Corpo itself. */
   origin: PluginOrigin | null
-  /** "installed": it came as a folder or as a file. It has no tools, and agents get only its skills, so `tools`, `access` and `agents` are empty. */
+  /** "installed": it came as a folder or as a file. `tools` and `access` are empty: its tools are in `ownTools`, and `agents` is empty when it has none. */
   kind: 'corpo' | 'installed'
   /** Its skills that are still there. `canRemove`: it came with this plugin and no other one brings it, so it can be removed together with the plugin. */
   skills: { id: string; name: string; version: number; changedByYou: boolean; canRemove: boolean }[]
@@ -909,6 +918,8 @@ export interface PluginInfo extends PluginExtras, PluginPackage {
   update: { version: string; newAsks: PluginAsk[] } | null
   /** The first install, not the last update. Null for a plugin of Corpo itself. */
   installedAt: number | null
+  /** Whether its own tools can run now. Null for a plugin without them. */
+  run: PluginRun | null
   id: string
   name: string
   version: string
@@ -930,6 +941,51 @@ export interface ChangeServiceAnswer extends Read { service: SearchServiceName; 
 /** One real search with a fixed word, at the saved address. Only for SearXNG. */
 export interface TestServiceRequest { requestId: string }
 export interface TestServiceAnswer extends Read { result: SearchTestResult; results: number | null }
+
+/**
+ * POST /api/plugins/:id/try starts the program of a plugin once, asks for its tools and ends it. It can take a minute. That it does
+ * not work is an answer too. Errors: not_found when it is not installed, bad_input when it has no tools that Corpo can run.
+ */
+export interface TryPluginRequest { requestId: string }
+export interface TryPluginAnswer extends Read {
+  works: boolean
+  /** One plain sentence when it does not work. */
+  why: string | null
+  /** Those of plugin.json. `takes`: the form of its input, as agents get it. Its texts are from the plugin. */
+  tools: { name: string; does: string; works: boolean; why: string | null; takes: object | null }[]
+  /** Tools that the program offers and plugin.json does not name. No agent gets them. */
+  others: string[]
+  /** From the start until its tools were known. */
+  ms: number | null
+  /** The last 8 KB that it wrote for its maker. Show it as text. */
+  log: string
+}
+
+// Containers. Tools of plugins run only in Docker.
+
+/** GET /api/containers. Docker is asked at most every 10 seconds. */
+export interface ContainersAnswer extends Read {
+  /** Docker is on this computer. */
+  isThere: boolean
+  runs: boolean
+  /** The image that the tools run in is downloaded. */
+  hasImage: boolean
+  /** All three. */
+  canRun: boolean
+  /** The first thing that is missing, as one sentence. */
+  why: string | null
+  /** `bytes`: what the download takes. */
+  image: { name: string; bytes: number }
+  /** The last one since Corpo started. `done` of `total` parts are there; `total` is 0 until Docker has told it. */
+  download: { state: 'running' | 'done' | 'failed'; startedAt: number; done: number; total: number; problem: string | null } | null
+  checkedAt: number
+}
+/**
+ * POST /api/containers/image downloads the image. `started` is false when a download is on its way already. The live updates name
+ * /api/containers while it goes on. Error not_allowed: Docker is missing or does not run. It can be sent again after a failure.
+ */
+export interface DownloadImageRequest { requestId: string }
+export interface DownloadImageAnswer extends Read { started: boolean }
 
 // The catalogue: the folders and the waiting packages that can be installed.
 

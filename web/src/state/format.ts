@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { StepLine, TaskInfo, TaskState } from '../../../server/src/api-types.ts'
 import type { Status } from '../parts/states.ts'
 import { now, serverNow } from './clock.ts'
+import { toolOfPlugin, toolWord } from './plugin-tools.ts'
 
 /** 1:05, or 1:02:05 from an hour on. */
 export function span(ms: number): string {
@@ -52,6 +53,7 @@ export const THINKING = 'Thinking and writing'
 export function doing(step: StepLine | null | undefined): string {
   if (!step) return 'Between two steps'
   if (step.kind === 'model') return THINKING
+  if (toolOfPlugin(step.tool)) return `Uses ${toolWord(step.tool)}`
   const words = TOOLS[step.tool ?? ''] ?? 'Uses a tool'
   return step.target ? `${words} ${step.target}` : words
 }

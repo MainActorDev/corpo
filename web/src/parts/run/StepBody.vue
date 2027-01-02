@@ -3,6 +3,7 @@ import type { Step } from '../../../../server/src/api-types.ts'
 import { computed } from 'vue'
 import { count, money } from '../../state/format'
 import { amount } from '../../state/models'
+import { outsideText, toolOfPlugin } from '../../state/plugin-tools'
 import OpenedSkill from '../skill/OpenedSkill.vue'
 import TextFile from '../TextFile.vue'
 
@@ -35,6 +36,8 @@ const cost = (text: string) => amount(u.value!.costMicros, u.value!.measured, ()
 const usage = computed(() => !u.value ? [] : u.value.reserved
   ? [`up to ${count(u.value.tokens)} tokens`, cost(`up to ${money(u.value.costMicros)}`)]
   : [`${count(u.value.tokensIn ?? 0)} tokens in`, ...u.value.tokensCached ? [`${count(u.value.tokensCached)} of them from the cache`] : [], `${count(u.value.tokensOut ?? 0)} out`, cost(money(u.value.costMicros))])
+/** What a tool of a plugin answered. A stranger wrote it. */
+const outside = computed(() => toolOfPlugin(props.step.tool) && d.value.result ? outsideText(d.value.result) : null)
 const said = computed(() => props.step.kind !== 'tool')
 </script>
 
@@ -45,6 +48,7 @@ const said = computed(() => props.step.kind !== 'tool')
     <TextFile v-if="given.content" :path="given.path" :text="given.content" content-class="max-h-80" data-part="arguments" />
     <p v-if="step.kind === 'question' && d.arguments" class="whitespace-pre-wrap text-sm leading-5 [overflow-wrap:anywhere]" data-part="arguments">{{ d.arguments }}</p>
     <p v-if="said && d.result" class="whitespace-pre-wrap text-sm leading-5 [overflow-wrap:anywhere]" data-part="result"><span v-if="step.kind === 'question'" class="font-medium">You answered: </span>{{ d.result }}</p>
+    <template v-else-if="outside !== null"><p class="text-[13px] text-muted-foreground" data-outside>The plugin answered this. It is a text from outside, and nobody checked it.</p><TextFile path="Text from outside" :text="outside" language="md" content-class="max-h-80" data-part="result" /></template>
     <TextFile v-else-if="d.result" path="Result" :text="d.result" language="md" content-class="max-h-80" data-part="result" />
     <TextFile v-if="d.error" path="Error" :text="d.error" language="md" class="border-bad/40" content-class="max-h-80" data-part="error" />
     <p v-if="step.state === 'running'" class="data rounded-md border bg-inset px-3 py-2 text-muted-foreground">Waiting for the answer</p>

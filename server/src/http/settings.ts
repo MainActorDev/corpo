@@ -12,6 +12,7 @@ import { once, seenRequest } from '../engine/owner.ts'
 import { KEY_NAMES, type Keys } from '../keys.ts'
 import type { Models } from '../models/store.ts'
 import { changeAccess } from '../plugins/access.ts'
+import { pluginsWithTools } from '../plugins/installed.ts'
 import { WEB_SEARCH } from '../plugins/web/plugin.ts'
 import { SERVICES, type SearchChoice } from '../plugins/web/service.ts'
 import { BOUNDS, limitValues, settingsPages } from '../views/settings.ts'
@@ -99,7 +100,7 @@ export function settingsRoutes(app: FastifyInstance, engine: Engine, keys: Keys,
     const { id: plugin } = z.object({ id }).parse(req.params)
     const { requestId, agentId, allowed } = Access.parse(req.body)
     return once(store, requestId, req.person, ['plugin-access', plugin, agentId, String(allowed)], () => {
-      changeAccess(store, engine.plugins, plugin, agentId, allowed)
+      changeAccess(store, [...engine.plugins, ...pluginsWithTools(store)], plugin, agentId, allowed)
       return { allowed }
     })
   })

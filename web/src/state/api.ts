@@ -14,17 +14,23 @@ export class Problem extends Error {
 const TIMEOUT_MS = 20_000
 /** The test of a model is a real call, and one on the owner's own machine may have to be loaded first. */
 const MODEL_TEST_MS = 75_000
+/** The program of a plugin may need a minute to start, and Docker some seconds before and after it. */
+const TRY_MS = 120_000
+/** A busy computer lets Docker answer late. */
+const DOCKER_MS = 50_000
 /** A plugin can have several megabytes, and the connection can be slow. */
 const UPLOAD_MS = 60_000
 let onSignedOut = (): void => {}
 /** What to do when any request finds that the session is over. */
 export const whenSignedOut = (then: () => void): void => { onSignedOut = then }
 
+const timeFor = (url: string): number | undefined => /^\/api\/models\/.+\/test$/.test(url) ? MODEL_TEST_MS : /^\/api\/plugins\/[^/]+\/try$/.test(url) ? TRY_MS : url.startsWith('/api/containers') ? DOCKER_MS : undefined
+
 async function ask(url: string, init: RequestInit = {}, ms = TIMEOUT_MS): Promise<Response> {
   const sentAt = Date.now()
   let res: Response
   try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(/^\/api\/models\/.+\/test$/.test(url) ? MODEL_TEST_MS : ms) })
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeFor(url) ?? ms) })
   } catch {
     throw new Problem('unreachable', 'The server cannot be reached.')
   }

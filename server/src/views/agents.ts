@@ -10,6 +10,8 @@ import { alwaysOf, MAX_ALWAYS, OPEN_SKILL } from '../engine/skills.ts'
 import { OWN_TOOLS, TOOLS } from '../engine/tools.ts'
 import type { Models } from '../models/store.ts'
 import { mayUse } from '../plugins/access.ts'
+import { pluginsWithTools } from '../plugins/installed.ts'
+import { fullName } from '../plugins/tools/names.ts'
 import { startOfWeek } from './settings.ts'
 import { hasSkills, skillsFor } from './skills.ts'
 
@@ -66,7 +68,10 @@ export function agentPages(engine: Engine, models: Models) {
     return { ...t, runId: run?.id ?? null, runningSince: run && engine.isLive(run.id) ? run.marked_at : null, usedMs: used(store, t.taskId).ms }
   }
 
-  const pluginsOf = (a: AgentRow) => isSpecial(a) ? [] : engine.plugins.map(p => ({ manifest: p.manifest(store), allowed: mayUse(store, p.id, a.id) }))
+  const pluginsOf = (a: AgentRow) => isSpecial(a) ? [] : [
+    ...engine.plugins.map(p => p.manifest(store)),
+    ...pluginsWithTools(store).map(p => ({ id: p.id, name: p.facts.name, tools: p.facts.tools.map(t => ({ name: fullName(p.id, t.name) })) })),
+  ].map(manifest => ({ manifest, allowed: mayUse(store, manifest.id, a.id) }))
 
   function lineOf(a: AgentRow, { day, runs }: ReturnType<typeof thisWeek>): AgentLine {
     const mine = runs.filter(r => r.agentId === a.id)

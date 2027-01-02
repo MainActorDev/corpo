@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CataloguePlugin, CatalogueAnswer, InstallPluginAnswer, PluginAsk, PluginInfo, PluginsAnswer, PluginSkillCheck } from '../../../../server/src/api-types.ts'
-import { CalendarClockIcon, DatabaseIcon, GlobeIcon, GraduationCapIcon, KeyRoundIcon, PanelTopIcon, TerminalIcon } from '@lucide/vue'
+import { CalendarClockIcon, DatabaseIcon, GlobeIcon, GraduationCapIcon, KeyRoundIcon, PanelTopIcon, TerminalIcon, WrenchIcon } from '@lucide/vue'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -10,18 +10,24 @@ import PluginMark from '../../parts/PluginMark.vue'
 import StatusLabel from '../../parts/StatusLabel.vue'
 import { pageAt } from '../../shell/plugin-pages'
 import { announce } from '../../state/announce'
+import { useDocker } from '../../state/containers'
 import { money } from '../../state/format'
 import { changed } from '../../state/live'
 import { useDiscard } from '../../state/packages'
 import { pluginAt } from '../../state/plugin-at'
+import { effectOf } from '../../state/plugin-tools'
 import { planWord } from '../../state/schedules'
 import { useSending } from '../../state/sending'
 import { listed } from '../../state/skills'
+import DockerNote from './DockerNote.vue'
+import LastProblem from './LastProblem.vue'
 import LeftToDo from './LeftToDo.vue'
 import NobodyChecked from './NobodyChecked.vue'
 import ReadSkills from './ReadSkills.vue'
 import RemovePlugin from './RemovePlugin.vue'
 import ReplaceBox from './ReplaceBox.vue'
+import ToolAgents from './ToolAgents.vue'
+import ToolsPart from './ToolsPart.vue'
 
 /** The facts about a plugin that came as a folder or as a file: before its install, before an update, and after. `found` is what can be installed, `installed` what runs now. */
 const props = defineProps<{ id: string, installed: PluginInfo | undefined, found: CataloguePlugin | undefined, plugins: PluginsAnswer, catalogue: CatalogueAnswer }>()
@@ -39,6 +45,12 @@ const otherMaker = computed(() => props.found?.state === 'installed' ? props.fou
 const status = computed(() => update.value ? { status: 'waiting', word: 'Update ready' } as const : props.installed ? { status: 'ok', word: props.installed.origin === 'file' ? 'Installed from a file' : 'Installed' } as const : damaged.value ? { status: 'off', word: 'Damaged' } as const : waiting.value ? { status: 'waiting', word: 'Not installed yet' } as const : null)
 const facts = computed(() => [...p.value.version ? [['Version', p.value.version]] : [], ...p.value.publisher ? [['Says it is from', p.value.publisher]] : []])
 const icons: Record<PluginAsk['kind'], object> = { data: DatabaseIcon, service: GlobeIcon, key: KeyRoundIcon, program: TerminalIcon }
+
+/** An update can bring the first tools. */
+const withTools = computed(() => !p.value.ownTools.length && update.value ? update.value : p.value)
+const docker = useDocker(() => withTools.value)
+/** Access stays over an update, so those who have it get a new tool with it. */
+const getNewTools = computed(() => update.value?.newAsks.some(a => update.value!.ownTools.some(t => t.name === a.tool)) ? props.installed!.agents.filter(a => a.allowed).map(a => a.name) : [])
 
 // What an install does with each skill. The owner reads it before the button.
 const named = (s: PluginSkillCheck) => s.existing && s.existing.name !== s.name ? ` You call it ${s.existing.name}.` : ''
@@ -180,7 +192,7 @@ const sub = 'block text-muted-foreground text-xs leading-5'
     <section v-if="update" class="border-b px-4 py-3 text-[13px]" data-name="Update">
       <h3 class="font-semibold text-sm [overflow-wrap:anywhere]">Version {{ update.version || 'without a number' }} is ready</h3>
       <p v-if="fromFile" class="mt-0.5 max-w-3xl [overflow-wrap:anywhere]" data-versions>You have version {{ installed!.version || 'without a number' }} now. <span v-if="update.isOlder" class="font-medium" data-older>This is older than what you have.</span><template v-else-if="update.version === installed!.version">The number is the same, but something in it differs.</template></p>
-      <div v-if="update.newAsks.length" class="mt-2 max-w-2xl rounded-md border border-ask/40 bg-ask/[0.06] px-3 py-2" data-new-access><p class="font-medium">It asks for more than before:</p><ul class="mt-1 list-disc pl-5"><li v-for="a in update.newAsks" :key="a.id" class="[overflow-wrap:anywhere]">{{ a.text }}</li></ul></div>
+      <div v-if="update.newAsks.length" class="mt-2 max-w-2xl rounded-md border border-ask/40 bg-ask/[0.06] px-3 py-2" data-new-access><p class="font-medium">It asks for more than before:</p><ul class="mt-1 list-disc pl-5"><li v-for="a in update.newAsks" :key="a.id" class="[overflow-wrap:anywhere]">{{ a.text }}</li></ul><p v-if="getNewTools.length" class="mt-1" data-new-tools-for>{{ listed(getNewTools) }} may use this plugin already, so {{ getNewTools.length === 1 ? 'this agent gets' : 'these agents get' }} the new tools with the update.</p></div>
       <p v-else class="mt-0.5 text-muted-foreground" data-new-access="none">It asks for nothing new.</p>
       <p v-for="s in replaced" :key="s.name" class="mt-2 max-w-2xl rounded-md border border-ask/40 bg-ask/[0.06] px-3 py-2 [overflow-wrap:anywhere]" data-replaces><span class="font-medium">You changed the skill {{ s.existing!.name }}.</span> The update replaces your text. Your version {{ s.existing!.version }} stays in the history of the skill, and you can bring it back from there.</p>
       <div v-if="newNotes.length" class="mt-2 max-w-3xl" data-new-notes><p class="font-medium">About the new version:</p><ul class="mt-0.5 list-disc pl-5 text-muted-foreground"><li v-for="t in newNotes" :key="t" class="[overflow-wrap:anywhere]">{{ t }}</li></ul></div>
@@ -191,19 +203,23 @@ const sub = 'block text-muted-foreground text-xs leading-5'
       <Failed :problem="notThrown" :busy="throwing" what="Not thrown away." class="mt-2" @again="throwAway" />
       <div class="mt-3 flex flex-wrap items-center gap-2"><Button size="sm" class="max-sm:flex-1" :disabled="busy || throwing || waits || unsaid.length > 0" :aria-describedby="unsaid.length ? 'install-waits' : undefined" data-update @click="install">{{ update.newAsks.length ? 'Allow this and update' : 'Update' }}</Button><Button v-if="fromFile" size="sm" variant="outline" :disabled="busy || throwing || waits" data-throw-away @click="throwAway">Throw away</Button><p v-if="unsaid.length" id="install-waits" class="min-w-56 flex-1 text-muted-foreground text-xs [overflow-wrap:anywhere]" data-install-waits>The update waits until you allow it to replace your text of {{ listed(unsaid) }}.</p></div>
     </section>
+    <DockerNote v-if="withTools.ownTools.length" :plugin="withTools" :docker="docker" :installed="!!installed?.ownTools.length" />
+    <LastProblem v-if="installed?.run?.lastProblem" :problem="installed.run.lastProblem" />
     <ReadSkills v-if="fromFile?.skills.length" :plugin="fromFile" :word="skillWord" @reload="emit('reload')" />
 
     <div v-if="installed || !damaged" class="grid @4xl:grid-cols-[minmax(0,1fr)_27rem]">
       <div class="@4xl:border-r @max-4xl:order-last @max-4xl:border-t">
         <section data-name="Access">
           <Head as="h3" :title="installed ? 'What you allowed' : 'What you allow with the install'" :count="p.asks.length" :note="p.asks.length ? 'Nothing else' : undefined" />
-          <ul v-if="p.asks.length" class="divide-y divide-border/60 border-t"><li v-for="a in p.asks" :key="a.id" :class="fact"><component :is="icons[a.kind]" class="size-4 shrink-0 text-muted-foreground" /><span class="flex-1 [overflow-wrap:anywhere]">{{ a.text }}<span v-if="a.kind !== 'data'" :class="sub">Corpo cannot do this yet, so it has no effect today.</span></span></li></ul>
+          <ul v-if="p.asks.length" class="divide-y divide-border/60 border-t"><li v-for="a in p.asks" :key="a.id" :class="fact"><component :is="a.tool ? WrenchIcon : icons[a.kind]" class="size-4 shrink-0 text-muted-foreground" /><span class="flex-1 [overflow-wrap:anywhere]">{{ a.text }}<span v-if="effectOf(p, a)" :class="sub" data-effect>{{ effectOf(p, a) }}</span></span></li></ul>
           <p v-else class="border-t px-4 py-2.5 text-[13px] text-muted-foreground">It asks for nothing. Its page sees none of your data.</p>
         </section>
-        <section v-if="!fromFile || installed || p.page || p.schedule" class="border-t" data-name="Brings">
+        <ToolsPart v-if="installed?.ownTools.length" :plugin="installed" :docker="docker.state.value" />
+        <section v-if="!fromFile || installed || p.page || p.schedule || p.ownTools.length" class="border-t" data-name="Brings">
           <Head as="h3" title="What it brings" />
           <ul class="divide-y divide-border/60 border-t">
             <li v-if="p.page" :class="fact"><PanelTopIcon class="size-4 shrink-0 text-muted-foreground" /><span class="flex-1 [overflow-wrap:anywhere]"><span class="font-medium">A page: {{ p.page.title }}</span><span :class="sub">It stands in the menu, below Plugins. It is locked in, and sees only what you allow.</span></span></li>
+            <li v-if="p.ownTools.length" :class="fact" data-brings-tools><WrenchIcon class="size-4 shrink-0 text-muted-foreground" /><span class="flex-1 [overflow-wrap:anywhere]"><span class="font-medium">{{ p.ownTools.length === 1 ? 'A tool' : `${p.ownTools.length} tools` }} for agents: {{ listed(p.ownTools.map(t => t.name)) }}</span><span :class="sub">Only agents that you choose can use {{ p.ownTools.length === 1 ? 'it' : 'them' }}. Docker is needed for that.</span></span></li>
             <template v-if="installed"><li v-for="s in installed.skills" :key="s.id" :class="fact"><GraduationCapIcon class="size-4 shrink-0 text-muted-foreground" /><span class="flex-1 [overflow-wrap:anywhere]"><span class="font-medium">The skill <RouterLink :to="`/company/skills/${s.id}`" class="open tap inline-flex items-center">{{ s.name }}</RouterLink></span><span :class="sub">Version {{ s.version }}{{ s.changedByYou ? ', changed by you' : '' }}</span></span></li></template>
             <template v-else-if="!fromFile"><li v-for="s in found!.skills" :key="s.name" :class="fact" :data-skill="s.will"><GraduationCapIcon class="size-4 shrink-0 text-muted-foreground" /><span class="flex-1 [overflow-wrap:anywhere]"><span class="font-medium">The skill <RouterLink v-if="s.existing" :to="`/company/skills/${s.existing.id}`" class="open tap inline-flex items-center">{{ s.name }}</RouterLink><template v-else>{{ s.name }}</template></span><span :class="sub">{{ s.description }}</span><span :class="[sub, 'text-foreground']">{{ skillWord(s) }}</span></span></li></template>
             <li v-if="p.schedule" :class="fact"><CalendarClockIcon class="size-4 shrink-0 text-muted-foreground" /><span class="flex-1 [overflow-wrap:anywhere]"><span class="font-medium">A suggested schedule, off until you switch it on</span><span :class="sub">{{ planWord(p.schedule) }}, at most {{ p.schedule.limits.ms / 60_000 }} minutes and {{ money(p.schedule.limits.micros) }} for each run</span></span></li>
@@ -213,10 +229,10 @@ const sub = 'block text-muted-foreground text-xs leading-5'
           <Head as="h3" title="What it needs" :count="p.needs.length" />
           <ul class="divide-y divide-border/60 border-t"><li v-for="n in p.needs" :key="n.id" :class="fact"><PluginMark :id="n.id" /><span class="flex-1 [overflow-wrap:anywhere]"><RouterLink :to="pluginAt(n.id)" class="open tap inline-flex items-center font-medium">{{ n.name }}</RouterLink><span :class="sub">{{ n.reason }}</span></span><StatusLabel :status="n.isThere ? 'ok' : 'off'" :word="n.isThere ? 'Installed' : 'Missing'" /></li></ul>
         </section>
-        <section class="border-t px-4 py-3 text-[13px]" data-name="Not run"><h3 class="font-medium">What Corpo does not run</h3><p class="mt-0.5 max-w-2xl text-muted-foreground leading-5">A plugin can hold programs, servers and hooks. Corpo never runs them. {{ p.notRun.length ? 'This one has some:' : 'This one has none.' }}</p><ul v-if="p.notRun.length" class="mt-1 max-w-2xl list-disc pl-5"><li v-for="t in p.notRun" :key="t" class="[overflow-wrap:anywhere]">{{ t }}</li></ul></section>
+        <section class="border-t px-4 py-3 text-[13px]" data-name="Not run"><h3 class="font-medium">What Corpo does not run</h3><p class="mt-0.5 max-w-2xl text-muted-foreground leading-5">Corpo runs only the tools that a plugin names before the install, locked in a container. It never runs other programs, servers and hooks. {{ p.notRun.length ? 'About this one:' : 'This one has none.' }}</p><ul v-if="p.notRun.length" class="mt-1 max-w-2xl list-disc pl-5"><li v-for="t in p.notRun" :key="t" class="[overflow-wrap:anywhere]">{{ t }}</li></ul></section>
         <section v-if="p.notes.length" class="border-t px-4 py-3 text-[13px]" data-name="Left out"><h3 class="font-medium">What was left out</h3><ul class="mt-0.5 max-w-2xl list-disc pl-5 text-muted-foreground"><li v-for="t in p.notes" :key="t" class="[overflow-wrap:anywhere]">{{ t }}</li></ul></section>
       </div>
-      <aside><LeftToDo v-if="installed" :plugin="installed" :plugins="plugins" /><section v-else class="px-4 py-3 text-[13px]" data-name="After the install"><template v-if="!fromFile"><h3 class="font-medium">Before you install it</h3><p class="mt-0.5 mb-3 text-muted-foreground leading-5 [overflow-wrap:anywhere]">{{ p.publisher ? `The plugin says it is from ${p.publisher}. Nobody checked that.` : 'The plugin does not say who made it.' }}</p></template><h3 class="font-medium">After the install</h3><p class="mt-0.5 text-muted-foreground leading-5">Nothing starts by itself, and no agent gets anything. You choose the agent and switch on the schedule.</p></section></aside>
+      <aside><template v-if="installed"><LeftToDo :plugin="installed" :plugins="plugins" /><ToolAgents v-if="installed.ownTools.length" :plugin="installed" /></template><section v-else class="px-4 py-3 text-[13px]" data-name="After the install"><template v-if="!fromFile"><h3 class="font-medium">Before you install it</h3><p class="mt-0.5 mb-3 text-muted-foreground leading-5 [overflow-wrap:anywhere]">{{ p.publisher ? `The plugin says it is from ${p.publisher}. Nobody checked that.` : 'The plugin does not say who made it.' }}</p></template><h3 class="font-medium">After the install</h3><p class="mt-0.5 text-muted-foreground leading-5">Nothing starts by itself, and no agent gets anything. You choose the agent and switch on the schedule.</p></section></aside>
     </div>
   </div>
 </template>

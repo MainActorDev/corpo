@@ -25,6 +25,7 @@ import { anthropicAt, CLAUDE, PLAIN, ZAI } from './support/models.ts'
 import { oldFolder } from './support/old.ts'
 import { pluginFiles, yesTo } from './support/plugins.ts'
 import { stateOf, tempDir, until } from './support/setup.ts'
+import { fakeDocker, toolPlugin } from './support/tools.ts'
 import { packed } from './support/zip.ts'
 
 const open = new Set<{ close(): unknown }>()
@@ -414,7 +415,8 @@ describe('who did it', () => {
   const events = (c: Site, after: number) => c.store.all<{ type: string; person_id: string | null }>('select type, person_id from event where id>? order by id', after)
 
   it('is kept with every change that a route makes', async () => {
-    const c = await company(undefined, { tavily: await fakeTavily() })
+    // A download that never ends, because the events after it would come in the middle of other requests.
+    const c = await company(undefined, { tavily: await fakeTavily(), engine: { docker: { ...fakeDocker().docker, pull: () => new Promise(() => {}) } } })
     const { store, engine } = c
     // The engine does not run, so all that happens comes from the requests.
     const runOf = (taskId: string) => store.get<{ id: string }>('select id from run where task_id=? order by rowid desc', taskId)!.id
@@ -449,6 +451,10 @@ describe('who did it', () => {
     expect(await session(third)).not.toBe(ended)
 
     const install = yesTo(((await c.b.get('/api/catalogue')).json() as CatalogueAnswer).plugins.find(p => p.id === 'morning-brief')!)
+    const withTools = packed(pluginFiles(toolPlugin()))
+    await c.b.send({ method: 'POST', url: `/api/packages?requestId=${randomUUID()}&fileName=b.zip`, payload: withTools, headers: { 'content-type': 'application/zip' } })
+    await c.post('/api/plugins/tools/install', yesTo(((await c.b.get('/api/catalogue')).json() as CatalogueAnswer).plugins.find(p => p.id === 'tools')!))
+    await c.b.get('/api/containers')
     const ROUTES: [route: string, address: string, body?: () => object][] = [
       ['/api/packages', `/api/packages?requestId=${randomUUID()}&fileName=a.zip`, () => packed(pluginFiles())],
       ['/api/packages/:id/discard', '/api/packages/sample/discard'],
@@ -469,6 +475,8 @@ describe('who did it', () => {
       ['/api/plugins/:id/service/test', '/api/plugins/web-search/service/test'],
       ['/api/plugins/:id/install', '/api/plugins/morning-brief/install', () => install],
       ['/api/plugins/:id/call', '/api/plugins/morning-brief/call', () => ({ tool: 'mark_brief', args: { requestId: 'request-of-page', id: 'brief-1', mark: 'not useful' } })],
+      ['/api/plugins/:id/try', '/api/plugins/tools/try'],
+      ['/api/containers/image', '/api/containers/image'],
       ['/api/plugins/:id/remove', '/api/plugins/morning-brief/remove', () => ({ withSkills: true })],
       ['/api/providers', '/api/providers', () => ({ provider: { ...ZAI, name: 'New' }, key: 'new-key-123' })],
       ['/api/providers/:id', `/api/providers/${spare.providerId}`, () => ({ provider: { ...ZAI, name: 'Renamed' } })],

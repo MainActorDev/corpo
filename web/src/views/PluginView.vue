@@ -70,7 +70,7 @@ useTitle(() => `${name.value} - Corpo`)
             <Head as="h3" title="Tools it adds" :count="p.tools.length" />
             <table class="rows"><thead><tr><th>Tool</th><th>What it does</th></tr></thead><tbody><tr v-for="t in p.tools" :key="t.name"><td class="data align-top pt-2!">{{ t.name }}</td><td class="w-full whitespace-normal py-2! text-muted-foreground">{{ t.does }}</td></tr></tbody></table>
           </section>
-          <section class="border-y" data-name="Text from the web"><SettingRow name="Text from the web" note="A page can hold false or hostile text. Files that an agent writes after reading the web carry the label From the web" /></section>
+          <section class="border-y" data-name="Text from the web"><SettingRow name="Text from the web" note="A page can hold false or hostile text. Files that an agent writes after reading the web carry the label From outside" /></section>
         </div>
         <aside class="max-@4xl:border-t" data-name="Agents">
           <div class="flex min-h-10 flex-col justify-center px-4 py-2">

@@ -11,6 +11,7 @@ import { buildPages, pageLinks } from './pages/address.ts'
 import { openModels, type Models } from './models/store.ts'
 import { feedsPlugin } from './plugins/feeds/plugin.ts'
 import type { Plugin } from './plugins/plugin.ts'
+import { openDocker, type Docker } from './plugins/tools/docker.ts'
 import { webPlugin } from './plugins/web/plugin.ts'
 import { searxngSearch } from './plugins/web/searxng.ts'
 import { openSearchChoice, type SearchChoice } from './plugins/web/service.ts'
@@ -30,6 +31,8 @@ export interface ServerParts {
   catalogue?: string
   /** Left out, the page camera that uses a folder in the data folder. */
   camera?: PageCamera
+  /** Left out, the Docker of this computer. The tools of installed plugins run in it. */
+  docker?: Docker
   /** Runs once the database is open and before any work starts. */
   prepare?(engine: Engine, models: Models): void
 }
@@ -42,7 +45,7 @@ async function start({ config = readConfig(process.env), prepare, ...parts }: Se
   let models: Models
   let search: SearchChoice
   const engine = openEngine({
-    dataDir: config.dataDir, ...(parts.camera ? { camera: parts.camera } : {}),
+    dataDir: config.dataDir, ...(parts.camera ? { camera: parts.camera } : {}), docker: parts.docker ?? openDocker(),
     modelFor: (...asked) => models.forAgent(...asked),
     plugins: parts.plugins ?? [webPlugin({ searches: { searxng: searxngSearch({ address: () => search.address(), engines: config.searxng.engines }), tavily: tavilySearch(() => keys.use('tavily')) } }), feedsPlugin()],
     onHalt: e => {

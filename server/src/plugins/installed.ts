@@ -11,12 +11,15 @@ interface Row { id: string; version: string; checksum: string; installation: str
 /** `installation` is new after each install and update. `allowed`: the ids of what the owner allowed. */
 export interface Installed extends Omit<Row, 'facts' | 'allowed'> { facts: PluginFacts; allowed: string[] }
 
-const infoOf = (r: Row): Installed => ({ ...r, facts: JSON.parse(r.facts) as PluginFacts, allowed: JSON.parse(r.allowed) as string[] })
+/** Older rows have no tools: Corpo did not start any then, and the owner allowed none. */
+const infoOf = (r: Row): Installed => ({ ...r, facts: { tools: [], program: null, ...JSON.parse(r.facts) as Omit<PluginFacts, 'tools' | 'program'> }, allowed: JSON.parse(r.allowed) as string[] })
 export const installedPlugin = (store: Store, id: string): Installed | undefined => {
   const row = store.get<Row>('select * from plugin where id=?', id)
   return row && infoOf(row)
 }
 export const installedPlugins = (store: Store): Installed[] => store.all<Row>('select * from plugin order by installed_at, rowid').map(infoOf)
+/** Those whose tools an agent can get. */
+export const pluginsWithTools = (store: Store): Installed[] => installedPlugins(store).filter(p => p.facts.program !== null)
 export function mustInstalled(store: Store, id: string): Installed {
   const p = installedPlugin(store, id)
   if (!p) throw new OwnerError('not_found', 'This plugin is not installed.')
@@ -117,6 +120,8 @@ export function removePlugin(store: Store, id: string, withSkills: boolean): str
   mustInstalled(store, id)
   const gone = withSkills ? skillsOfPlugin(store, id).filter(s => s.canRemove) : []
   for (const table of ['plugin_skill', 'plugin_file']) store.run(`delete from ${table} where plugin_id=?`, id)
+  // Another plugin can come with this name later, and nobody gave that one to an agent.
+  store.run('delete from plugin_access where plugin=?', id)
   store.run('delete from plugin where id=?', id)
   for (const s of gone) removeSkill(store, s.id)
   store.event('plugin.removed', {}, { plugin: id })
