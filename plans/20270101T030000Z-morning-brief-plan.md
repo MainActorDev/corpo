@@ -241,6 +241,15 @@ A container starts in about 3 to 4 seconds. Linux is tried only in part, so it g
 - **Update** is a new package with the same id. An older version is allowed and named as older.
 - No new package from outside is needed: Node.js unpacks, and Corpo reads the list of files strictly.
 
+### The tools (stage 6, settled 2027-01-02)
+
+- **Every tool of a plugin runs in the strict container**, also one that Corpo brings. The lock of macOS is not built: Apple calls it outdated, it needs a second set of checks, and nobody can prove who made a plugin.
+- **In two steps.** 6a: the container, the proxy, the guard, and tools in JavaScript that work with text. 6b: files of a project, keys of services, Python and other programs. Until 6b the page says that Corpo cannot do these yet.
+- **The images are a fixed list in Corpo**, each by its checksum. A plugin names one and never brings its own. Corpo downloads an image only after a click of the owner.
+- **The list of tools is fixed at the install.** The plugin names each tool in its own part of plugin.json, and the owner reads it. A tool that the program offers and that is not named there is not given to an agent.
+- **An agent gets the tools only when the owner gives it the plugin**, as with Web search. What a tool answers is a text of a stranger, and the agent is told so.
+- **Without a container app** the plugin installs, its skills and its page work, and its tools say why they do not.
+
 ### Stages from here
 
 | # | Stage | Done when |
