@@ -248,6 +248,7 @@ A container starts in about 3 to 4 seconds. Linux is tried only in part, so it g
 - **The images are a fixed list in Corpo**, each by its checksum. A plugin names one and never brings its own. Corpo downloads an image only after a click of the owner.
 - **The list of tools is fixed at the install.** The plugin names each tool in its own part of plugin.json, and the owner reads it. A tool that the program offers and that is not named there is not given to an agent.
 - **An agent gets the tools only when the owner gives it the plugin**, as with Web search. What a tool answers is a text of a stranger, and the agent is told so.
+- **At most 6 containers start in a minute**, for all agents together. Docker Desktop 4.41.2 needs about 200 MB for each start, also for the plainest container, and gives it back only a minute later. About 65 starts in seven minutes used up the memory of its machine, and other containers of the owner were killed.
 - **Without a container app** the plugin installs, its skills and its page work, and its tools say why they do not.
 
 ### Stages from here

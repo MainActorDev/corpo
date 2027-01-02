@@ -4,26 +4,30 @@ import type { Store } from '../db/store.ts'
 import type { Engine } from '../engine/engine.ts'
 import { OwnerError } from '../engine/errors.ts'
 import { clean, inOrder } from '../engine/skill-files.ts'
+import { mayGetPlugins } from '../engine/coordinator.ts'
 import { filesOfVersion, mustSkillVersion } from '../engine/skills.ts'
+import { mayUse } from '../plugins/access.ts'
 import type { Catalogue, Folder } from '../plugins/catalogue.ts'
 import { checkSkills, installedPlugin, installedPlugins, newAsks, OTHER_MAKER, skillsOfPlugin, type Installed } from '../plugins/installed.ts'
 import { asksOf, textOf, type PluginFacts } from '../plugins/manifest.ts'
 import { isOlder, type Packages, type Waiting } from '../plugins/packages.ts'
 import { PERMISSIONS } from '../plugins/permissions.ts'
+import { fullName } from '../plugins/tools/names.ts'
 
 /** What a plugin in the code says for the fields that only a folder can fill. */
-const NOTHING: PluginExtras = { publisher: null, page: null, data: [], asks: [], needs: [], services: [], programs: [], schedule: null, notRun: [], notes: [] }
+const NOTHING: PluginExtras = { publisher: null, page: null, data: [], ownTools: [], asks: [], needs: [], services: [], programs: [], schedule: null, notRun: [], notes: [] }
 const NO_PACKAGE: PluginPackage = { fileName: null, waitingSince: null, isOlder: null }
 const packageOf = (w: Waiting, p: Installed | undefined): PluginPackage =>
   ({ fileName: w.fileName, waitingSince: w.waitingSince, isOlder: p && w.folder.problem === null ? isOlder(w.folder.facts.version, p.version) : null })
 
-export function pluginPages(engine: Engine, catalogue: Catalogue, packages: Packages, ofCorpo: () => Omit<PluginInfo, keyof PluginExtras | keyof PluginPackage | 'origin' | 'kind' | 'skills' | 'update' | 'installedAt'>[]) {
+export function pluginPages(engine: Engine, catalogue: Catalogue, packages: Packages, ofCorpo: () => Omit<PluginInfo, keyof PluginExtras | keyof PluginPackage | 'origin' | 'kind' | 'skills' | 'update' | 'installedAt' | 'run'>[]) {
   const { store } = engine
 
   /** The name of a plugin that agents or the owner can use now. */
   const nameOf = (id: string): string | undefined => engine.plugins.find(p => p.id === id)?.manifest(store).name ?? installedPlugin(store, id)?.facts.name
   const extras = (f: PluginFacts): PluginExtras => ({
     publisher: f.publisher, page: f.page && { title: f.page.title }, data: f.data.map(id => ({ id, text: PERMISSIONS[id].text })), asks: asksOf(f),
+    ownTools: f.tools.map(t => ({ ...t, calledAs: fullName(f.id, t.name) })),
     needs: f.needs.map(n => { const name = nameOf(n.id); return { ...n, name: name ?? n.id, isThere: name !== undefined } }),
     services: f.services, programs: f.programs, schedule: f.schedule, notRun: f.notRun, notes: f.notes,
   })
@@ -35,7 +39,8 @@ export function pluginPages(engine: Engine, catalogue: Catalogue, packages: Pack
   function installedInfo(p: Installed): PluginInfo {
     const waiting = p.origin === 'file' ? packages.one(p.id) : undefined
     return {
-      id: p.id, name: p.facts.name, version: p.version, about: p.facts.about, tools: [], access: [], secret: null, service: null, agents: [],
+      id: p.id, name: p.facts.name, version: p.version, about: p.facts.about, tools: [], access: [], secret: null, service: null,
+      agents: p.facts.program ? mayGetPlugins(store).map(a => ({ ...a, allowed: mayUse(store, p.id, a.id) })) : [], run: engine.programs.stateOf(p),
       ...extras(p.facts), kind: 'installed', origin: p.origin, skills: skillsOfPlugin(store, p.id), update: updateOf(p, p.origin === 'file' ? waiting?.folder : catalogue.one(p.id)), installedAt: p.installed_at,
       ...(waiting ? packageOf(waiting, p) : NO_PACKAGE),
     }
@@ -58,7 +63,7 @@ export function pluginPages(engine: Engine, catalogue: Catalogue, packages: Pack
   return {
     plugins: (): PluginsAnswer => store.read(() => ({
       plugins: [
-        ...ofCorpo().map((p): PluginInfo => ({ ...p, ...NOTHING, ...NO_PACKAGE, kind: 'corpo', origin: null, publisher: 'Corpo', skills: [], update: null, installedAt: null })),
+        ...ofCorpo().map((p): PluginInfo => ({ ...p, ...NOTHING, ...NO_PACKAGE, kind: 'corpo', origin: null, publisher: 'Corpo', skills: [], update: null, installedAt: null, run: null })),
         ...installedPlugins(store).map(installedInfo),
       ],
     })),

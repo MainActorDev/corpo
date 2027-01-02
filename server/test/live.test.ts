@@ -16,6 +16,7 @@ import { call, closeFakes, fakeTavily, fakeZai, finish, plays, step, turns, work
 import { standIn, taskTitle } from './support/model.ts'
 import { pluginFiles, shelf, yesTo } from './support/plugins.ts'
 import { addAgent, seedChain, stateOf, until } from './support/setup.ts'
+import { fakeDocker, toolSite } from './support/tools.ts'
 import { openSite, signedIn, type Browser, type Site, type SiteOptions } from './support/web.ts'
 import { packed } from './support/zip.ts'
 
@@ -529,6 +530,45 @@ describe('a page that follows live updates', () => {
     await step('a stopped task', () => engine.stopTask(c.give(worker, 'Stop', 'SCRIPT hand_in', projects[0]).taskId))
     page.stop()
     expect(page.cuts).toBeGreaterThan(4)
+  })
+
+  it('does the same for the tools of plugins and for Docker', async () => {
+    const port = await freePort()
+    const fake = fakeDocker({ hasImage: false })
+    const c = await toolSite({ fake, origin: `http://127.0.0.1:${port}` })
+    open.add(c)
+    await c.app.listen({ host: '127.0.0.1', port })
+    const urls = ['/api/containers', '/api/plugins', '/api/agents', `/api/agents/${c.manager}`]
+    const [page, fresh] = [new Page(port, c.b), new Page(port, c.b)]
+    await page.load('/api/containers')
+    for (const url of urls) await page.load(url)
+    page.connect()
+    const plain = (p: Page, url: string) => { const { asOf: _asOf, day: _day, checkedAt: _checkedAt, ...rest } = p.answers.get(url) as Read & { day?: unknown; checkedAt?: unknown }; return JSON.parse(JSON.stringify(rest)) as unknown }
+    const step = async (what: string, changes: string[], change: () => unknown, isOver = () => true) => {
+      const before = new Map(urls.map(url => [url, plain(page, url)]))
+      await change()
+      await until(what, isOver)
+      await page.reaches(c.store.lastEventId())
+      for (const url of urls) {
+        await fresh.load(url)
+        expect(plain(page, url), `${what}: ${url}`).toEqual(plain(fresh, url))
+      }
+      for (const url of changes) expect(plain(page, url), `${what} changes ${url}`).not.toEqual(before.get(url))
+    }
+    await step('an install', ['/api/plugins', `/api/agents/${c.manager}`], () => c.install({ tools: ['echo'] }, []))
+    await step('access', ['/api/plugins', '/api/agents', `/api/agents/${c.manager}`], () => c.post('/api/plugins/tools/access', { agentId: c.manager, allowed: true }))
+    const events = (type: string) => c.store.all('select 1 from event where type=?', type).length
+    await step('the download', ['/api/containers', '/api/plugins'], () => c.post('/api/containers/image'), () => events('containers.progress') >= 2)
+    await step('a try', [], () => c.post('/api/plugins/tools/try'))
+    fake.set({ refuses: 125 })
+    await step('a failure in a run', ['/api/plugins'], async () => {
+      // A new version, so that its list is not known yet.
+      await c.install({ tools: ['echo'], version: '2.0.0' }, [])
+      const tools = c.engine.programs.forRun({ claim: {} as never, callId: () => '' }, c.manager)
+      await tools.prepare(undefined)
+      await tools.close()
+    }, () => events('plugin.trouble') === 1)
+    page.stop()
   })
 
   it('does the same for plugins, the catalogue and what the page of a plugin has read', async () => {

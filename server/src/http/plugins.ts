@@ -1,9 +1,10 @@
 // Plugins: the list, the catalogue, installing and removing, the link to a page, and what a page asks for.
 import type { FastifyInstance } from 'fastify'
 import * as z from 'zod'
-import type { InstallPluginAnswer, PluginCallAnswer, PluginPageAnswer, RemovePluginAnswer } from '../api-types.ts'
+import type { InstallPluginAnswer, PluginCallAnswer, PluginPageAnswer, RemovePluginAnswer, TryPluginAnswer } from '../api-types.ts'
 import type { Store } from '../db/store.ts'
-import { once } from '../engine/owner.ts'
+import { OwnerError } from '../engine/errors.ts'
+import { once, seenRequest } from '../engine/owner.ts'
 import type { Engine } from '../engine/engine.ts'
 import type { PageLinks } from '../pages/address.ts'
 import type { Catalogue } from '../plugins/catalogue.ts'
@@ -21,6 +22,7 @@ const Install = z.object({
   replace: z.array(z.string().max(100)).max(200).optional(),
 })
 const Remove = z.object({ requestId, withSkills: z.boolean() })
+const Try = z.object({ requestId })
 const Call = z.object({ tool: z.string().max(100), args: z.record(z.string(), z.unknown()).default({}) })
 
 export const CALLS = { most: 30, windowMs: 10_000 } as const
@@ -65,6 +67,21 @@ export function pluginRoutes(app: FastifyInstance, engine: Engine, catalogue: Ca
     const { id } = Id.parse(req.params)
     const { requestId, withSkills } = Remove.parse(req.body)
     return once(store, requestId, req.person, ['remove-plugin', id, String(withSkills)], () => ({ removed: true as const, skills: removePlugin(store, id, withSkills) }))
+  })
+
+  app.post('/api/plugins/:id/try', async (req): Promise<TryPluginAnswer> => {
+    const { id } = Id.parse(req.params)
+    const { requestId } = Try.parse(req.body)
+    const what = ['try-plugin', id]
+    const seen = seenRequest<Omit<TryPluginAnswer, 'asOf'>>(store, requestId, what)
+    if (seen) return seen
+    const p = mustInstalled(store, id)
+    if (!p.facts.program) throw new OwnerError('bad_input', 'This plugin has no tools that Corpo can run.')
+    const result = await engine.programs.tryOut(p)
+    return once(store, requestId, req.person, what, () => {
+      store.event('plugin.tried', {}, { plugin: id, works: result.works })
+      return result
+    })
   })
 
   app.get('/api/plugins/:id/page', async (req): Promise<PluginPageAnswer> => store.read(() => {

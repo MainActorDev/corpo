@@ -9,6 +9,7 @@ import { MAX_OUTPUT_TOKENS } from '../engine/runner.ts'
 import { setUse } from '../engine/skills.ts'
 import type { Models } from '../models/store.ts'
 import { changeAccess } from '../plugins/access.ts'
+import { pluginsWithTools } from '../plugins/installed.ts'
 import { agentPages } from '../views/agents.ts'
 import { BOUNDS } from '../views/settings.ts'
 import { id, line, requestId, whole } from './input.ts'
@@ -52,7 +53,7 @@ export function agentRoutes(app: FastifyInstance, engine: Engine, models: Models
       const agentId = addAgent(store, f)
       if (modelId !== null) models.choose(agentId, modelId)
       if (backup !== 'same') models.chooseBackup(agentId, backup)
-      for (const plugin of plugins) changeAccess(store, engine.plugins, plugin, agentId, true)
+      for (const plugin of plugins) changeAccess(store, [...engine.plugins, ...pluginsWithTools(store)], plugin, agentId, true)
       for (const { skillId, ...use } of skills) setUse(store, skillId, agentId, { on: true, ...use })
       return { agentId }
     })

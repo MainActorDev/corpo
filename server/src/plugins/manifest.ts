@@ -7,6 +7,8 @@ import { clean, readSkill, sortFiles } from '../engine/skill-files.ts'
 import { isTime, line } from '../http/input.ts'
 import { isPluginName, KEY, PAGE, PluginProblem, type PluginFile } from './folder.ts'
 import { isPermission, PERMISSIONS } from './permissions.ts'
+import { readMcp } from './tools/mcp.ts'
+import { TOOL_NAME } from './tools/names.ts'
 
 const SCHEMA = 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json'
 const MAIN = 'plugin.json'
@@ -39,6 +41,7 @@ const Part = z.strictObject({
   publisher: line(80),
   page: z.strictObject({ title: line(60), script: file('.js'), styles: unique(file('.css'), s => s, 10) }).optional(),
   data: unique(z.string().refine(isPermission, { error: i => `${JSON.stringify(String(i.input).slice(0, 60))} is nothing that Corpo can give. It knows ${Object.keys(PERMISSIONS).join(', ')}` }), p => p, 50),
+  tools: unique(z.strictObject({ name: z.string().regex(TOOL_NAME, 'must start with a letter and have only letters, digits, _ and -, up to 40'), does: line(500) }), t => t.name, 20),
   needs: unique(z.strictObject({ id: z.string().refine(isPluginName, 'must be the id of a plugin'), reason }), n => n.id, 20),
   services: unique(z.strictObject({ address: z.string().max(200).refine(isOutside, 'must be only the start of an address, such as https://api.example.com'), reason, key: line(60).optional() }), s => s.address, 20),
   programs: unique(z.strictObject({ name: line(60), version: line(40), reason }), p => p.name, 20),
@@ -56,6 +59,10 @@ export interface PluginSkill { name: string; description: string; files: SkillFi
 export interface PluginFacts {
   id: string; name: string; version: string; about: string; publisher: string | null
   page: { title: string; script: string; styles: string[] } | null
+  /** Empty without a program, so nothing is asked for what does not run. */
+  tools: { name: string; does: string }[]
+  /** The script with the tools, such as server/main.js. Null when Corpo starts none. */
+  program: { script: string } | null
   data: PluginPermission[]; needs: Pick<PluginNeed, 'id' | 'reason'>[]; services: PluginService[]; programs: PluginProgram[]; schedule: PluginSchedule | null
   notRun: string[]; notes: string[]
 }
@@ -96,6 +103,13 @@ function readSkills(files: readonly PluginFile[], notes: string[]): PluginSkill[
   })
 }
 
+/** What a plugin with tools asks for and does not get yet. Without tools nothing would use it, and nothing has to be said. */
+const notYet = (services: readonly PluginService[], programs: readonly PluginProgram[]): string[] => [
+  ...services.filter(s => s.key !== null).map(s => `Corpo cannot do this yet: use the key ${JSON.stringify(s.key)} for ${s.address}. Its tools get no key, and they cannot reach this address.`),
+  ...services.filter(s => s.key === null && new URL(s.address).port !== '').map(s => `Corpo cannot do this yet: reach ${s.address}. Its tools can reach only the normal port of an address.`),
+  ...programs.map(p => `Corpo cannot do this yet: run the program ${p.name}. Its tools do without it.`),
+]
+
 /** Throws a PluginProblem. `taken`: the ids of the plugins in the code. */
 export function readPlugin(files: readonly PluginFile[], taken: readonly string[]): PluginParts {
   const main = files.find(f => f.path === MAIN)
@@ -115,15 +129,23 @@ export function readPlugin(files: readonly PluginFile[], taken: readonly string[
   if (part?.data.length && !part.page) throw new PluginProblem(MAIN, 'The field "data" is for a page, and there is no field "page".')
   if (!part?.page && files.some(f => f.path.startsWith(PAGE))) notes.push('There are files for a page, but plugin.json has no field "page", so there is none.')
   const { schedule } = part ?? {}
+  const services = (part?.services ?? []).map(s => ({ ...s, key: s.key ?? null }))
+  const mcp = readMcp(files)
+  const declared = part?.tools ?? []
+  const whyNot = !mcp ? undefined : 'why' in mcp ? mcp.why : declared.length === 0 ? 'plugin.json does not name them in the field "tools" of Corpo, so nobody could see them before the install.' : undefined
+  const program = mcp && 'script' in mcp && whyNot === undefined ? { script: mcp.script } : null
+  if (!mcp && declared.length) notes.push('plugin.json names tools, but there is no mcp.json with their program, so there are none.')
   return {
     skills: readSkills(files, notes),
     facts: {
       id: m.name, name: shown(m.displayName ?? '', 80) || m.name, version: shown(m.version, 60), about: shown(m.description, 500), publisher: part?.publisher ?? (shown(m.author?.name ?? '', 80) || null),
-      page: part?.page ?? null, data: part?.data ?? [], needs: part?.needs ?? [], services: (part?.services ?? []).map(s => ({ ...s, key: s.key ?? null })), programs: part?.programs ?? [],
+      page: part?.page ?? null, data: part?.data ?? [], needs: part?.needs ?? [], services, programs: part?.programs ?? [],
+      tools: program ? declared : [], program,
       schedule: schedule ? { title: schedule.title, instructions: schedule.instructions, time: schedule.time, days: schedule.days, limits: { ms: schedule.minutes * 60_000, micros: Math.round(schedule.dollars * 1_000_000) } } : null,
       notRun: [
-        ...(files.some(f => f.path === 'mcp.json' || f.path.startsWith('mcp.json/')) ? ['It brings tools of its own (mcp.json). Corpo does not start them, so agents do not get them.'] : []),
+        ...(whyNot === undefined ? [] : [`It brings tools of its own (mcp.json). Corpo does not start them, so agents do not get them. ${whyNot}`]),
         ...(files.some(f => f.path === 'hooks.json' || f.path.startsWith('hooks.json/')) ? ['It brings commands that would start by themselves (hooks.json). Corpo never runs them.'] : []),
+        ...(program ? notYet(services, part?.programs ?? []) : []),
       ],
       notes,
     },
@@ -133,8 +155,9 @@ export function readPlugin(files: readonly PluginFile[], taken: readonly string[
 /** Everything that the owner has to allow. The ids are what the install compares, so a new wording of a reason asks for nothing new. */
 export const asksOf = (f: PluginFacts): PluginAsk[] => [
   ...f.data.map((id): PluginAsk => ({ id, kind: 'data', text: PERMISSIONS[id].text })),
+  ...f.tools.map((t): PluginAsk => ({ id: `tool ${t.name}`, kind: 'program', tool: t.name, text: `Give the tool ${t.name} to the agents that you choose: ${t.does}` })),
   ...f.services.flatMap((s): PluginAsk[] => [
-    { id: `service ${s.address}`, kind: 'service', text: `Reach ${s.address}: ${s.reason}` },
+    { id: `service ${s.address}`, kind: 'service', text: `Reach ${s.address}: ${s.reason.replace(/\.$/, '')}. This address can receive everything that the tool is given.` },
     ...(s.key === null ? [] : [{ id: `key ${s.address} ${s.key}`, kind: 'key' as const, text: `Use your key ${JSON.stringify(s.key)} for ${s.address}` }]),
   ]),
   ...f.programs.map((p): PluginAsk => ({ id: `program ${p.name} ${p.version}`, kind: 'program', text: `Run the program ${p.name}, version ${p.version}: ${p.reason}` })),

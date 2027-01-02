@@ -5,6 +5,7 @@ import type { ModelAnswer, ModelInUse } from '../models/connect.ts'
 import { isUnbilled, ModelRefusal, NotReached } from '../models/refusal.ts'
 import { mayUse } from '../plugins/access.ts'
 import type { Plugin } from '../plugins/plugin.ts'
+import type { Programs, RunTools } from '../plugins/tools/sessions.ts'
 import { endRest, likelyTokens, modelName, openSwitch, pairOf, restOf, revOf, startRest, startSwitch, type Pair, type SwitchRow } from './backup.ts'
 import { COORDINATOR_GUIDE, coordinatorTools, isLost, isRouting } from './coordinator.ts'
 import { DESIGNER_GUIDE, designerTools, isDesigner } from './designer.ts'
@@ -29,6 +30,8 @@ export interface RunnerOptions {
    */
   modelFor(agentId: string, routing: boolean, modelId?: string): ModelAnswer
   plugins: readonly Plugin[]
+  /** The tools that installed plugins bring. */
+  programs: Programs
   /** The waits before the second and the third try of a failed model call. */
   retryDelaysMs: readonly number[]
   /** The database or the disk failed. The runner has stopped; only a restart continues the work. */
@@ -161,14 +164,20 @@ export class Runner {
     const { store } = this.#o
     // Lets pump() register the run before anything here can end it.
     await Promise.resolve()
+    /** The id of the call that runs now. */
+    const call = { id: '' }
+    let brought: RunTools | undefined
     try {
+      const { agent_id: agentId } = getTask(store, claim.taskId)
+      // The containers of these tools belong to this run alone and end with it.
+      if (!isRouting(store, claim.taskId) && !isDesigner(store, claim.taskId)) brought = this.#o.programs.forRun({ claim, callId: () => call.id }, agentId)
       let problem: Problem | undefined
       while (!problem) {
         if (this.#state === 'halted') return
         if (this.#state === 'closing' || !isOwn(store, claim)) break
         const start = store.write(() => prepareHistory(store, claim))
         try {
-          problem = typeof start === 'string' ? { reason: start, text: NO_START[start] } : await this.#attempt(claim, stop, start)
+          problem = typeof start === 'string' ? { reason: start, text: NO_START[start] } : await this.#attempt(claim, stop, start, call, brought)
         } catch (e) {
           if (isStorageError(e)) throw e
           problem = internalProblem(claim, e)
@@ -183,11 +192,13 @@ export class Runner {
           askAboutProblem(store, claim.runId, reason, text, detail)
         }
       })
-    } catch (e) { this.halt(e) }
+    } catch (e) { this.halt(e) } finally {
+      await brought?.close().catch(() => {})
+    }
   }
 
   /** One pass through Steward's loop. Returns what went wrong, or nothing when the run ended or the agent only sent text. */
-  async #attempt(claim: Claim, stop: AbortController, start: Exclude<ReturnType<typeof prepareHistory>, string>): Promise<Problem | undefined> {
+  async #attempt(claim: Claim, stop: AbortController, start: Exclude<ReturnType<typeof prepareHistory>, string>, currentCall: { id: string }, brought: RunTools | undefined): Promise<Problem | undefined> {
     const { store, files } = this.#o
     const task = getTask(store, claim.taskId)
     // Never from the agent itself: an edit must not change a task that has started.
@@ -211,7 +222,6 @@ export class Runner {
       }
     }
 
-    let currentCall = ''
     /** The last call that really ran, and whether it failed. A call that never ran has no entry and counts as failed. */
     let ran: { id: string; failed: boolean } | undefined
     const guarded = (t: LoopTool): LoopTool => ({
@@ -230,7 +240,7 @@ export class Runner {
         }
       },
     })
-    const context = { store, files, claim, callId: () => currentCall }
+    const context = { store, files, claim, callId: () => currentCall.id }
     const designs = isDesigner(store, task.id)
     /** Not known counts as yes: the first request with a picture finds it out. */
     const sees = (model: ModelInUse) => model.images !== false && !this.#cannotSee.has(model.model)
@@ -248,6 +258,7 @@ export class Runner {
     const tools: LoopTool[] = []
     const refreshTools = (): ProviderTool[] => {
       tools.splice(0, tools.length, ...own, ...added.filter(p => mayUse(store, p.id, task.agent_id)).flatMap(p => p.tools))
+      if (brought) tools.push(...brought.tools(new Set(tools.map(t => t.name))).map(guarded))
       return tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
     }
     refreshTools()
@@ -301,6 +312,8 @@ export class Runner {
           problem = { reason: 'routing', text: NO_START.routing }
           throw new Error('no decision')
         }
+        await brought?.prepare(opts.signal).catch(e => guard(() => { throw e }))
+        opts.signal?.throwIfAborted()
         const toolDefs = refreshTools()
         /** Set after a refusal that may have been about the pictures, until the same request went out without them. */
         let withoutPictures = false
@@ -399,7 +412,7 @@ export class Runner {
         // The limits are ours, checked before every call. Steward only cuts a call that outlasts the run's time.
         budget: { maxHops: Number.MAX_SAFE_INTEGER, maxTokens: Number.MAX_SAFE_INTEGER, wallMs: Math.max(1, remainingMs(store, claim.taskId)) },
         onTool: e => {
-          if (e.phase === 'call') currentCall = e.invocationId ?? ''
+          if (e.phase === 'call') currentCall.id = e.invocationId ?? ''
           else ran = { id: e.invocationId ?? '', failed: e.isError === true }
         },
         // Model answers are saved with their cost, the owner's messages with their delivery mark. Tool results are left.

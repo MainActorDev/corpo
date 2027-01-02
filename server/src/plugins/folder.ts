@@ -7,11 +7,16 @@ import { extname, join } from 'node:path'
 /** The key of Corpo in "extensions", and the name of the folder for its files, as the open format asks for both. */
 export const KEY = 'io.github.mainactordev.corpo'
 export const PAGE = `${KEY}/page/`
+/** The program with the tools of a plugin. */
+export const PROGRAM = 'server/'
 export const LIMITS = { files: 200, folders: 200, total: 5_000_000, file: 1_000_000, path: 200 } as const
 /** What a page may be made of. There is no HTML, because Corpo writes that itself. */
 export const PAGE_TYPES: Readonly<Record<string, string>> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
 }
+
+/** What the program of a plugin may be made of. It runs in a container, and compiled code has no place in it. */
+const PROGRAM_TYPES: readonly string[] = ['.js', '.mjs', '.cjs', '.json']
 
 /** Why a plugin cannot be used. The message is plain English, names the file and may be shown. */
 export class PluginProblem extends Error {
@@ -70,6 +75,7 @@ export function nameList() {
     },
     addFile(path: string): void {
       if (path.startsWith(PAGE) && !Object.hasOwn(PAGE_TYPES, extname(path))) refuse(path, 'A page may have only files of the kinds js, css, png, jpg, webp, svg and woff2.')
+      if (path.startsWith(PROGRAM) && !PROGRAM_TYPES.includes(extname(path))) refuse(path, 'The folder server may have only files of the kinds js, mjs, cjs and json.')
       if (files.push(path) > LIMITS.files) refuse(path, `This is one file too many. A plugin may have ${LIMITS.files}.`)
     },
     /** All files, sorted by path. */

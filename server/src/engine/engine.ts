@@ -6,6 +6,8 @@ import { openFileStore, type FileStore } from '../files.ts'
 import type { ModelAnswer } from '../models/connect.ts'
 import { dropOldPackages } from '../plugins/packages.ts'
 import type { Plugin } from '../plugins/plugin.ts'
+import type { Docker } from '../plugins/tools/docker.ts'
+import { openPrograms, type ProgramsOptions } from '../plugins/tools/sessions.ts'
 import { makeAgent, type NewAgent } from './agents.ts'
 import { getLimits, saveLimits, type Limits } from './limits.ts'
 import { CameraDesk } from './looks.ts'
@@ -34,6 +36,10 @@ export interface EngineOptions {
   files?: FileStore
   /** Left out, the page camera that uses the folder "camera" in the data folder. */
   camera?: PageCamera
+  /** Left out, the tools of installed plugins do not run. */
+  docker?: Docker
+  /** For tests of these tools. */
+  programs?: Pick<ProgramsOptions, 'guard' | 'times'>
 }
 
 const SWEEP_MS = 60_000
@@ -54,10 +60,11 @@ export function openEngine(options: EngineOptions) {
     unlock()
     throw e
   }
+  const programs = openPrograms({ store, dataDir: options.dataDir, docker: options.docker, ...options.programs })
   const runner = new Runner({
     store, files, bootId,
     modelFor: options.modelFor,
-    plugins: options.plugins ?? [],
+    plugins: options.plugins ?? [], programs,
     retryDelaysMs: options.retryDelaysMs ?? [1000, 4000],
     onHalt: e => (options.onHalt ?? (() => console.error('The engine stopped: the database or the disk failed.')))(e),
   })
@@ -80,10 +87,13 @@ export function openEngine(options: EngineOptions) {
   return {
     store,
     plugins: options.plugins ?? [],
+    /** The tools of installed plugins. */
+    programs,
 
     /** Puts the runs of a process that is gone back in the queue and starts working. */
     start(): void {
       recoverRuns(store, bootId)
+      programs.begin()
       runner.start()
       desk.start()
       try { runSchedules(store) } catch (e) { runner.halt(e) }
@@ -98,6 +108,7 @@ export function openEngine(options: EngineOptions) {
       clearInterval(timer)
       desk.close()
       await runner.close()
+      await programs.close()
       store.db.close()
       unlock()
     },

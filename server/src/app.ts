@@ -11,6 +11,7 @@ import { answerOf, Problem, toProblem } from './http/problem.ts'
 import { accountRoutes, workRoutes } from './http/routes.ts'
 import { agentRoutes } from './http/agents.ts'
 import { briefRoutes } from './http/briefs.ts'
+import { containerRoutes } from './http/containers.ts'
 import { designRoutes } from './http/design.ts'
 import { modelRoutes } from './http/models.ts'
 import { packageRoutes } from './http/packages.ts'
@@ -112,6 +113,7 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   skillRoutes(app, engine)
   briefRoutes(app, engine)
   scheduleRoutes(app, engine)
+  containerRoutes(app, engine)
   const shelf = openCatalogue(catalogue, engine.plugins.map(p => p.id))
   const packages = openPackages(engine.store, shelf)
   pluginRoutes(app, engine, shelf, packages, links, pluginsOfCorpo(engine, keys, search))

@@ -169,7 +169,7 @@ describe('plugin.json', () => {
     // Another program's part is not judged, an unknown field is only reported, and a version may be anything.
     const { facts, skills } = read({ part: null, version: 'next one', more: { displayName: ' ', description: 'Two\nlines\u202e', author: { name: 'Ann' }, color: 'red', extensions: { 'com.example.other': { any: [1] } } } })
     expect(facts).toEqual({
-      id: 'sample', name: 'sample', version: 'next one', about: 'Two lines', publisher: 'Ann', page: null, data: [], needs: [], services: [], programs: [], schedule: null, notRun: [],
+      id: 'sample', name: 'sample', version: 'next one', about: 'Two lines', publisher: 'Ann', page: null, data: [], needs: [], services: [], programs: [], tools: [], program: null, schedule: null, notRun: [],
       notes: ['The field "color" in plugin.json is not known and does nothing.'],
     })
     expect(skills.map(s => s.name)).toEqual(['sample-skill'])
@@ -194,7 +194,7 @@ describe('plugin.json', () => {
 
   it('never runs tools and commands, and leaves out a skill that is not right without losing the others', () => {
     const { facts, skills } = read({ skills: { good: 'x' }, files: { 'mcp.json': '{}', 'hooks.json': '{}', 'skills/other/SKILL.md': skillText('name-of-another'), 'skills/broken/SKILL.md': 'x', 'skills/none/readme.md': 'x', 'skills/good/a.png': Buffer.from([255, 0]), 'skills/good/b.md': 'a\u200bb' } })
-    expect(facts.notRun).toEqual(['It brings tools of its own (mcp.json). Corpo does not start them, so agents do not get them.', 'It brings commands that would start by themselves (hooks.json). Corpo never runs them.'])
+    expect(facts.notRun).toEqual(['It brings tools of its own (mcp.json). Corpo does not start them, so agents do not get them. mcp.json must have the fields "$schema" and "mcpServers", and no others.', 'It brings commands that would start by themselves (hooks.json). Corpo never runs them.'])
     expect(skills.map(s => [s.name, s.files.map(f => f.path), s.files[1]?.text])).toEqual([['good', ['SKILL.md', 'b.md'], 'ab']])
     expect(facts.notes.sort()).toEqual([
       '1 character that nobody can see were taken out of skills/good/b.md.', 'The file skills/good/a.png is left out: not a text file.',
@@ -238,19 +238,19 @@ describe('the catalogue', () => {
       schedule: { title: 'Daily', instructions: 'Do it.', time: '06:00', days: [7, 1, 1], minutes: 10, dollars: 0.5 },
     } })
     const data: PluginInfo['data'] = [{ id: 'briefs.read', text: 'Read the briefs of all projects, with their stories and your marks' }, { id: 'schedules.read', text: 'See the schedules of agents that use a skill of this plugin: project, title, next start and last run' }]
-    const asks: PluginAsk[] = [...data.map(d => ({ ...d, kind: 'data' as const })), { id: 'service https://api.example.com', kind: 'service', text: 'Reach https://api.example.com: Weather' },
+    const asks: PluginAsk[] = [...data.map(d => ({ ...d, kind: 'data' as const })), { id: 'service https://api.example.com', kind: 'service', text: 'Reach https://api.example.com: Weather. This address can receive everything that the tool is given.' },
       { id: 'key https://api.example.com Weather key', kind: 'key', text: 'Use your key "Weather key" for https://api.example.com' }, { id: 'program ffmpeg 7.1', kind: 'program', text: 'Run the program ffmpeg, version 7.1: Video' }]
     const all = {
       id: 'sample', name: 'Sample One', version: '1.0.0', about: 'About it.', publisher: 'Somebody', page: { title: 'Sample' }, data, asks,
       needs: [{ id: 'news-feeds', reason: 'Feeds', name: 'News feeds', isThere: true }, { id: 'absent', reason: 'More', name: 'absent', isThere: false }],
       services: [{ address: 'https://api.example.com', reason: 'Weather', key: 'Weather key' }], programs: [{ name: 'ffmpeg', version: '7.1', reason: 'Video' }],
-      schedule: { title: 'Daily', instructions: 'Do it.', time: '06:00', days: [1, 7], limits: { ms: 600_000, micros: 500_000 } }, notRun: [], notes: [],
+      schedule: { title: 'Daily', instructions: 'Do it.', time: '06:00', days: [1, 7], limits: { ms: 600_000, micros: 500_000 } }, notRun: [], notes: [], ownTools: [],
     }
     const entry = await c.entry()
     expect(entry).toEqual({ ...all, state: 'ready', problem: null, checksum: approve(c.shelf.dir, 'sample').checksum, installed: null, newAsks: asks, skills: [{ name: 'sample-skill', description: 'How to do it.', existing: null, changedByYou: false, will: 'add', needsYes: false }], origin: 'catalogue', fileName: null, waitingSince: null, isOlder: null } satisfies CataloguePlugin)
     await c.install()
     const [skill] = await c.skills()
-    expect(await c.info()).toEqual({ ...all, kind: 'installed', tools: [], access: [], secret: null, service: null, agents: [], skills: [{ id: skill!.id, name: 'sample-skill', version: 1, changedByYou: false, canRemove: true }], update: null, installedAt: NOW, origin: 'catalogue', fileName: null, waitingSince: null, isOlder: null } satisfies PluginInfo)
+    expect(await c.info()).toEqual({ ...all, kind: 'installed', tools: [], access: [], secret: null, service: null, agents: [], run: null, skills: [{ id: skill!.id, name: 'sample-skill', version: 1, changedByYou: false, canRemove: true }], update: null, installedAt: NOW, origin: 'catalogue', fileName: null, waitingSince: null, isOlder: null } satisfies PluginInfo)
     expect(await c.entry()).toMatchObject({ state: 'installed', installed: { version: '1.0.0', at: NOW }, newAsks: [] })
     // A suggestion never makes a schedule.
     expect(c.store.all('select * from schedule')).toEqual([])

@@ -150,6 +150,10 @@ export class LiveStreams {
         ...ids('select question_id id from decision').map(id => `/api/decisions/${id}`), ...allSchedules(),
         ...ids('select id from project').map(id => `/api/projects/${id}/posts`), ...ids('select id from thread where hidden=0').map(id => `/api/threads/${id}`)]
     }
+    if (kind === 'containers') return ['/api/containers', ...(e.type === 'containers.changed' ? ['/api/plugins'] : [])]
+    // The call itself comes with its messages.
+    if (e.type === 'plugin.called') return thread
+    if (e.type === 'plugin.tried' || e.type === 'plugin.trouble') return ['/api/plugins']
     if (e.type === 'plugin.service') return ['/api/plugins', '/api/spend']
     if (e.type === 'plugin.access') return ['/api/plugins', '/api/agents', `/api/agents/${String(e.data.agent)}`]
     // What is installed goes on while a package waits, so its page is not named.

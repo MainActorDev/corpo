@@ -4,6 +4,7 @@ import * as z from 'zod'
 import type { AgentUse, CheckSkillAnswer, RemovedCharacters, SkillDraft, SkillFile, SkillSetting, SkillUse } from '../api-types.ts'
 import { newId, type Store } from '../db/store.ts'
 import type { Plugin } from '../plugins/plugin.ts'
+import { fullName } from '../plugins/tools/names.ts'
 import { mustAgent } from './agents.ts'
 import { OwnerError } from './errors.ts'
 import { mustOwn } from './queue.ts'
@@ -37,7 +38,9 @@ export const settingsOfVersion = (store: Store, versionId: string) => formOf(fil
 
 /** The names of all tools that an agent of Corpo can have. */
 export const knownTools = (store: Store, plugins: readonly Plugin[]): Set<string> =>
-  new Set([...TOOLS, ...Object.values(OWN_TOOLS).flat(), OPEN_SKILL, ...plugins.flatMap(p => p.manifest(store).tools.map(t => t.name))])
+  new Set([...TOOLS, ...Object.values(OWN_TOOLS).flat(), OPEN_SKILL, ...plugins.flatMap(p => p.manifest(store).tools.map(t => t.name)),
+    // Not with the functions of installed.ts, because that file needs this one.
+    ...store.all<{ id: string; name: string }>(`select p.id, json_extract(t.value,'$.name') name from plugin p, json_each(p.facts,'$.tools') t`).map(t => fullName(t.id, t.name))])
 
 // What the owner does. All of it only inside write().
 
