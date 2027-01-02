@@ -23,8 +23,9 @@ import { call, closeFakes, fakeTavily, fakeZai, finish, plays, roleOf, step, tur
 import { checkHistory } from './support/model.ts'
 import { anthropicAt, CLAUDE, PLAIN, ZAI } from './support/models.ts'
 import { oldFolder } from './support/old.ts'
-import { yesTo } from './support/plugins.ts'
+import { pluginFiles, yesTo } from './support/plugins.ts'
 import { stateOf, tempDir, until } from './support/setup.ts'
+import { packed } from './support/zip.ts'
 
 const open = new Set<{ close(): unknown }>()
 afterEach(async () => {
@@ -391,7 +392,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([14, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([15, [], 'ok'])
       db.close()
       return dump(path)
     }
@@ -449,6 +450,8 @@ describe('who did it', () => {
 
     const install = yesTo(((await c.b.get('/api/catalogue')).json() as CatalogueAnswer).plugins.find(p => p.id === 'morning-brief')!)
     const ROUTES: [route: string, address: string, body?: () => object][] = [
+      ['/api/packages', `/api/packages?requestId=${randomUUID()}&fileName=a.zip`, () => packed(pluginFiles())],
+      ['/api/packages/:id/discard', '/api/packages/sample/discard'],
       ['/api/projects', '/api/projects', () => ({ name: 'p', goal: '' })],
       ['/api/projects/:id/posts', `/api/projects/${chat}/posts`, () => ({ text: 'Hello' })],
       ['/api/threads/:id/posts', `/api/threads/${task.threadId}/posts`, () => ({ text: 'Hello' })],
@@ -506,7 +509,8 @@ describe('who did it', () => {
     for (const [route, address, body] of ROUTES) {
       const before = store.lastEventId()
       const url = route === '/api/requests/:id/stop' ? `/api/requests/${store.get<{ id: string }>(`select id from work_request where project_id=? and state='open'`, chat)!.id}/stop` : address
-      const res = await c.post(url, body?.())
+      const content = body?.()
+      const res = Buffer.isBuffer(content) ? await c.b.send({ method: 'POST', url, payload: content, headers: { 'content-type': 'application/zip' } }) : await c.post(url, content)
       expect(res.statusCode, `${route}: ${res.body}`).toBe(200)
       const made = events(c, before)
       // The only one that changes nothing.

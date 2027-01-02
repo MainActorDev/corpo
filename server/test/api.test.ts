@@ -21,6 +21,8 @@ async function site(options?: SiteOptions): Promise<Site> {
 }
 const PUBLIC = ['GET /api/health', 'GET /api/me', 'POST /api/sign-in']
 const apiRoutes = (s: Site) => s.app.routeList.map(r => r.split(' ') as ['GET' | 'POST', string]).filter(([, url]) => url.startsWith('/api'))
+/** One route takes a .zip file and no JSON. Everything else about it is the same. */
+const typeOf = (url: string): string => url === '/api/packages' ? 'application/zip' : 'application/json'
 const filled = (url: string) => url.replace(/:\w+/g, 'x')
 const thread = async (b: Browser, id: string) => (await b.get(`/api/threads/${id}`)).json() as ThreadAnswer
 const lines = (steps: Step[]) => steps.map(s => [s.kind, s.tool, s.target, s.state])
@@ -33,7 +35,7 @@ describe('the guard', () => {
     const answered: string[] = []
     for (const [method, url] of routes) {
       for (const cookie of ['', 'corpo=', `corpo=${'A'.repeat(43)}`]) {
-        const res = await s.app.inject({ method, url: filled(url), headers: { ...sameOrigin(), cookie }, ...(method === 'POST' ? { payload: {} } : {}) })
+        const res = await s.app.inject({ method, url: filled(url), headers: { ...sameOrigin(), cookie, ...(method === 'POST' ? { 'content-type': typeOf(url) } : {}) }, ...(method === 'POST' ? { payload: '{}' } : {}) })
         if (PUBLIC.includes(`${method} ${url}`)) answered.push(`${method} ${url}`)
         else expect([method, url, res.statusCode, res.json().error]).toEqual([method, url, 401, 'not_signed_in'])
         expect(res.statusCode === 401).toBe(!PUBLIC.includes(`${method} ${url}`))
@@ -57,15 +59,15 @@ describe('the guard', () => {
     expect(changes.length).toBeGreaterThan(13)
     const host = new URL(ORIGIN).host
     const send = (url: string, headers: Record<string, string>, payload = '{}') =>
-      s.app.inject({ method: 'POST', url: filled(url), payload, headers: { host, cookie: b.cookie, 'content-type': 'application/json', ...headers } })
+      s.app.inject({ method: 'POST', url: filled(url), payload, headers: { host, cookie: b.cookie, 'content-type': typeOf(url), ...headers } })
     for (const [, url] of changes) {
       for (const headers of [{ 'sec-fetch-site': 'cross-site', origin: ORIGIN }, { 'sec-fetch-site': 'same-site' }, { 'sec-fetch-site': 'none' }, { origin: 'https://evil.example' }, { origin: 'null' }, {}]) {
         const res = await send(url, headers as Record<string, string>)
         expect([url, res.statusCode, res.json().error]).toEqual([url, 403, 'cross_origin'])
       }
-      for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/plain; application/json']) {
+      for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/plain; application/json', typeOf(url) === 'application/json' ? 'application/zip' : 'application/json', '']) {
         const res = await send(url, { origin: ORIGIN, 'content-type': type })
-        expect([url, type, res.statusCode, res.json().error]).toEqual([url, type, 415, 'not_json'])
+        expect([url, type, res.statusCode, res.json().error]).toEqual([url, type, 415, url === '/api/packages' ? 'not_zip' : 'not_json'])
       }
     }
     // None of it did anything, and the session is still there. An older browser without Sec-Fetch-Site may write.

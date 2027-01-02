@@ -5,6 +5,7 @@ import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import Pick from '../../parts/Pick.vue'
 import { useAnswer, useSignal } from '../../state/live'
+import { pluginAt } from '../../state/plugin-at'
 import { askForPlugin } from '../../state/plugin-changes'
 import { scheduleAt } from '../../state/schedules'
 import { listed } from '../../state/skills'
@@ -44,7 +45,7 @@ const made = computed(() => mine.value?.find(s => s.state === 'on') ?? mine.valu
 interface Todo { id: string, title: string, says: string, go?: string, to?: string }
 const todo = computed((): Todo[] => {
   const p = props.plugin
-  const list: Todo[] = p.needs.filter(n => !n.isThere).map(n => ({ id: `need-${n.id}`, title: `Install ${n.name}`, says: n.reason, go: `Look at ${n.name}`, to: `/plugins/${n.id}` }))
+  const list: Todo[] = p.needs.filter(n => !n.isThere).map(n => ({ id: `need-${n.id}`, title: `Install ${n.name}`, says: n.reason, go: `Look at ${n.name}`, to: pluginAt(n.id) }))
   if (names.value.length && !writer.value)
     list.push({ id: 'skill', title: 'Give an agent the skill', says: `Open an agent, and switch on ${listed(names.value)} there.`, go: 'Open Company', to: '/company' })
   const lacks = writer.value ? writer.value.missing : needs.value.map(n => n.name)

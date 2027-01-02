@@ -17,6 +17,8 @@ declare module 'fastify' {
     public?: true
     /** Answers under any host name, for a health check inside a container. */
     anyHost?: true
+    /** The only kind of content that the route takes, instead of JSON. Like JSON, no form of another website can send it. */
+    takes?: 'application/zip'
   }
 }
 
@@ -28,7 +30,8 @@ const isApi = (req: FastifyRequest): boolean => /^\/api(\/|$)/.test(req.routeOpt
 export function checkOrigin(req: FastifyRequest, origin: string): void {
   if (READS.has(req.method)) return
   const type = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
-  if (type !== 'application/json') throw new Problem(415, 'not_json', 'Send application/json.')
+  const { takes } = req.routeOptions.config
+  if (type !== (takes ?? 'application/json')) throw takes ? new Problem(415, 'not_zip', `Send ${takes}.`) : new Problem(415, 'not_json', 'Send application/json.')
   const site = req.headers['sec-fetch-site']
   const same = site === undefined ? req.headers.origin === origin : site === 'same-origin'
   if (!same) throw new Problem(403, 'cross_origin', 'This request came from another website, so it was refused.')

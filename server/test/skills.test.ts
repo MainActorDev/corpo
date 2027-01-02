@@ -694,7 +694,7 @@ describe('a database from before', () => {
     const start = () => {
       const db = openDatabase(path)
       makeFirstAgents(new Store(db, () => 9))
-      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([14, [], 'ok'])
+      expect([db.pragma('user_version', { simple: true }), db.pragma('foreign_key_check'), db.pragma('integrity_check', { simple: true })]).toEqual([15, [], 'ok'])
       db.close()
       return dump(path)
     }

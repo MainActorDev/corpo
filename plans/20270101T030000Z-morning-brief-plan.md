@@ -231,6 +231,16 @@ A container starts in about 3 to 4 seconds. Linux is tried only in part, so it g
 2. Done for Chrome and WebKit. Open for Firefox and for the Safari app.
 3. That keyboard, screen reader and phone work through the frame.
 
+### The installer (stage 5, settled 2027-01-02)
+
+- **One way in.** The owner chooses a folder or a .zip file. The browser packs a folder into a .zip itself, so the server has one reader and one set of checks. They are the checks of a folder: limits, names, no links, known kinds of files.
+- **Choosing is not installing.** A good package waits in the database, and its page shows the same facts as a plugin of Corpo. A bad one leaves nothing behind, and the answer names the file and the reason.
+- **Nobody checked it.** The page says so at the top. The owner can read the whole text of each skill before the install, because an agent follows that text.
+- **A skill that the owner has already** is replaced only after a click of its own.
+- **Names cannot be taken over.** A package cannot have the id of a plugin that Corpo brings, and the catalogue never updates a plugin that came from a file. Nobody can prove that a new package is from the same maker as the old one, and the page says that too.
+- **Update** is a new package with the same id. An older version is allowed and named as older.
+- No new package from outside is needed: Node.js unpacks, and Corpo reads the list of files strictly.
+
 ### Stages from here
 
 | # | Stage | Done when |

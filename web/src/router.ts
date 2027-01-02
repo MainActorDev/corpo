@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { askWho, returnTo, session, whenOver } from './state/session.ts'
+import AddPluginView from './views/AddPluginView.vue'
 import AgentView from './views/AgentView.vue'
 import CompanyView from './views/CompanyView.vue'
 import DecisionView from './views/DecisionView.vue'
@@ -54,7 +55,10 @@ export const router = createRouter({
     { path: '/company/skills/:skill', component: SkillView, props: true, meta: focus },
     { path: '/company/:agent', component: AgentView, props: true, meta: focus },
     { path: '/plugins', component: PluginsView },
+    { path: '/plugins/add', component: AddPluginView, meta: focus },
     { path: '/plugins/:id', component: PluginView, props: true },
+    // See pluginAt.
+    { path: '/plugins/:id/about', component: PluginView, props: true },
     { path: '/plugins/:id/page', component: PluginPageView, props: true },
     { path: '/settings', component: SettingsView },
     { path: '/settings/:section', component: SettingsView, props: true, meta: focus },

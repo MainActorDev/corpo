@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { CatalogueAnswer, PluginsAnswer, SpendAnswer } from '../../../server/src/api-types.ts'
+import type { CatalogueAnswer, CataloguePlugin, PluginsAnswer, SpendAnswer } from '../../../server/src/api-types.ts'
 import { Button } from '@repo/shadcn-vue/components/ui/button'
 import { useTitle } from '@vueuse/core'
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useAnswer } from '../state/live'
 import { accessIcons } from '../parts/access'
 import Head from '../parts/Head.vue'
@@ -12,6 +12,7 @@ import PluginMark from '../parts/PluginMark.vue'
 import SettingRow from '../parts/SettingRow.vue'
 import StatusLabel from '../parts/StatusLabel.vue'
 import BackBar from '../shell/BackBar.vue'
+import { added } from '../state/packages'
 import AccessRow from './plugin/AccessRow.vue'
 import FolderPlugin from './plugin/FolderPlugin.vue'
 import ServicePart from './plugin/ServicePart.vue'
@@ -23,8 +24,21 @@ const catalogue = useAnswer<CatalogueAnswer>('/api/catalogue')
 const installed = computed(() => answer.data?.plugins.find(x => x.id === props.id))
 /** One in the code of Corpo. All others are folders, and have another page. */
 const p = computed(() => installed.value?.kind === 'corpo' ? installed.value : undefined)
-const found = computed(() => catalogue.data?.plugins.find(x => x.id === props.id))
-const name = computed(() => installed.value?.name ?? found.value?.name ?? 'Plugin')
+
+// A package is in one answer while it waits, and in the other one after the install. The two come one after the other.
+const inCatalogue = computed(() => catalogue.data?.plugins.find(x => x.id === props.id))
+const at = (a: { asOf: string } | null) => Number(a?.asOf ?? -1)
+/** It was sent a moment ago, and the catalogue that is here does not know it yet. */
+const isOld = computed(() => added.value?.id === props.id && at(catalogue.data) < Number(added.value.asOf))
+/** The last one that was here. */
+const last = shallowRef<CataloguePlugin>()
+watch(inCatalogue, (now) => { if (now) last.value = now }, { immediate: true, flush: 'sync' })
+const before = computed(() => last.value?.id === props.id ? last.value : undefined)
+const isBetween = computed(() => !installed.value && !inCatalogue.value && before.value !== undefined && at(answer.data) < at(catalogue.data))
+watch(isBetween, (now) => { if (now) answer.reload() })
+const found = computed(() => inCatalogue.value ?? (isBetween.value ? before.value : undefined))
+const gone = computed(() => before.value?.waitingSince ? `${before.value.name} does not wait for an install any more. It was thrown away, or its 7 days are over.` : 'There is no such plugin. One from a file waits for 7 days, and then it is thrown away.')
+const name = computed(() => installed.value?.name ?? found.value?.name ?? before.value?.name ?? 'Plugin')
 const used = computed(() => spend.data?.webSearch)
 const noKey = computed(() => p.value?.secret && !p.value.secret.saved)
 const facts = computed(() => p.value ? [['Version', p.value.version], ...p.value.service ? [['Searches this month', String(used.value?.searches ?? 0)]] : [], ...p.value.service?.needsKey ? [['Credits', String(used.value?.credits ?? 0)]] : []] : [])
@@ -35,9 +49,9 @@ useTitle(() => `${name.value} - Corpo`)
 <template>
   <main class="flex flex-col">
     <BackBar :title="name" back="/plugins" back-name="Back to the plugins" />
-    <Loading v-if="!answer.data || !p && !catalogue.data" class="flex-1" :problem="answer.problem ?? catalogue.problem" @retry="() => { answer.reload(); catalogue.reload() }" />
+    <Loading v-if="!answer.data || !p && (!catalogue.data || isOld)" class="flex-1" :problem="answer.problem ?? catalogue.problem" @retry="() => { answer.reload(); catalogue.reload() }" />
     <FolderPlugin v-else-if="!p && catalogue.data && (installed || found)" :id="id" :key="id" :installed="installed" :found="found" :plugins="answer.data" :catalogue="catalogue.data" @reload="catalogue.reload" />
-    <NotFound v-else-if="!p" class="flex-1" what="There is no such plugin." to="/plugins" back="Open the plugins" />
+    <NotFound v-else-if="!p" class="flex-1" :what="gone" to="/plugins" back="Open the plugins" />
     <div v-else class="@container flex-1 overflow-y-auto" data-plugin-page>
       <header class="flex flex-wrap items-center gap-x-4 gap-y-3 border-b px-4 py-3" data-name="About">
         <PluginMark :id="p.id" class="size-10" />

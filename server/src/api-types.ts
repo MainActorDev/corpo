@@ -3,9 +3,10 @@
 
 export type ErrorCode =
   | 'not_signed_in' | 'wrong_sign_in' | 'no_account' | 'too_many_tries'
-  | 'cross_origin' | 'not_json' | 'wrong_host' | 'bad_input' | 'too_large' | 'not_found'
+  | 'cross_origin' | 'not_json' | 'not_zip' | 'wrong_host' | 'bad_input' | 'too_large' | 'not_found'
   | 'already_answered' | 'request_id_used' | 'in_use' | 'changed' | 'too_many_streams' | 'internal'
   | 'unknown_tool' | 'not_allowed' | 'too_many_calls'
+  | 'would_replace' | 'too_many_waiting'
 
 /** Every answer with a status of 400 or more. The message is plain English and may be shown. */
 export interface ApiError { error: ErrorCode; message: string }
@@ -886,12 +887,25 @@ export interface PluginExtras {
   notes: string[]
 }
 
-export interface PluginInfo extends PluginExtras {
-  /** "installed": it came as a folder. It has no tools, and agents get only its skills, so `tools`, `access` and `agents` are empty. */
+/** Who brought it: Corpo with its catalogue, or the owner with a file. Nobody checked what came from a file. */
+export type PluginOrigin = 'catalogue' | 'file'
+/** About the package that waits for the install. All of it is null when none waits. */
+export interface PluginPackage {
+  /** As the browser called it, cleaned and cut to 100 characters. */
+  fileName: string | null
+  waitingSince: number | null
+  /** Whether its version is older than the installed one. Null also when none is installed, or when the two cannot be compared. */
+  isOlder: boolean | null
+}
+
+export interface PluginInfo extends PluginExtras, PluginPackage {
+  /** Where the installed one came from. Null for a plugin of Corpo itself. */
+  origin: PluginOrigin | null
+  /** "installed": it came as a folder or as a file. It has no tools, and agents get only its skills, so `tools`, `access` and `agents` are empty. */
   kind: 'corpo' | 'installed'
   /** Its skills that are still there. `canRemove`: it came with this plugin and no other one brings it, so it can be removed together with the plugin. */
   skills: { id: string; name: string; version: number; changedByYou: boolean; canRemove: boolean }[]
-  /** Set while the catalogue has other files than the ones installed. `newAsks`: what was not allowed yet. */
+  /** Set while other files wait than the ones installed: in the catalogue, or in a package when it came from a file. `newAsks`: what was not allowed yet. */
   update: { version: string; newAsks: PluginAsk[] } | null
   /** The first install, not the last update. Null for a plugin of Corpo itself. */
   installedAt: number | null
@@ -917,7 +931,7 @@ export interface ChangeServiceAnswer extends Read { service: SearchServiceName; 
 export interface TestServiceRequest { requestId: string }
 export interface TestServiceAnswer extends Read { result: SearchTestResult; results: number | null }
 
-// The catalogue: the folders that can be installed.
+// The catalogue: the folders and the waiting packages that can be installed.
 
 /**
  * What the install does with a skill. add: it is new. change: a skill with this name exists and gets a new version. same: it has
@@ -931,15 +945,22 @@ export interface PluginSkillCheck {
   /** Since the install. The install then replaces his text only when `will` is "change", and his version stays in the history. */
   changedByYou: boolean
   will: 'add' | 'change' | 'same' | 'keep'
+  /** Only in a package from a file: the install replaces a text that is not from this plugin, so `replace` must have `name`. */
+  needsYes: boolean
 }
-export interface CataloguePlugin extends PluginExtras {
+export interface CataloguePlugin extends PluginExtras, PluginPackage {
+  /** "file": a package that waits. Else a folder of Corpo. */
+  origin: PluginOrigin
   id: string
   name: string
   /** May be empty. */
   version: string
   about: string
   state: 'ready' | 'installed' | 'update' | 'damaged'
-  /** Why it is damaged. An installed one goes on working. */
+  /**
+   * Why it is damaged. An installed one goes on working. With the state "installed": why Corpo offers no update, because the
+   * owner installed another plugin with this name from a file. Then the entry is as empty as a damaged one.
+   */
   problem: string | null
   /** Null while it is damaged. Then everything else about the folder is empty too. */
   checksum: string | null
@@ -953,13 +974,47 @@ export interface CatalogueAnswer extends Read { plugins: CataloguePlugin[] }
 /**
  * For an install and for an update. All of it is what the page showed: `access` the ids of all `asks`, also of the old ones, and for
  * each skill the version of `existing`, or null. Error changed: something is different now, and nothing happened. Error
- * bad_input: the folder is damaged.
+ * bad_input: the folder is damaged. A package from a file is installed in the same way, and then waits no longer. `replace`: the
+ * names of the skills with `needsYes` whose text may be replaced. Error would_replace: one is missing there, the message names
+ * it, and nothing happened. Error in_use: the folder of Corpo cannot take the place of a plugin from a file.
  */
-export interface InstallPluginRequest { requestId: string; version: string; checksum: string; access: string[]; skills: { name: string; basedOn: number | null }[] }
+export interface InstallPluginRequest { requestId: string; version: string; checksum: string; access: string[]; skills: { name: string; basedOn: number | null }[]; replace?: string[] }
 export interface InstallPluginAnswer extends Read { version: string }
 /** `withSkills` removes those with `canRemove` too. Briefs and schedules always stay. */
 export interface RemovePluginRequest { requestId: string; withSkills: boolean }
 export interface RemovePluginAnswer extends Read { removed: true; /** The names of the skills that went too. */ skills: string[] }
+
+// Packages: plugins from a file. One waits for 7 days, and nothing of it runs. The id is the one of the plugin.
+
+/**
+ * POST /api/packages?requestId=...&fileName=... with the .zip file as the body and the type application/zip, up to 6 MB. A newer
+ * package of the same plugin takes the place of the one that waits. Errors: bad_input with the file and the reason, too_large,
+ * too_many_waiting when 10 wait already, not_zip for another type.
+ */
+export interface UploadPackageAnswer extends Read { id: string; checksum: string }
+/**
+ * POST /api/packages/:id/discard. `checksum`: of the package that the page showed, null for a damaged one. Error changed: another
+ * one waits now, and it stays. Error not_found: it does not wait any more.
+ */
+export interface DiscardPackageRequest { requestId: string; checksum?: string | null }
+export interface DiscardPackageAnswer extends Read { discarded: true }
+/** GET /api/packages/:id/skills. Every text is from a stranger. Show it as text, never as HTML or Markdown. `checksum`: of the package, as in the catalogue. */
+export interface PackageSkillsAnswer extends Read { checksum: string; skills: PackageSkill[] }
+export interface PackageSkill extends Omit<PluginSkillCheck, 'existing'> {
+  /** SKILL.md first. */
+  files: PackageSkillFile[]
+  /** What the owner has now. */
+  existing: { id: string; name: string; version: number; files: SkillFile[] } | null
+}
+export interface PackageSkillFile {
+  path: string
+  /** In the package, in bytes. */
+  size: number
+  /** As the agent would read it, without characters that nobody can see. Null when it is not a text. */
+  text: string | null
+  /** The install does not take it. `notes` of the plugin say why. */
+  leftOut: boolean
+}
 
 /** A link for a frame. It works until `until`, and no longer after an update or a remove. */
 export interface PluginPageAnswer extends Read { title: string; version: string; url: string; until: number }

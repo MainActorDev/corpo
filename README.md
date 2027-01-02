@@ -74,11 +74,12 @@ The plugin News feeds reads RSS and Atom feeds, and no agent has it at first. To
 
 Corpo reads only feeds that you named or that stand in the settings of a skill, and refuses a brief with a link that the task never saw. It remembers for each project what earlier briefs were offered, so a second brief on the same day has only what is newer. Only a schedule that you switched on starts a brief by itself.
 
-## Plugins from a folder
+## Plugins
 
-A plugin is a folder with skills, a page of its own, or both. Corpo lists the folders in `plugins/` that stand in `plugins/catalogue.json` with their checksum, and refuses one whose files are different.
+A plugin is a folder with skills, a page of its own, or both. Corpo brings some itself: the folders in `plugins/` that stand in `plugins/catalogue.json` with their checksum. It refuses one whose files are different. To add one from somebody else, open Plugins, "Add a plugin", and choose its folder or a .zip file.
 
 - **Before the install** you read what its page may see and change. Corpo checks that on every request. An update that asks for more waits for your yes.
+- **Nobody checked a plugin from a file**, and its page says so. It waits for up to 7 days, and you can read the whole text of its skills before you install it or throw it away. It replaces a skill of yours only after a yes of its own, and it cannot take the name of a plugin that Corpo brings.
 - **After the install** Corpo works with its own copy, so a changed folder changes nothing until you update. No agent gets anything by itself.
 - **Its page is locked in.** It runs scripts, but it cannot use the network, read your session or open another page in its place. A link that Corpo did not give to it is shown to you first. The lock was tried in Chrome and in the engine of Safari. In Firefox these pages do not open yet.
 - **Programs, servers and hooks** in a plugin are never run.

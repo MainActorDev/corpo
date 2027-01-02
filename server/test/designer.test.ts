@@ -548,7 +548,7 @@ it('comes once to a folder of layout 5, where the work in progress goes on', asy
   for (const start of [1, 2]) {
     const c = await openCompany({ dir: dataDir, zai, saveKeys: false })
     open.add(c)
-    expect(c.store.db.pragma('user_version', { simple: true })).toBe(14)
+    expect(c.store.db.pragma('user_version', { simple: true })).toBe(15)
     expect(c.store.db.pragma('foreign_key_check')).toEqual([])
     expect(c.store.all(`select builtin, prompt=? old from agent where builtin in ('designer','product-manager') order by rowid`, 'You are the Product Manager of before.')).toEqual([{ builtin: 'product-manager', old: 1 }, { builtin: 'designer', old: 0 }])
     if (start === 1) {

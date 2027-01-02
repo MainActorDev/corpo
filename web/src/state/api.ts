@@ -14,15 +14,17 @@ export class Problem extends Error {
 const TIMEOUT_MS = 20_000
 /** The test of a model is a real call, and one on the owner's own machine may have to be loaded first. */
 const MODEL_TEST_MS = 75_000
+/** A plugin can have several megabytes, and the connection can be slow. */
+const UPLOAD_MS = 60_000
 let onSignedOut = (): void => {}
 /** What to do when any request finds that the session is over. */
 export const whenSignedOut = (then: () => void): void => { onSignedOut = then }
 
-async function ask(url: string, init: RequestInit = {}): Promise<Response> {
+async function ask(url: string, init: RequestInit = {}, ms = TIMEOUT_MS): Promise<Response> {
   const sentAt = Date.now()
   let res: Response
   try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(/^\/api\/models\/.+\/test$/.test(url) ? MODEL_TEST_MS : TIMEOUT_MS) })
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(/^\/api\/models\/.+\/test$/.test(url) ? MODEL_TEST_MS : ms) })
   } catch {
     throw new Problem('unreachable', 'The server cannot be reached.')
   }
@@ -44,5 +46,8 @@ export const get = <T>(url: string): Promise<T> => read(ask(url), res => res.jso
 export const getText = (url: string): Promise<string> => read(ask(url), res => res.text())
 export const post = <T>(url: string, body: object = {}): Promise<T> =>
   read(ask(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), res => res.json() as Promise<T>)
+/** The type is always this one, also when the browser calls the file something else. */
+export const postZip = <T>(url: string, zip: Uint8Array<ArrayBuffer>): Promise<T> =>
+  read(ask(url, { method: 'POST', headers: { 'content-type': 'application/zip' }, body: zip }, UPLOAD_MS), res => res.json() as Promise<T>)
 
 export const problemOf = (e: unknown): Problem => e instanceof Problem ? e : new Problem('internal', 'Something went wrong on this page.')

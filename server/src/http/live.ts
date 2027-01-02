@@ -128,6 +128,8 @@ export class LiveStreams {
     const schedules = e.taskId && this.#store.get('select 1 from schedule_run where task_id=?', e.taskId) ? project.map(p => `${p}/schedules`) : []
     /** What the page of a plugin got with this permission. */
     const pluginData = (permission: PluginPermission) => installedPlugins(this.#store).filter(p => mayAsk(p, permission)).map(p => `/api/plugins/${p.id}/data`)
+    /** What is shown before the install: the texts of the skills in each waiting package, next to those of the owner. */
+    const packages = () => ids('select id from package').map(id => `/api/packages/${id}/skills`)
     const allSchedules = () => ids('select distinct project_id id from schedule where removed_at is null').map(id => `/api/projects/${id}/schedules`)
     if (kind === 'schedule') return ['/api/questions', ...project.map(p => `${p}/schedules`), ...pluginData('schedules.read')]
     if (kind === 'skill') {
@@ -137,7 +139,7 @@ export class LiveStreams {
       if (e.type === 'skill.use') return [...mine, '/api/agents', `/api/agents/${String(e.data.agent)}`, ...pluginData('schedules.read')]
       // A thread says whether there is a newer version of its skills now.
       const threads = this.#store.all<{ id: string }>('select distinct t.thread_id id from task_skill k join skill_version v on v.id=k.skill_version_id join task t on t.id=k.task_id where v.skill_id=?', String(e.data.skill))
-      return [...mine, ...allAgents(), ...threads.map(t => `/api/threads/${t.id}`), '/api/plugins', '/api/catalogue', ...pluginData('schedules.read')]
+      return [...mine, ...allAgents(), ...threads.map(t => `/api/threads/${t.id}`), '/api/plugins', '/api/catalogue', ...packages(), ...pluginData('schedules.read')]
     }
     if (kind === 'session') return ['/api/sessions']
     if (kind === 'key') return ['/api/keys', '/api/plugins']
@@ -150,7 +152,9 @@ export class LiveStreams {
     }
     if (e.type === 'plugin.service') return ['/api/plugins', '/api/spend']
     if (e.type === 'plugin.access') return ['/api/plugins', '/api/agents', `/api/agents/${String(e.data.agent)}`]
-    if (kind === 'plugin') return ['/api/plugins', '/api/catalogue', ...skills(), ...allAgents(), `/api/plugins/${String(e.data.plugin)}/page`, `/api/plugins/${String(e.data.plugin)}/data`]
+    // What is installed goes on while a package waits, so its page is not named.
+    if (kind === 'package') return ['/api/plugins', '/api/catalogue', `/api/packages/${String(e.data.plugin)}/skills`]
+    if (kind === 'plugin') return ['/api/plugins', '/api/catalogue', `/api/packages/${String(e.data.plugin)}/skills`, ...packages(), ...skills(), ...allAgents(), `/api/plugins/${String(e.data.plugin)}/page`, `/api/plugins/${String(e.data.plugin)}/data`]
     if (kind === 'limits') return ['/api/limits', '/api/spend', ...allAgents(), ...skills(), ...allSchedules()]
     if (kind === 'web') return ['/api/spend']
     if (kind === 'brief') return [...project.map(p => `${p}/briefs`), `/api/briefs/${String(e.data.brief)}`, ...pluginData('briefs.read')]

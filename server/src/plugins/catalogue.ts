@@ -53,6 +53,8 @@ export function openCatalogue(dir: string, taken: readonly string[]) {
     }
   }
   return {
+    /** Whether this name belongs to Corpo: to a plugin in the code, or to one in here, also when that one is damaged. */
+    has: (id: string): boolean => taken.includes(id) || foldersIn(dir).includes(id) || (approved() ?? []).some(a => a.id === id),
     all(): Folder[] {
       const list = approved()
       return [...new Set([...foldersIn(dir), ...(list ?? []).map(a => a.id).filter(isPluginName)])].sort().map(id => read(id, list))

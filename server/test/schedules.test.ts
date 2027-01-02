@@ -630,7 +630,7 @@ it('a folder of layout 12 gets the tables, and its open tasks go on', async () =
   // Only the upgrade, twice.
   for (let i = 0; i < 2; i++) openDatabase(join(dataDir, 'corpo.db')).close()
   const after = peek(dataDir)
-  expect([after.one('pragma user_version'), after.one('pragma integrity_check'), after.all('pragma foreign_key_check')]).toEqual([14, 'ok', []])
+  expect([after.one('pragma user_version'), after.one('pragma integrity_check'), after.all('pragma foreign_key_check')]).toEqual([15, 'ok', []])
   expect(dump(after)).toEqual(old)
   expect([after.all('select * from schedule'), after.all('select * from schedule_run')]).toEqual([[], []])
   after.close()

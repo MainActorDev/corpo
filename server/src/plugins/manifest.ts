@@ -61,11 +61,11 @@ export interface PluginFacts {
 }
 export interface PluginParts { facts: PluginFacts; skills: PluginSkill[] }
 
-function textOf(f: PluginFile): string | null {
+export function textOf(f: PluginFile): string | null {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(f.content) } catch { return null }
 }
 /** A text of the open format may hold anything. This is one line of it that can be shown. */
-const shown = (input: string, max: number): string => clean(input.replace(/\p{Cs}/gu, '')).text.replace(/\s+/g, ' ').trim().slice(0, max)
+export const shown = (input: string, max: number): string => clean(input.replace(/\p{Cs}/gu, '')).text.replace(/\s+/g, ' ').trim().slice(0, max)
 
 const fieldOf = (path: readonly PropertyKey[]): string => path.map(p => typeof p === 'number' ? `entry ${p + 1}` : String(p)).join(' > ')
 function parse<T extends z.ZodType>(schema: T, value: unknown, at: readonly PropertyKey[] = []): z.infer<T> {

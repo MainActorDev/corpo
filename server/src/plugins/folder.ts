@@ -53,31 +53,60 @@ function look(root: string, path: string): Stats {
   return s
 }
 
-/** The paths of all files. It stops at the limits, so that a huge folder costs nothing. */
-function namesIn(root: string): string[] {
+/** Takes the names of a plugin one by one, from a folder or from a .zip file, and refuses the first one that cannot be in it. */
+export function nameList() {
   const files: string[] = []
   const folders = ['']
-  for (const folder of folders) {
+  return {
+    /** With the plugin itself, which is ''. It grows while it is read. */
+    folders: folders as readonly string[],
+    /** For each folder and each file, before it is added. */
+    check(path: string): void {
+      const wrong = wrongPath(path)
+      if (wrong) refuse(path, wrong)
+    },
+    addFolder(path: string): void {
+      if (folders.push(path) > LIMITS.folders) refuse(path, `A plugin may have ${LIMITS.folders} folders.`)
+    },
+    addFile(path: string): void {
+      if (path.startsWith(PAGE) && !Object.hasOwn(PAGE_TYPES, extname(path))) refuse(path, 'A page may have only files of the kinds js, css, png, jpg, webp, svg and woff2.')
+      if (files.push(path) > LIMITS.files) refuse(path, `This is one file too many. A plugin may have ${LIMITS.files}.`)
+    },
+    /** All files, sorted by path. */
+    done(): string[] {
+      checkTwins([...files, ...folders])
+      return files.sort()
+    },
+  }
+}
+/** Counts the bytes of all files together. `size` is of the next one. */
+export function sizeCounter() {
+  let total = 0
+  return (path: string, size: number): void => {
+    if (size > LIMITS.file) refuse(path, 'A file may have 1 MB.')
+    total += size
+    if (total > LIMITS.total) refuse(path, 'With this file the plugin is larger than 5 MB.')
+  }
+}
+
+/** The paths of all files. It stops at the limits, so that a huge folder costs nothing. */
+function namesIn(root: string): string[] {
+  const names = nameList()
+  for (const folder of names.folders) {
     if (!look(root, folder).isDirectory()) refuse(folder || 'The folder', 'This is not a folder.')
     const dir = opendirSync(join(root, folder))
     try {
       for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
         const path = folder ? `${folder}/${entry.name}` : entry.name
-        const wrong = wrongPath(path)
-        if (wrong) refuse(path, wrong)
+        names.check(path)
         const s = look(root, path)
-        if (s.isDirectory()) {
-          if (folders.push(path) > LIMITS.folders) refuse(path, `A plugin may have ${LIMITS.folders} folders.`)
-        } else if (!s.isFile()) refuse(path, 'This is not a normal file.')
-        else {
-          if (path.startsWith(PAGE) && !Object.hasOwn(PAGE_TYPES, extname(path))) refuse(path, 'A page may have only files of the kinds js, css, png, jpg, webp, svg and woff2.')
-          if (files.push(path) > LIMITS.files) refuse(path, `This is one file too many. A plugin may have ${LIMITS.files}.`)
-        }
+        if (s.isDirectory()) names.addFolder(path)
+        else if (!s.isFile()) refuse(path, 'This is not a normal file.')
+        else names.addFile(path)
       }
     } finally { dir.closeSync() }
   }
-  checkTwins([...files, ...folders])
-  return files.sort()
+  return names.done()
 }
 
 function readOne(root: string, path: string): Buffer {
@@ -100,13 +129,12 @@ function readOne(root: string, path: string): Buffer {
 export function readFolder(root: string, before?: (path: string) => void): PluginFile[] {
   let at = 'The folder'
   try {
-    let total = 0
+    const count = sizeCounter()
     return namesIn(root).map(path => {
       at = path
       before?.(path)
       const content = readOne(root, path)
-      total += content.length
-      if (total > LIMITS.total) refuse(path, 'With this file the plugin is larger than 5 MB.')
+      count(path, content.length)
       return { path, content }
     })
   } catch (e) {
