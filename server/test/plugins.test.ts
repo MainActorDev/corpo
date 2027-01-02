@@ -247,14 +247,14 @@ describe('the catalogue', () => {
       schedule: { title: 'Daily', instructions: 'Do it.', time: '06:00', days: [1, 7], limits: { ms: 600_000, micros: 500_000 } }, notRun: [], notes: [],
     }
     const entry = await c.entry()
-    expect(entry).toEqual({ ...all, state: 'ready', problem: null, checksum: approve(c.shelf.dir, 'sample').checksum, installed: null, newAsks: asks, skills: [{ name: 'sample-skill', description: 'How to do it.', existing: null, changedByYou: false, will: 'add' }] } satisfies CataloguePlugin)
+    expect(entry).toEqual({ ...all, state: 'ready', problem: null, checksum: approve(c.shelf.dir, 'sample').checksum, installed: null, newAsks: asks, skills: [{ name: 'sample-skill', description: 'How to do it.', existing: null, changedByYou: false, will: 'add', needsYes: false }], origin: 'catalogue', fileName: null, waitingSince: null, isOlder: null } satisfies CataloguePlugin)
     await c.install()
     const [skill] = await c.skills()
-    expect(await c.info()).toEqual({ ...all, kind: 'installed', tools: [], access: [], secret: null, service: null, agents: [], skills: [{ id: skill!.id, name: 'sample-skill', version: 1, changedByYou: false, canRemove: true }], update: null, installedAt: NOW } satisfies PluginInfo)
+    expect(await c.info()).toEqual({ ...all, kind: 'installed', tools: [], access: [], secret: null, service: null, agents: [], skills: [{ id: skill!.id, name: 'sample-skill', version: 1, changedByYou: false, canRemove: true }], update: null, installedAt: NOW, origin: 'catalogue', fileName: null, waitingSince: null, isOlder: null } satisfies PluginInfo)
     expect(await c.entry()).toMatchObject({ state: 'installed', installed: { version: '1.0.0', at: NOW }, newAsks: [] })
     // A suggestion never makes a schedule.
     expect(c.store.all('select * from schedule')).toEqual([])
-    expect(await c.info('news-feeds')).toMatchObject({ kind: 'corpo', publisher: 'Corpo', page: null, skills: [], asks: [], update: null, installedAt: null, tools: [{ name: 'read_feeds' }, { name: 'hand_in_brief' }] })
+    expect(await c.info('news-feeds')).toMatchObject({ kind: 'corpo', origin: null, publisher: 'Corpo', page: null, skills: [], asks: [], update: null, installedAt: null, tools: [{ name: 'read_feeds' }, { name: 'hand_in_brief' }] })
   })
 })
 
@@ -702,8 +702,8 @@ it('a folder of layout 13 gets the tables, and nothing else changes', async () =
   for (let i = 0; i < 2; i++) {
     openDatabase(join(dataDir, 'corpo.db')).close()
     const after = dump()
-    expect([after.version, after.good]).toEqual([14, ['ok', []]])
+    expect([after.version, after.good]).toEqual([15, ['ok', []]])
     for (const [table, rows] of before.all) expect(after.all.get(table), table).toEqual(rows)
-    expect([...after.all.keys()].filter(t => !before.all.has(t))).toEqual(['plugin', 'plugin_file', 'plugin_skill'])
+    expect([...after.all.keys()].filter(t => !before.all.has(t))).toEqual(['package', 'package_file', 'plugin', 'plugin_file', 'plugin_skill'])
   }
 })

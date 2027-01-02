@@ -2,6 +2,7 @@ import type { FastifyError } from 'fastify'
 import { ZodError } from 'zod'
 import type { ApiError, ErrorCode } from '../api-types.ts'
 import { OwnerError } from '../engine/errors.ts'
+import { PluginProblem } from '../plugins/folder.ts'
 
 /** Ends a request with a code for the web app and a sentence for the owner. */
 export class Problem extends Error {
@@ -21,6 +22,7 @@ export class Problem extends Error {
 export function toProblem(e: unknown, bodyLimit = 256 * 1024): Problem {
   if (e instanceof Problem) return e
   if (e instanceof OwnerError) return new Problem(e.code === 'not_found' ? 404 : e.code === 'bad_input' ? 400 : 409, e.code, e.message)
+  if (e instanceof PluginProblem) return new Problem(400, 'bad_input', e.message)
   if (e instanceof ZodError) return new Problem(400, 'bad_input', `This is not right: ${e.issues.map(i => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`)
   const status = (e as Partial<FastifyError>).statusCode ?? 500
   if (status === 413) return new Problem(413, 'too_large', `This is too large. A request may hold ${bodyLimit >= 1024 * 1024 ? `${bodyLimit / 1024 / 1024} MB` : `${bodyLimit / 1024} KB`}.`)

@@ -487,4 +487,15 @@ export const MIGRATIONS: readonly string[] = [
   ) strict;
   create index plugin_skill_skill on plugin_skill(skill_id);
   `,
+  `
+  -- origin: the catalogue of Corpo, or a file that the owner brought.
+  alter table plugin add column origin text not null default 'catalogue' check(origin in ('catalogue','file'));
+
+  -- A package from a file that the owner has not installed yet. It waits for some days. id: of the plugin in it, so only the
+  -- newest one of a plugin waits. file_name: as the browser said it, cleaned.
+  create table package(
+    id text primary key, checksum text not null, file_name text not null, person_id text references person(id), created_at integer not null
+  ) strict;
+  create table package_file(package_id text not null references package(id), path text not null, content blob not null, primary key(package_id, path)) strict;
+  `,
 ]

@@ -9,6 +9,7 @@ import type { PageLinks } from '../pages/address.ts'
 import type { Catalogue } from '../plugins/catalogue.ts'
 import { callTool } from '../plugins/data.ts'
 import { installPlugin, mustInstalled, removePlugin } from '../plugins/installed.ts'
+import type { Packages } from '../plugins/packages.ts'
 import { pluginPages } from '../views/plugins.ts'
 import { id, requestId } from './input.ts'
 import { Problem } from './problem.ts'
@@ -17,6 +18,7 @@ const Id = z.object({ id })
 const Install = z.object({
   requestId, version: z.string().max(100), checksum: z.string().max(100), access: z.array(z.string().max(500)).max(200),
   skills: z.array(z.strictObject({ name: z.string().max(100), basedOn: z.int().positive().nullable() })).max(200),
+  replace: z.array(z.string().max(100)).max(200).optional(),
 })
 const Remove = z.object({ requestId, withSkills: z.boolean() })
 const Call = z.object({ tool: z.string().max(100), args: z.record(z.string(), z.unknown()).default({}) })
@@ -39,19 +41,25 @@ function callCounter(store: Store) {
   }
 }
 
-export function pluginRoutes(app: FastifyInstance, engine: Engine, catalogue: Catalogue, links: PageLinks, ofCorpo: Parameters<typeof pluginPages>[2]): void {
+export function pluginRoutes(app: FastifyInstance, engine: Engine, catalogue: Catalogue, packages: Packages, links: PageLinks, ofCorpo: Parameters<typeof pluginPages>[3]): void {
   const { store } = engine
-  const show = pluginPages(engine, catalogue, ofCorpo)
+  const show = pluginPages(engine, catalogue, packages, ofCorpo)
   const count = callCounter(store)
 
   app.get('/api/plugins', async () => show.plugins())
   app.get('/api/catalogue', async () => show.catalogue())
 
-  // An update is the same request for a plugin that is installed. The folder is read inside, so that a request that is sent again gets its first answer.
+  // An update is the same request for a plugin that is installed. The package or the folder is read inside, so that a request that is sent again gets its first answer.
   app.post('/api/plugins/:id/install', async (req): Promise<InstallPluginAnswer> => {
     const { id } = Id.parse(req.params)
     const { requestId, ...seen } = Install.parse(req.body)
-    return once(store, requestId, req.person, ['install-plugin', id, JSON.stringify(seen)], () => installPlugin(store, catalogue.one(id), seen))
+    return once(store, requestId, req.person, ['install-plugin', id, JSON.stringify(seen)], () => {
+      const waiting = packages.one(id)
+      if (!waiting) return installPlugin(store, catalogue.one(id), seen)
+      const done = installPlugin(store, waiting.folder, seen, 'file')
+      packages.take(id)
+      return done
+    })
   })
   app.post('/api/plugins/:id/remove', async (req): Promise<RemovePluginAnswer> => {
     const { id } = Id.parse(req.params)

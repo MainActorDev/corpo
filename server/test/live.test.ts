@@ -14,9 +14,10 @@ import { fixed, GLM, PLAIN, ZAI } from './support/models.ts'
 import { openCompany } from './support/company.ts'
 import { call, closeFakes, fakeTavily, fakeZai, finish, plays, step, turns, work } from './support/fakes.ts'
 import { standIn, taskTitle } from './support/model.ts'
-import { shelf, yesTo } from './support/plugins.ts'
+import { pluginFiles, shelf, yesTo } from './support/plugins.ts'
 import { addAgent, seedChain, stateOf, until } from './support/setup.ts'
 import { openSite, signedIn, type Browser, type Site, type SiteOptions } from './support/web.ts'
+import { packed } from './support/zip.ts'
 
 const open = new Set<{ close(): Promise<void> }>()
 afterEach(async () => {
@@ -588,6 +589,30 @@ describe('a page that follows live updates', () => {
     await step('an update', ['/api/plugins', '/api/catalogue', '/api/skills', DATA], install)
     await step('the skill is removed', ['/api/plugins', '/api/catalogue', '/api/skills', DATA], write(() => removeSkill(store, skill().id)))
     await step('a remove', ['/api/plugins', '/api/catalogue', DATA], () => post('/api/plugins/sample/remove', { withSkills: true }))
+
+    // The same for a plugin from a file.
+    const upload = (version: string) => async () => {
+      const res = await b.send({ method: 'POST', url: `/api/packages?requestId=request-${store.lastEventId()}&fileName=a.zip`, payload: packed(pluginFiles({ id: 'brought', version })), headers: { 'content-type': 'application/zip' } })
+      expect(res.statusCode, res.body).toBe(200)
+    }
+    const installFile = async () => post('/api/plugins/brought/install', yesTo(((await b.get('/api/catalogue')).json() as CatalogueAnswer).plugins.find(p => p.id === 'brought')!))
+    await step('an upload', ['/api/catalogue'], upload('1.0.0'))
+    await step('it is thrown away', ['/api/catalogue'], () => post('/api/packages/brought/discard', {}))
+    await step('it comes again', ['/api/catalogue'], upload('1.0.0'))
+    await page.load('/api/packages/brought/skills')
+    urls.push('/api/packages/brought/skills')
+    await step('the owner writes a skill with the same name', ['/api/catalogue', '/api/packages/brought/skills'], () => post('/api/skills', { draft: { ...draft, name: 'brought-skill' } }))
+    await step('he removes it', ['/api/catalogue', '/api/packages/brought/skills'], write(() => removeSkill(store, skill().id)))
+    // After the install there is nothing at this address.
+    page.answers.delete(urls.pop()!)
+    await step('its install', ['/api/plugins', '/api/catalogue', '/api/skills'], installFile)
+    await step('an update waits', ['/api/plugins', '/api/catalogue'], upload('1.0.1'))
+    // In two parts, because a session without a visit ends after 7 days too.
+    time.at += 4 * 86_400_000
+    await page.load('/api/plugins')
+    time.at += 3 * 86_400_000
+    await step('it waited too long', ['/api/plugins', '/api/catalogue'], () => engine.check())
+    await step('its remove', ['/api/plugins', '/api/skills'], () => post('/api/plugins/brought/remove', { withSkills: true }))
     page.stop()
     expect(page.cuts).toBeGreaterThan(4)
   })

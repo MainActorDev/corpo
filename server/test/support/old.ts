@@ -10,8 +10,8 @@ import { tempDir } from './setup.ts'
 
 export const OLD_ZAI_KEY = 'planted-old-zai-key-77e1'
 
-/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers, 5 the last one before the Designer, 8 the last one before versions of agents, 9 the last one before skills, 10 the last one before backup models, 11 the last one before briefs, 12 the last one before schedules, 13 the last one before plugins from folders. */
-export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5 | 8 | 9 | 10 | 11 | 12 | 13; key?: boolean } = {}) {
+/** Layout 3 is before the choice of a search service, 4 is the last one before AI providers, 5 the last one before the Designer, 8 the last one before versions of agents, 9 the last one before skills, 10 the last one before backup models, 11 the last one before briefs, 12 the last one before schedules, 13 the last one before plugins from folders, 14 the last one before plugins from files. */
+export function oldFolder({ layout = 3, key = true }: { layout?: 3 | 4 | 5 | 8 | 9 | 10 | 11 | 12 | 13 | 14; key?: boolean } = {}) {
   const dataDir = tempDir()
   const keyFile = join(dataDir, 'master.key')
   writeFileSync(keyFile, randomBytes(32))

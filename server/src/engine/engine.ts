@@ -4,6 +4,7 @@ import { newId, Store, type EngineEvent } from '../db/store.ts'
 import { folderCamera, type PageCamera } from '../camera.ts'
 import { openFileStore, type FileStore } from '../files.ts'
 import type { ModelAnswer } from '../models/connect.ts'
+import { dropOldPackages } from '../plugins/packages.ts'
 import type { Plugin } from '../plugins/plugin.ts'
 import { makeAgent, type NewAgent } from './agents.ts'
 import { getLimits, saveLimits, type Limits } from './limits.ts'
@@ -69,6 +70,7 @@ export function openEngine(options: EngineOptions) {
     try {
       sweep(store, runner, bootId)
       runSchedules(store)
+      dropOldPackages(store)
       if (now() - cleanedAt < CLEAN_UP_MS) return
       cleanedAt = now()
       files.cleanUp(sha => store.get('select 1 from file_version where sha256=? union all select 1 from picture where sha256=?', sha, sha) !== undefined)

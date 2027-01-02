@@ -13,6 +13,7 @@ import { agentRoutes } from './http/agents.ts'
 import { briefRoutes } from './http/briefs.ts'
 import { designRoutes } from './http/design.ts'
 import { modelRoutes } from './http/models.ts'
+import { packageRoutes } from './http/packages.ts'
 import { pluginRoutes } from './http/plugins.ts'
 import { scheduleRoutes } from './http/schedules.ts'
 import { settingsRoutes } from './http/settings.ts'
@@ -21,6 +22,7 @@ import { openKeys, type Keys } from './keys.ts'
 import { openModels, type Models } from './models/store.ts'
 import { pageLinks, type PageLinks } from './pages/address.ts'
 import { CATALOGUE_DIR, openCatalogue } from './plugins/catalogue.ts'
+import { openPackages } from './plugins/packages.ts'
 import { openSearchChoice, type SearchChoice } from './plugins/web/service.ts'
 import type { Vault } from './secrets.ts'
 import { pluginsOfCorpo } from './views/settings.ts'
@@ -110,7 +112,11 @@ export async function buildApp({ config, engine, vault, keys = openKeys(engine.s
   skillRoutes(app, engine)
   briefRoutes(app, engine)
   scheduleRoutes(app, engine)
-  pluginRoutes(app, engine, openCatalogue(catalogue, engine.plugins.map(p => p.id)), links, pluginsOfCorpo(engine, keys, search))
+  const shelf = openCatalogue(catalogue, engine.plugins.map(p => p.id))
+  const packages = openPackages(engine.store, shelf)
+  pluginRoutes(app, engine, shelf, packages, links, pluginsOfCorpo(engine, keys, search))
+  // In a part of its own, because nothing else may read a .zip file.
+  await app.register(async part => packageRoutes(part, engine, packages))
 
   const hasWeb = webDir !== undefined && existsSync(webDir)
   if (hasWeb) await app.register(fastifyStatic, { root: webDir })
